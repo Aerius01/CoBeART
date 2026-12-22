@@ -26,8 +26,9 @@
 <script type="module">
 // Compares, by transform feedback, the leaf shader's vertices before wind (the reference clump dev/organ/clump.json,
 // plant at the origin, scale 1) with the grass renderer's capture(t_end, 1) of the same clump, leaf by leaf. The
-// 24-vertex mesh decides the verdict; the 15-vertex mesh is listed for information against the matching grass rows
-// (every other blade row). Sets window.__organCheck = {ok, groups, light, browningMax} (or {ok: false, error}).
+// 24-vertex mesh and the 15-vertex mesh (against the matching grass rows, every other blade row) are held to the same
+// limits, and any non-finite distance fails. Sets window.__organCheck = {ok, groups, light, browningMax} (or
+// {ok: false, error}).
 import { decodeBlock, loadVat } from '../render/grass/vat.mjs';
 import { createGrassRenderer } from '../render/grass/renderer.mjs';
 import { grassParams } from '../render/grass/vat-textures.mjs';
@@ -49,9 +50,10 @@ const JUDGED = ['unenclosed healthy', 'unenclosed senescent'];
  * @typedef {object} GroupResult
  * @property {number} leaves
  * @property {number} vertices
- * @property {number} median_m
- * @property {number} max_m
- * @property {string | null} worst leaf id of the maximum
+ * @property {number} median_m NaN if any distance is not finite
+ * @property {number} max_m NaN if any distance is not finite
+ * @property {string | null} worst leaf id of the maximum, or nonFinite if set
+ * @property {string | null} nonFinite leaf and vertex of the first non-finite distance
  * @property {number} blade_extent_m largest distance of a blade vertex from the first one, over the group's leaves
  */
 
@@ -116,13 +118,17 @@ function summarise(groupOfLeaf, ids, distances, extents) {
     const all = members.flatMap((i) => distances[i]).sort((a, b) => a - b);
     let worst = null;
     let max = 0;
+    let nonFinite = null;
     for (const i of members) {
-      for (const d of distances[i]) {
-        if (!(d <= max)) [max, worst] = [d, ids[i]];
-      }
+      distances[i].forEach((d, v) => {
+        if (!Number.isFinite(d)) nonFinite ??= `leaf ${ids[i]} vertex ${v}`;
+        else if (d > max) [max, worst] = [d, ids[i]];
+      });
     }
     return [group, {
-      leaves: members.length, vertices: all.length, median_m: all.length ? median(all) : 0, max_m: max, worst,
+      leaves: members.length, vertices: all.length,
+      median_m: nonFinite ? NaN : all.length ? median(all) : 0, max_m: nonFinite ? NaN : max,
+      worst: nonFinite ?? worst, nonFinite,
       blade_extent_m: Math.max(0, ...members.map((i) => extents[i])),
     }];
   }));
@@ -195,15 +201,21 @@ async function run() {
 
   const groups = compare(assets.vat);
   const light = compare(assets.lightVat);
-  const ok = JUDGED.every((g) => groups[g].leaves > 0 && groups[g].median_m <= MEDIAN_M && groups[g].max_m <= MAX_M)
-    && groups['fully enclosed'].leaves > 0 && groups['fully enclosed'].blade_extent_m <= ZERO_AREA_M
-    && light['fully enclosed'].blade_extent_m <= ZERO_AREA_M && browningMax <= BROWNING_TOLERANCE;
+  const meshes = /** @type {[string, Record<string, GroupResult>][]} */ (
+    [['24 vertices', groups], ['15 vertices', light]]);
+  const nonFinite = meshes.flatMap(([mesh, results]) => Object.values(results)
+    .filter((g) => g.nonFinite).map((g) => `${mesh}: ${g.nonFinite}`));
+  const meshOk = (/** @type {Record<string, GroupResult>} */ results) =>
+    JUDGED.every((g) => results[g].leaves > 0 && results[g].median_m <= MEDIAN_M && results[g].max_m <= MAX_M)
+    && results['fully enclosed'].leaves > 0 && results['fully enclosed'].blade_extent_m <= ZERO_AREA_M;
+  const ok = !nonFinite.length && meshes.every(([, results]) => meshOk(results)) && browningMax <= BROWNING_TOLERANCE;
   const result = { ok, groups, light, browningMax };
-  document.getElementById('out').innerHTML = table('24 vertices (judged)', groups) + table('15 vertices (information)',
-    light) + `<p>largest browning difference ${browningMax.toExponential(2)} (tolerance ${BROWNING_TOLERANCE})</p>`;
+  document.getElementById('out').innerHTML = meshes.map(([mesh, results]) => table(mesh, results)).join('') +
+    `<p>largest browning difference ${browningMax.toExponential(2)} (tolerance ${BROWNING_TOLERANCE})</p>`;
   const verdict = /** @type {HTMLElement} */ (document.getElementById('verdict'));
   verdict.textContent = `${ok ? 'PASS' : 'FAIL'} (unenclosed: median <= ${1000 * MEDIAN_M} mm, max <= ` +
-    `${1000 * MAX_M} mm; fully enclosed blades have no extent)`;
+    `${1000 * MAX_M} mm; fully enclosed blades have no extent)` +
+    (nonFinite.length ? `; non-finite distance at ${nonFinite.join(', ')}` : '');
   verdict.className = ok ? 'pass' : 'fail';
   window.__organCheck = result;
 }

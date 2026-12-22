@@ -50,6 +50,8 @@ const BENCH_HALF = { count: 3500, health: 0.5 };
 const BENCH_WARMUP_MS = 1000;
 const BENCH_MEASURE_MS = 3 * 1000;
 const BENCH_MIN_FRAMES = { warmup: 10, measure: 30 };
+// A measured interval above this is a late frame: a 60 Hz frame is 16.7 ms.
+const LATE_MS = 20;
 const HUD_PERIOD_MS = 250;
 const LEAN_MARGIN = 1.5;
 const CLEAR_COLOR = [0.03, 0.035, 0.025, 1];
@@ -61,6 +63,12 @@ function showError(err) {
   box.hidden = false;
   box.textContent = String(/** @type {Error} */ (err)?.stack ?? err);
 }
+
+/**
+ * The bench's 0.5 case is plant vitality to the grass renderer and leaf health to the leaf renderers.
+ * @param {string} renderer @param {number} health @returns {string}
+ */
+const conditionLabel = (renderer, health) => `${renderer === 'grass' ? 'vitality' : 'health'} ${health}`;
 
 /** @param {number[]} values @param {number} p fraction @returns {number} */
 function percentile(values, p) {
@@ -158,7 +166,7 @@ async function start() {
     const gui = new GUI({ title: 'Leaf bench' });
     gui.add(params, 'renderer', RENDERERS).listen();
     gui.add(params, 'count', 1, 20000, 1).name('plants').listen().onFinishChange(rebuild);
-    gui.add(params, 'health', 0, 1, 0.01).listen().onFinishChange(rebuild);
+    gui.add(params, 'health', 0, 1, 0.01).name('health / grass vitality').listen().onFinishChange(rebuild);
     const wind = gui.addFolder('Wind');
     wind.add(params, 'wind').name('on').listen();
     wind.add(params, 'speed_mps', 0, 20, 0.1).name('speed (m/s)').listen();
@@ -237,7 +245,7 @@ async function start() {
     gpuSamples = [];
     benchEl.hidden = false;
     benchText.textContent = `bench ${stepIndex + 1}/${steps.length}: ${params.renderer}, ${params.count} plants, ` +
-      `health ${params.health}`;
+      conditionLabel(params.renderer, params.health);
   };
   const gpuName = () => {
     const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -247,11 +255,11 @@ async function start() {
     benchDone = true;
     const title = `canvas ${benchCanvas}, DPR ${devicePixelRatio}; MSAA ${gl.getContextAttributes()?.antialias} ` +
       `(${gl.getParameter(gl.SAMPLES)} samples); ${gpuName()}`;
-    const header = ['renderer', 'health', 'vertices/leaf', 'plants', 'leaves drawn', 'median ms', 'p95 ms', 'fps',
-      'CPU ms', 'GPU ms'];
-    const lines = rows.map((r) => [r.renderer, r.health === 1 ? 'full' : String(r.health), String(r.vertices_per_leaf),
-      String(r.plants), String(r.leaves), r.median_ms.toFixed(2), r.p95_ms.toFixed(2), r.fps.toFixed(1),
-      r.cpu_ms.toFixed(2), r.gpu_ms === null ? 'n/a' : r.gpu_ms.toFixed(2)]);
+    const header = ['renderer', 'health / vitality', 'vertices/leaf', 'plants', 'leaves drawn', 'median ms', 'p95 ms',
+      'late %', 'fps', 'CPU ms', 'GPU ms (draw)'];
+    const lines = rows.map((r) => [r.renderer, r.health === 1 ? 'full' : conditionLabel(r.renderer, r.health),
+      String(r.vertices_per_leaf), String(r.plants), String(r.leaves), r.median_ms.toFixed(2), r.p95_ms.toFixed(2),
+      r.late_pct.toFixed(1), r.fps.toFixed(1), r.cpu_ms.toFixed(2), r.gpu_ms === null ? 'n/a' : r.gpu_ms.toFixed(2)]);
     const widths = header.map((h, i) => Math.max(h.length, ...lines.map((l) => l[i].length)));
     const aligned = (cells) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');
     benchText.textContent = [title, aligned(header), ...lines.map(aligned)].join('\n');
@@ -273,11 +281,13 @@ async function start() {
       benchPhase = 'measure';
       return;
     }
-    const ms = median(intervals);
+    const totalMs = intervals.reduce((sum, interval) => sum + interval, 0);
     rows.push({
       renderer: params.renderer, health: params.health, vertices_per_leaf: vertices[params.renderer],
-      plants: params.count, leaves: leavesDrawn(), median_ms: ms, p95_ms: percentile(intervals, 0.95),
-      fps: 1000 / ms, cpu_ms: median(cpuSamples), gpu_ms: gpuSamples.length ? median(gpuSamples) : null,
+      plants: params.count, leaves: leavesDrawn(), median_ms: median(intervals), p95_ms: percentile(intervals, 0.95),
+      late_pct: 100 * intervals.filter((interval) => interval > LATE_MS).length / intervals.length,
+      fps: 1000 * intervals.length / totalMs, cpu_ms: median(cpuSamples),
+      gpu_ms: gpuSamples.length ? median(gpuSamples) : null,
     });
     if (stepIndex + 1 < steps.length) beginStep(now);
     else finishBench();

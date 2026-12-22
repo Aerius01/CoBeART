@@ -1,8 +1,8 @@
-// Glade plants: upkeep and growth feeding, decline, removal, frame hysteresis and spawning (BRIEF.md sections 3, 4).
+// Glade plants: upkeep and growth feeding, decline, death, removal and spawning (BRIEF.md sections 3, 4).
 // Operators mutate only the state they are handed, which the step has already filled with cloneInto (GL grill G11).
-import { PLANT_MAX } from '../params.mjs';
+import { PLANT_MAX, V_DEAD } from '../params.mjs';
 import { nextFloat, nextU32 } from './rng.mjs';
-import { DIRECTION, bilinear, cellOf, createBilinear, ensureCapacity } from './state.mjs';
+import { bilinear, cellOf, createBilinear, ensureCapacity } from './state.mjs';
 
 /** Relative tolerance under which a bilinear draw counts as the full ask (weights sum to 1 only to rounding). */
 const FULL_DEMAND_TOLERANCE = 1e-9;
@@ -83,8 +83,10 @@ export function drawAt(grid, x, y, amount, bil) {
  * Feeding (G36 to G38, G43). Pass 1 serves every plant's upkeep `r_maintain * dt` oldest first (pool order), consumed;
  * pass 2 serves every plant's growth `min(r * dt, PLANT_MAX - energy)` oldest first, stored 1:1. Then each plant
  * declines by `decline_rate * dt` times its missed fraction: of upkeep and growth while young, of upkeep only once
- * mature, so a mature plant short of growth holds. A plant reaching PLANT_MAX turns mature for good. Plants at energy 0
- * are removed by order-preserving compaction. Writes `state` (density, pool, count) and `scratch.missedUpkeep`.
+ * mature (`peak >= PLANT_MAX`), so a mature plant short of growth holds. `peak` follows the highest stored energy. A
+ * plant at `energy <= V_DEAD * peak` at the start of the step is dead: it skips both draws and loses
+ * `decline_rate * dt`. Plants at energy 0 are removed by order-preserving compaction. Writes `state` (density, pool,
+ * count) and `scratch.missedUpkeep`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
  * @param {PlantScratch} scratch
@@ -92,7 +94,7 @@ export function drawAt(grid, x, y, amount, bil) {
  */
 export function feed(state, params, scratch) {
   const { grid, plants } = state;
-  const { x, y, energy, id, seed, frame, direction, mature } = plants;
+  const { x, y, energy, peak, id, seed } = plants;
   const count = state.count;
   if (scratch.missedUpkeep.length < state.capacity) scratch.missedUpkeep = new Float64Array(state.capacity);
   const { missedUpkeep, bil } = scratch;
@@ -102,6 +104,7 @@ export function feed(state, params, scratch) {
   let consumed = 0;
 
   for (let i = 0; i < count; i++) {
+    if (energy[i] <= V_DEAD * peak[i]) continue;
     const taken = drawAt(grid, x[i], y[i], upkeep, bil);
     consumed += taken;
     const missed = upkeep - taken;
@@ -109,19 +112,25 @@ export function feed(state, params, scratch) {
   }
 
   // Decline touches no ground, so applying it right after a plant's growth draw equals applying it after the pass.
+  // Compaction only writes slots below i, so slot i is still this plant's when it is read.
   let write = 0;
   for (let i = 0; i < count; i++) {
     const before = energy[i];
-    const growth = Math.min(growthRate, PLANT_MAX - before);
+    const high = peak[i];
+    const dead = before <= V_DEAD * high;
+    const growth = dead ? 0 : Math.min(growthRate, PLANT_MAX - before);
     let taken = 0;
     let missedGrowth = 0;
     if (growth > 0) {
       taken = drawAt(grid, x[i], y[i], growth, bil);
       if (growth - taken > growth * FULL_DEMAND_TOLERANCE) missedGrowth = growth - taken;
     }
-    const missedFraction = mature[i] === 1
-      ? missedUpkeep[i] / upkeep
-      : (missedUpkeep[i] + missedGrowth) / (upkeep + growth);
+    let missedFraction = 1;
+    if (!dead) {
+      missedFraction = high >= PLANT_MAX
+        ? missedUpkeep[i] / upkeep
+        : (missedUpkeep[i] + missedGrowth) / (upkeep + growth);
+    }
     const stored = Math.fround(Math.min(PLANT_MAX, Math.max(0, before + taken - declineStep * missedFraction)));
     consumed += taken - (stored - before);
     if (stored <= 0) continue;
@@ -130,45 +139,13 @@ export function feed(state, params, scratch) {
       y[write] = y[i];
       id[write] = id[i];
       seed[write] = seed[i];
-      frame[write] = frame[i];
-      direction[write] = direction[i];
     }
-    mature[write] = stored >= PLANT_MAX ? 1 : mature[i];
+    peak[write] = Math.max(high, stored);
     energy[write] = stored;
     write++;
   }
   state.count = write;
   return consumed;
-}
-
-/**
- * Frame hysteresis (G19): steps up while energy >= (frame + 1 + delta) / N_frames, down while
- * energy < (frame - delta) / N_frames, within [0, N_frames - 1]; direction follows the last change. Writes `state`.
- * @param {import('./state.mjs').GladeState} state
- * @param {import('../params.mjs').GladeParams} params
- */
-export function updateFrames(state, params) {
-  const { energy, frame, direction } = state.plants;
-  const n = params.N_frames;
-  const { delta } = params;
-  const top = n - 1;
-  for (let i = 0; i < state.count; i++) {
-    const e = energy[i] * n;
-    let f = Math.min(frame[i], top);
-    let changed = -1;
-    while (f < top && e >= f + 1 + delta) {
-      f++;
-      changed = DIRECTION.UP;
-    }
-    if (changed === -1) {
-      while (f > 0 && e < f - delta) {
-        f--;
-        changed = DIRECTION.DOWN;
-      }
-    }
-    frame[i] = f;
-    if (changed !== -1) direction[i] = changed;
-  }
 }
 
 /**
@@ -201,8 +178,8 @@ function buildBuckets(state, scratch) {
 }
 
 /**
- * True when a plant at (px, py) mm is closer than `spacing` to any plant in the 3x3 cells around cell (ix, iy),
- * including plants spawned earlier in this step.
+ * True when a plant at (px, py) mm is closer than `spacing` to any plant, including plants spawned earlier in this
+ * step. Searches `max(1, ceil(spacing / h))` cells each way from cell (ix, iy), which covers every closer position.
  * @param {import('./state.mjs').GladeState} state
  * @param {PlantScratch} scratch
  * @param {number} ix
@@ -217,8 +194,9 @@ function tooClose(state, scratch, ix, iy, px, py, spacing) {
   const { nx, ny } = grid;
   const { cellStart, cellItems, spawned } = scratch;
   const limit = spacing * spacing;
-  for (let jy = Math.max(0, iy - 1); jy <= Math.min(ny - 1, iy + 1); jy++) {
-    for (let jx = Math.max(0, ix - 1); jx <= Math.min(nx - 1, ix + 1); jx++) {
+  const reach = Math.max(1, Math.ceil(spacing / grid.h));
+  for (let jy = Math.max(0, iy - reach); jy <= Math.min(ny - 1, iy + reach); jy++) {
+    for (let jx = Math.max(0, ix - reach); jx <= Math.min(nx - 1, ix + reach); jx++) {
       const c = jy * nx + jx;
       for (let k = cellStart[c]; k < cellStart[c + 1]; k++) {
         const j = cellItems[k];
@@ -240,7 +218,7 @@ function tooClose(state, scratch, ix, iy, px, py, spacing) {
 /**
  * Spawning (BRIEF.md section 4, G17): cells in index order; a cell above E_spawn_min draws one float against
  * p = 1 - exp(-lambda * h² * dt), with lambda ramping linearly to lambda_max at E_cap. A hit draws a uniform position
- * in the cell, is rejected (no charge) within min_spacing_mm of a plant in the 3x3 cells, and spawns only if its own
+ * in the cell, is rejected (no charge) within min_spacing_mm of another plant, and spawns only if its own
  * cell can pay seed_energy. New plants are appended with nextId. Writes `state` and `scratch`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
@@ -289,11 +267,9 @@ export function spawn(state, params, scratch) {
     plants.x[i] = px;
     plants.y[i] = py;
     plants.energy[i] = seedEnergy;
+    plants.peak[i] = seedEnergy;
     plants.id[i] = state.nextId;
     plants.seed[i] = nextU32(rng, rng);
-    plants.frame[i] = 0;
-    plants.direction[i] = DIRECTION.UP;
-    plants.mature[i] = 0;
     state.nextId++;
     state.count = i + 1;
     scratch.spawned[c] = i;

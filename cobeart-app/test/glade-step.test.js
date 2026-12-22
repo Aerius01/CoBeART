@@ -51,7 +51,7 @@ const addPlant = (state, x, y, energy) => {
   const i = state.count++;
   const p = state.plants;
   p.x[i] = x; p.y[i] = y; p.energy[i] = energy; p.id[i] = state.nextId++; p.seed[i] = i;
-  p.frame[i] = 0; p.direction[i] = 0; p.mature[i] = energy >= 1 ? 1 : 0;
+  p.peak[i] = energy;
   return i;
 };
 
@@ -130,6 +130,55 @@ test('energy books close: ground + plants = deposited - consumed - decayed over 
   assert.ok(worst < 1e-9, `worst relative imbalance ${worst}`);
 });
 
+test('energy books close with dead plants in the pool, and no peak ever falls', async () => {
+  const { totalEnergy } = await loadField();
+  const { resetState, step, totalPlantEnergy } = await loadStep();
+  const { V_DEAD } = await loadParams();
+  const params = await paramsWith(PINNED);
+  let { a, b, scratch } = resetState(params, ARENA);
+  a.grid.density.fill(100);
+  for (let k = 0; k < 20; k++) addPlant(a, -900 + k * 90, 0, 0.1);
+  for (let k = 0; k < 20; k++) a.plants.peak[k] = 1;
+  const initial = totalEnergy(a.grid) + totalPlantEnergy(a);
+  let net = 0;
+  let deadSteps = 0;
+  const peaks = new Map();
+  for (let k = 0; k < 300; k++) {
+    for (let i = 0; i < a.count; i++) if (a.plants.energy[i] <= V_DEAD * a.plants.peak[i]) deadSteps++;
+    const stats = step(a, b, k < 120 ? { x: 0, y: 0, z: FOOT_Z } : null, params, scratch);
+    [a, b] = [b, a];
+    net += stats.deposited - stats.consumed - stats.decayed;
+    const books = totalEnergy(a.grid) + totalPlantEnergy(a);
+    assert.ok(Math.abs(books - initial - net) < 1e-9 * initial, `step ${k}: ${books} != ${initial + net}`);
+    for (let i = 0; i < a.count; i++) {
+      const id = a.plants.id[i];
+      assert.ok(a.plants.peak[i] >= (peaks.get(id) ?? 0), `plant ${id} peak fell at step ${k}`);
+      assert.ok(a.plants.peak[i] >= a.plants.energy[i]);
+      peaks.set(id, a.plants.peak[i]);
+    }
+  }
+  assert.ok(deadSteps > 100 && peaks.size > 40, `dead plant-steps ${deadSteps}, plants seen ${peaks.size}`);
+});
+
+test('min_spacing_mm does not affect deposit, diffuse, spill or decay', async () => {
+  const { resetState, step } = await loadStep();
+  const run2 = async (spacing) => {
+    const params = await paramsWith({ ...PINNED, ground_half_life_s: 5, min_spacing_mm: spacing });
+    let { a, b, scratch } = resetState(params, ARENA);
+    const quiet = { ...params, lambda_max: 0 }; // below validation on purpose: no cell ever spawns
+    for (let k = 0; k < 600; k++) {
+      step(a, b, { x: 200 * Math.cos(k / 60), y: 0, z: 0 }, quiet, scratch);
+      [a, b] = [b, a];
+    }
+    return a;
+  };
+  const narrow = await run2(0);
+  const wide = await run2(400);
+  assert.equal(narrow.count + wide.count, 0);
+  assert.ok(narrow.grid.density.some((d) => d > PINNED.E_cap), 'spill must take part');
+  assert.deepEqual(narrow.grid.density, wide.grid.density);
+});
+
 test('the same seed and input give identical states; another seed does not', async () => {
   const params = await paramsWith(PINNED);
   const footAt = (t) => ({ x: 400 * Math.cos(t), y: 400 * Math.sin(t), z: FOOT_Z });
@@ -191,7 +240,7 @@ test('walking values: plants grow to full within 1 s and the pool empties within
       for (let i = 0; i < s.count; i++) {
         const id = s.plants.id[i];
         if (t <= 0.5 && !born.has(id)) born.set(id, t);
-        if (born.has(id) && s.plants.mature[i] === 1 && !grown.has(id)) grown.set(id, t);
+        if (born.has(id) && s.plants.peak[i] >= 1 && !grown.has(id)) grown.set(id, t);
       }
       if (t > leaveAt && emptyAt === null && s.count === 0) emptyAt = t;
     });

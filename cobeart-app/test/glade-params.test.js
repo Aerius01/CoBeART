@@ -30,17 +30,16 @@ test('foot_role options match the contract role enum', async () => {
   assert.deepEqual(PARAMS.find((s) => s.key === 'foot_role').options, ROLES);
 });
 
-test('PARAMS covers the brief table without plant_max; only h and N_frames are structural', async () => {
+test('PARAMS covers the brief table without plant_max; only h is structural', async () => {
   const { PARAMS, PLANT_MAX } = await loadParams();
   assert.deepEqual(PARAMS.map((s) => s.key), [
     'foot_role', 'h', 'R', 'input_power', 'foot_timeout_ms', 'ground_half_life_s', 'E_cap', 'D', 'D_spill', 'r',
     'r_maintain', 'decline_rate', 'seed_energy',
-    'N_frames', 'delta', 'E_spawn_min', 'lambda_max', 'min_spacing_mm', 'sprite_size_mm', 'size_jitter',
-    'brightness_jitter', 'shadow_strength', 'shadow_scale', 'shadow_blur', 'shadow_offset_mm', 'dt',
-    'max_steps_per_frame', 'seed',
+    'E_spawn_min', 'lambda_max', 'min_spacing_mm', 'plant_scale', 'size_jitter', 'wind_speed_mps',
+    'wind_direction_deg', 'gust_mps', 'dt', 'max_steps_per_frame', 'seed',
   ]);
   assert.equal(PLANT_MAX, 1);
-  assert.deepEqual(PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key), ['h', 'N_frames']);
+  assert.deepEqual(PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key), ['h']);
   for (const spec of PARAMS) {
     assert.ok(['number', 'int', 'enum'].includes(spec.type), spec.key);
     assert.ok(spec.description.length > 0, spec.key);
@@ -77,7 +76,6 @@ test('each numeric bound validates alone, or fails only on its documented cross 
     ['seed_energy:max', 'seed_energy'],
     ['E_spawn_min:min', 'seed_energy'],
     ['E_spawn_min:max', 'E_spawn_min'],
-    ['min_spacing_mm:max', 'min_spacing_mm'],
   ]);
   for (const spec of PARAMS.filter((s) => s.type !== 'enum')) {
     for (const bound of ['min', 'max']) {
@@ -93,11 +91,28 @@ test('each numeric bound validates alone, or fails only on its documented cross 
   }
 });
 
+test('V_DEAD, spacing, size and wind hold the brief values; spacing beyond h is valid', async () => {
+  const { PARAMS, V_DEAD, validateParams } = await loadParams();
+  assert.equal(V_DEAD, 0.15);
+  for (const [key, def, min, max, step] of [
+    ['min_spacing_mm', 100, 0, 400, 1],
+    ['plant_scale', 1, 0.1, 5, 0.01],
+    ['size_jitter', 0.2, 0, 0.9, 0.01],
+    ['wind_speed_mps', 2, 0, 20, 0.1],
+    ['wind_direction_deg', 30, 0, 360, 1],
+    ['gust_mps', 4, 0, 30, 0.1],
+  ]) {
+    const spec = PARAMS.find((s) => s.key === key);
+    assert.deepEqual([spec.default, spec.min, spec.max, spec.step, spec.kind], [def, min, max, step, 'live'], key);
+  }
+  validateParams(await withDefaults({ h: 20, E_spawn_min: 100, min_spacing_mm: 400 }), ARENA);
+});
+
 test('type and range violations name the parameter', async () => {
   const { validateParams } = await loadParams();
   for (const [key, value, part] of [
     ['R', -1, '[50, 1000]'],
-    ['N_frames', 30.5, 'integer'],
+    ['foot_timeout_ms', 60.5, 'integer'],
     ['dt', Number.NaN, 'dt = NaN'],
     ['r', '0.3', 'r = "0.3"'],
     ['foot_role', 'left_knee', 'left_foot'],
@@ -122,8 +137,6 @@ test('every cross-parameter rule throws with the parameter named', async () => {
   const cases = [
     [{ E_spawn_min: 400 }, 'E_spawn_min', 'E_cap'],
     [{ E_spawn_min: 7 }, 'seed_energy', 'E_spawn_min'],
-    [{ h: 10, min_spacing_mm: 15, E_spawn_min: 300 }, 'min_spacing_mm', 'h'],
-    [{ delta: 0.5 }, 'delta', '0.49'],
     [{ max_steps_per_frame: 0 }, 'max_steps_per_frame', '[1, 16]'],
     [{ h: 35 }, 'h', '6000 x 6000', 'nearby valid values: 25, 30, 40, 50'],
     [{ h: 15, E_spawn_min: 100 }, 'D_spill', 'h = 15 mm', 'dt = ', 'budget 2000000', 'lower D_spill to at most'],
@@ -139,7 +152,7 @@ test('h must divide both spans of a non-square arena', async () => {
   const { validateParams } = await loadParams();
   const arena = { x: [-3000, 3000], y: [-2000, 2000], z: [0, 2500] };
   validateParams(await withDefaults({ h: 50 }), arena);
-  const p = await withDefaults({ h: 60, min_spacing_mm: 15 });
+  const p = await withDefaults({ h: 60 });
   await assertParamError(() => validateParams(p, arena), 'h', '6000 x 4000', '40, 50, 80, 100');
 });
 
@@ -160,7 +173,7 @@ test('the substep budget suggestion fits and the extremes at h = 50 stay within 
 
 test('the substep budget never suggests a value below the parameter minimum', async () => {
   const { GladeParamError, validateParams } = await loadParams();
-  const p = await withDefaults({ h: 10, E_spawn_min: 200, min_spacing_mm: 10 });
+  const p = await withDefaults({ h: 10, E_spawn_min: 200 });
   assert.throws(() => validateParams(p, ARENA), (err) => err instanceof GladeParamError && err.param === 'D_spill' &&
     !err.message.includes('at most') && err.message.includes('raise h or lower dt'));
 });
@@ -179,12 +192,14 @@ test('both presets are complete, frozen, valid and share every structural value'
   }
 });
 
-test('switchedParams carries foot_role, seed and every structural value from the current set', async () => {
+test('switchedParams carries foot_role, seed, wind and every structural value from the current set', async () => {
   const { PARAMS, PRESETS, switchedParams } = await loadParams();
-  const current = Object.freeze({ ...PRESETS.walking, foot_role: 'left_foot', seed: 7, h: 200, N_frames: 20, input_power: 333 });
+  const current = Object.freeze({ ...PRESETS.walking, foot_role: 'left_foot', seed: 7, h: 200, input_power: 333,
+    wind_speed_mps: 9, wind_direction_deg: 270, gust_mps: 11 });
   const result = switchedParams(PRESETS.standing, current);
-  const carried = ['foot_role', 'seed', ...PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key)];
-  assert.ok(carried.includes('h') && carried.includes('N_frames'));
+  const carried = ['foot_role', 'seed', 'wind_speed_mps', 'wind_direction_deg', 'gust_mps',
+    ...PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key)];
+  assert.ok(carried.includes('h'));
   for (const spec of PARAMS) {
     const from = carried.includes(spec.key) ? current : PRESETS.standing;
     assert.equal(result[spec.key], from[spec.key], spec.key);

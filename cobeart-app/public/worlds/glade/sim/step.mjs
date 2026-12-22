@@ -1,7 +1,7 @@
 // Glade simulation step: one fixed tick of the field and plant operators on the double buffer (GL grill G21).
 // Pure module: no DOM, window or WebGL, so node --test can import it.
 import { createFieldScratch, decay, deposit, diffuse, spill } from './field.mjs';
-import { createPlantScratch, feed, spawn, updateFrames } from './plants.mjs';
+import { createPlantScratch, feed, spawn } from './plants.mjs';
 import { cloneInto, createState } from './state.mjs';
 
 /**
@@ -43,7 +43,7 @@ export function createStepScratch(grid, capacity) {
 }
 
 /**
- * One step: copies `prev` into `next`, then runs deposit, diffuse, spill, decay, feed, spawn and frames on `next`.
+ * One step: copies `prev` into `next`, then runs deposit, diffuse, spill, decay, feed and spawn on `next`.
  * `prev` is never modified.
  * @param {import('./state.mjs').GladeState} prev
  * @param {import('./state.mjs').GladeState} next overwritten
@@ -63,7 +63,6 @@ export function step(prev, next, foot, params, scratch) {
   const decayed = decay(next.grid, params);
   const consumed = feed(next, params, scratch.plants);
   const spawned = spawn(next, params, scratch.plants);
-  updateFrames(next, params);
   return { deposited, consumed, spawned, decayed };
 }
 

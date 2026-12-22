@@ -6,9 +6,6 @@ import { RNG_WORDS, seedRng } from './rng.mjs';
 /** Pool capacity of a fresh state, in plants. */
 export const INITIAL_CAPACITY = 4096;
 
-/** Values of the plant `direction` field; also the atlas row (0 growing, 1 declining). */
-export const DIRECTION = Object.freeze({ UP: 0, DOWN: 1 });
-
 /**
  * @typedef {object} Grid
  * @property {number} nx cells along arena x
@@ -25,11 +22,9 @@ export const DIRECTION = Object.freeze({ UP: 0, DOWN: 1 });
  * @property {Float32Array} x position in mm
  * @property {Float32Array} y position in mm
  * @property {Float32Array} energy internal energy in [0, PLANT_MAX]
+ * @property {Float32Array} peak highest energy reached, never falls; a plant is mature once it is PLANT_MAX
  * @property {Uint32Array} id birth order, ascending through the pool
  * @property {Uint32Array} seed per-plant randomness
- * @property {Uint16Array} frame displayed frame, 0..N_frames-1
- * @property {Uint8Array} direction DIRECTION.UP or DIRECTION.DOWN
- * @property {Uint8Array} mature 1 once energy has reached PLANT_MAX, never cleared; 0 for a young plant
  */
 
 /**
@@ -51,7 +46,7 @@ export const DIRECTION = Object.freeze({ UP: 0, DOWN: 1 });
 
 /** Keys of the PlantPool arrays. */
 const POOL_KEYS = /** @type {readonly (keyof PlantPool)[]} */ (
-  Object.freeze(['x', 'y', 'energy', 'id', 'seed', 'frame', 'direction', 'mature']));
+  Object.freeze(['x', 'y', 'energy', 'peak', 'id', 'seed']));
 
 /** @param {number} capacity @returns {PlantPool} */
 function allocatePool(capacity) {
@@ -59,11 +54,9 @@ function allocatePool(capacity) {
     x: new Float32Array(capacity),
     y: new Float32Array(capacity),
     energy: new Float32Array(capacity),
+    peak: new Float32Array(capacity),
     id: new Uint32Array(capacity),
     seed: new Uint32Array(capacity),
-    frame: new Uint16Array(capacity),
-    direction: new Uint8Array(capacity),
-    mature: new Uint8Array(capacity),
   };
 }
 

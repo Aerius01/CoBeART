@@ -15,6 +15,12 @@ export const ROLES = Object.freeze([
 export const PLANT_MAX = 1;
 
 /**
+ * Vitality (energy / peak) at or below which a plant is dead: it takes nothing from the ground and is removed.
+ * Equals the V_DEAD the grass bake was made with, which the world checks at start.
+ */
+export const V_DEAD = 0.15;
+
+/**
  * @typedef {'number' | 'int' | 'enum'} ParamType
  * @typedef {'live' | 'structural'} ParamKind
  * @typedef {{
@@ -26,10 +32,9 @@ export const PLANT_MAX = 1;
  * @typedef {{
  *   foot_role: Role, h: number, R: number, input_power: number, foot_timeout_ms: number, E_cap: number,
  *   ground_half_life_s: number, D: number, D_spill: number, r: number, r_maintain: number, decline_rate: number,
- *   seed_energy: number, N_frames: number, delta: number,
- *   E_spawn_min: number, lambda_max: number, min_spacing_mm: number, sprite_size_mm: number,
- *   size_jitter: number, brightness_jitter: number, shadow_strength: number, shadow_scale: number,
- *   shadow_blur: number, shadow_offset_mm: number, dt: number, max_steps_per_frame: number, seed: number
+ *   seed_energy: number, E_spawn_min: number, lambda_max: number, min_spacing_mm: number, plant_scale: number,
+ *   size_jitter: number, wind_speed_mps: number, wind_direction_deg: number, gust_mps: number, dt: number,
+ *   max_steps_per_frame: number, seed: number
  * }} GladeParams  one value per PARAMS entry, keyed by `key`
  * @typedef {{ x: readonly number[], y: readonly number[], z: readonly number[] }} Arena  arena bounds in mm
  */
@@ -68,30 +73,22 @@ export const PARAMS = Object.freeze([
     kind: 'live', description: 'energy loss of a plant whose needs go entirely unmet; wither time 1/decline_rate' }),
   param({ key: 'seed_energy', type: 'number', default: 0.02, min: 0.001, max: 0.5, step: 0.001, unit: 'E',
     kind: 'live', description: 'energy a new plant takes from the ground' }),
-  param({ key: 'N_frames', type: 'int', default: 30, min: 2, max: 64, step: 1, unit: 'frames',
-    kind: 'structural', description: 'animation frames per sprite set; regenerates the atlas' }),
-  param({ key: 'delta', type: 'number', default: 0.25, min: 0, max: 0.49, step: 0.01, unit: 'frame band',
-    kind: 'live', description: 'frame hysteresis margin, a fraction of one frame band (below 0.5)' }),
   param({ key: 'E_spawn_min', type: 'number', default: 40, min: 1, max: 4000, step: 1, unit: 'E/m²',
     kind: 'live', description: 'spawn threshold; below E_cap, and ground at it must pay seed_energy per cell' }),
   param({ key: 'lambda_max', type: 'number', default: 200, min: 1, max: 5000, step: 1, unit: 'spawns/(m²·s)',
     kind: 'live', description: 'spawn rate at E_cap' }),
-  param({ key: 'min_spacing_mm', type: 'number', default: 15, min: 0, max: 200, step: 1, unit: 'mm',
-    kind: 'live', description: 'minimum distance between plants; at most h' }),
-  param({ key: 'sprite_size_mm', type: 'number', default: 60, min: 5, max: 500, step: 1, unit: 'mm',
-    kind: 'live', description: 'plant sprite size on the floor' }),
+  param({ key: 'min_spacing_mm', type: 'number', default: 100, min: 0, max: 400, step: 1, unit: 'mm',
+    kind: 'live', description: 'minimum distance at which a new plant can take root' }),
+  param({ key: 'plant_scale', type: 'number', default: 1, min: 0.1, max: 5, step: 0.01, unit: 'x real size',
+    kind: 'live', description: 'plant size, 1 is real size' }),
   param({ key: 'size_jitter', type: 'number', default: 0.2, min: 0, max: 0.9, step: 0.01, unit: 'fraction',
     kind: 'live', description: 'per-plant size variation, size * (1 ± size_jitter)' }),
-  param({ key: 'brightness_jitter', type: 'number', default: 0.15, min: 0, max: 0.9, step: 0.01, unit: 'fraction',
-    kind: 'live', description: 'per-plant brightness variation, brightness * (1 ± brightness_jitter)' }),
-  param({ key: 'shadow_strength', type: 'number', default: 0.5, min: 0, max: 1, step: 0.01, unit: 'opacity',
-    kind: 'live', description: 'depth halo opacity' }),
-  param({ key: 'shadow_scale', type: 'number', default: 1.3, min: 1, max: 3, step: 0.01, unit: 'x sprite',
-    kind: 'live', description: 'depth halo size relative to the sprite' }),
-  param({ key: 'shadow_blur', type: 'number', default: 2, min: 0, max: 8, step: 0.1, unit: 'mip bias',
-    kind: 'live', description: 'depth halo softness (mipmap bias)' }),
-  param({ key: 'shadow_offset_mm', type: 'number', default: 0, min: -100, max: 100, step: 1, unit: 'mm',
-    kind: 'live', description: 'depth halo offset for a directional look' }),
+  param({ key: 'wind_speed_mps', type: 'number', default: 2, min: 0, max: 20, step: 0.1, unit: 'm/s',
+    kind: 'live', description: 'wind speed' }),
+  param({ key: 'wind_direction_deg', type: 'number', default: 30, min: 0, max: 360, step: 1, unit: 'deg',
+    kind: 'live', description: 'direction the wind blows toward, arena axes (0 = +x, 90 = +y)' }),
+  param({ key: 'gust_mps', type: 'number', default: 4, min: 0, max: 30, step: 0.1, unit: 'm/s',
+    kind: 'live', description: 'peak extra speed of the gusts' }),
   param({ key: 'dt', type: 'number', default: 1 / 60, min: 1 / 240, max: 1 / 15, step: 0.0001, unit: 's',
     kind: 'live', description: 'fixed simulation step' }),
   param({ key: 'max_steps_per_frame', type: 'int', default: 4, min: 1, max: 16, step: 1, unit: 'steps',
@@ -139,14 +136,15 @@ export function defaultParams() {
 }
 
 /**
- * The set a preset switch commits: `target` with the tracked body, the seed and every structural value kept from
- * `current`, so a switch never resets the glade or desyncs the grid and atlas from the params.
+ * The set a preset switch commits: `target` with the tracked body, the seed, the wind and every structural value kept
+ * from `current`, so a switch never resets the glade or desyncs the grid from the params.
  * @param {Readonly<GladeParams>} target the preset set to switch to
  * @param {Readonly<GladeParams>} current the live params
  * @returns {Readonly<GladeParams>} a frozen copy; neither input is modified
  */
 export function switchedParams(target, current) {
-  const carried = ['foot_role', 'seed', ...PARAMS.filter((spec) => spec.kind === 'structural').map((spec) => spec.key)];
+  const carried = ['foot_role', 'seed', 'wind_speed_mps', 'wind_direction_deg', 'gust_mps',
+    ...PARAMS.filter((spec) => spec.kind === 'structural').map((spec) => spec.key)];
   return Object.freeze({ ...target, ...Object.fromEntries(carried.map((key) => [key, current[key]])) });
 }
 
@@ -224,10 +222,6 @@ export function validateParams(p, arena) {
   if (cellPayable < v.seed_energy) {
     throw new GladeParamError('seed_energy', v.seed_energy, `exceeds what one cell at E_spawn_min can pay ` +
       `(E_spawn_min * h² = ${cellPayable} E); lower seed_energy or raise E_spawn_min or h`);
-  }
-  if (v.min_spacing_mm > v.h) {
-    throw new GladeParamError('min_spacing_mm', v.min_spacing_mm,
-      `must not exceed h (${v.h} mm), or the 3x3 neighbour check misses plants; lower it or raise h`);
   }
   const cells = (spanX / v.h) * (spanY / v.h);
   for (const key of /** @type {const} */ (['D', 'D_spill'])) {

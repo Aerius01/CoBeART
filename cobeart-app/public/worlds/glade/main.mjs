@@ -1,13 +1,19 @@
 // Glade world wiring (BRIEF.md "Runtime"): frame messages, the fixed-step loop, rendering, the panel and keys.
 // Simulation and rendering live in sim/ and render/; this file only connects them.
-import { PRESETS, defaultParams, switchedParams, validateParams } from './params.mjs';
+import { PRESETS, V_DEAD, defaultParams, switchedParams, validateParams } from './params.mjs';
 import { resetState, resolveFoot, step } from './sim/step.mjs';
-import { generateAtlas, maxCellPx } from './render/atlas.mjs';
+import {
+  WIND_MAX_DT_S, assertBakeDeath, createGrassField, packGrassInstances, stepGrassWind, syncGrassField,
+} from './render/grass/field.mjs';
+import { loadVat } from './render/grass/vat.mjs';
+import { checkGrassVat, grassParams } from './render/grass/vat-textures.mjs';
 import { createRenderer } from './render/renderer.mjs';
 import { createPanel } from './panel.mjs';
 
-/** Desired atlas cell size in px, lowered for frame counts whose atlas would not fit (maxCellPx). */
-const DESIRED_CELL_PX = 128;
+/** The grass bake, relative to this module. */
+const BAKE_PATH = 'assets/grass.vat.glb';
+/** Time between two readout updates, in ms. */
+const READOUT_INTERVAL_MS = 250;
 /** Shortest interval between two dropped-time warnings, in ms. */
 const DROP_WARN_INTERVAL_MS = 5000;
 
@@ -19,13 +25,26 @@ function showError(err) {
   box.textContent = String(/** @type {Error} */ (err)?.stack ?? err);
 }
 
-/** @param {number} nFrames */
-const atlasFor = (nFrames) => generateAtlas({ nFrames, cellPx: Math.min(DESIRED_CELL_PX, maxCellPx(nFrames)) });
+/**
+ * The grass bake, checked against the simulation; any failure names the file and the fix.
+ * @returns {Promise<import('./render/grass/vat.mjs').Vat>}
+ */
+async function loadBake() {
+  try {
+    const vat = await loadVat(new URL(BAKE_PATH, import.meta.url).href);
+    checkGrassVat(vat);
+    assertBakeDeath(grassParams(vat).decline.V_DEAD, V_DEAD);
+    return vat;
+  } catch (err) {
+    throw new Error(`glade: cannot use the grass bake ${BAKE_PATH}: ${err instanceof Error ? err.message : err}\n` +
+      'Restore it from git, or re-bake it with the commands in dev/grass-demo.html.', { cause: err });
+  }
+}
 
 /** @param {EventTarget | null} target */
 const isFormField = (target) => target instanceof Element && target.closest('input, select, textarea') !== null;
 
-function start() {
+async function start() {
   const arena = window.__COBEART_CONFIG__?.arena;
   if (!arena) throw new Error('window.__COBEART_CONFIG__.arena is missing; open Glade through the hub (npm run web)');
 
@@ -33,13 +52,20 @@ function start() {
   let params = defaultParams();
   let sim = resetState(params, arena);
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
-  const renderer = createRenderer(canvas, arena, atlasFor(params.N_frames));
+  const vat = await loadBake();
+  const renderer = createRenderer(canvas, arena, vat);
+  let field = createGrassField();
   new ResizeObserver(() => renderer.resize()).observe(canvas);
   console.info(`glade: seed ${params.seed}`);
 
   /** @type {import('./sim/step.mjs').Sighting} */
   let sighting = null;
   let heatmap = false;
+  let wind = false;
+  /** Seconds of wind time, which runs on while the wind is off. */
+  let windTime = 0;
+  let readoutMs = -Infinity;
+  let readoutFrames = 0;
   let loggedCapacity = sim.a.capacity;
   let lastMs = /** @type {number | null} */ (null);
   let owedS = 0;
@@ -47,13 +73,15 @@ function start() {
   let lastWarnMs = -Infinity;
 
   /**
-   * Commits `nextParams` with a fresh glade; owed time and the capacity baseline restart with it.
+   * Commits `nextParams` with a fresh glade; owed time, the capacity baseline and the grass field (plant ids restart)
+   * restart with it.
    * @param {Readonly<import('./params.mjs').GladeParams>} nextParams
-   * @param {import('./sim/step.mjs').SimBuffers} nextSim built from nextParams before anything is committed
    */
-  const commitReset = (nextParams, nextSim = resetState(nextParams, arena)) => {
+  const commitReset = (nextParams) => {
+    // Built first, so a throw leaves everything as it was.
+    sim = resetState(nextParams, arena);
     params = nextParams;
-    sim = nextSim;
+    field = createGrassField();
     owedS = 0;
     loggedCapacity = sim.a.capacity;
     console.info(`glade: reset, seed ${params.seed}`);
@@ -75,19 +103,13 @@ function start() {
   console.info(`glade: preset ${presetName}`);
 
   const panel = createPanel({
+    readout: /** @type {HTMLElement} */ (document.getElementById('readout')),
     arena,
     presetNames,
     initialPreset: presetName,
     onPreset: (name) => switchPreset(name),
     getParams: () => params,
     apply(next, key) {
-      if (key === 'N_frames') {
-        // One synchronous handler: everything that can throw runs before anything is committed.
-        const nextSim = resetState(next, arena);
-        renderer.setAtlas(atlasFor(next.N_frames));
-        commitReset(next, nextSim);
-        return;
-      }
       if (key === 'h') {
         commitReset(next);
         return;
@@ -142,6 +164,7 @@ function start() {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isFormField(e.target)) return;
     switch (e.key.toLowerCase()) {
       case 'e': heatmap = !heatmap; break;
+      case 'w': wind = !wind; break;
       case 't': panel.show(!panel.visible()); break;
       case 'r': commitReset(params); break;
       case '1': case '2': {
@@ -174,7 +197,8 @@ function start() {
   /** @param {number} nowMs */
   const frame = (nowMs) => {
     try {
-      if (lastMs !== null) owedS += (nowMs - lastMs) / 1000;
+      const frameS = lastMs === null ? 0 : (nowMs - lastMs) / 1000;
+      owedS += frameS;
       lastMs = nowMs;
       const foot = resolveFoot(sighting, nowMs, params);
       for (let n = 0; n < params.max_steps_per_frame && owedS >= params.dt; n++) {
@@ -193,7 +217,21 @@ function start() {
         droppedMs = 0;
         lastWarnMs = nowMs;
       }
-      renderer.render(sim.a, params, { heatmap });
+      const windStepS = Math.min(frameS, WIND_MAX_DT_S);
+      windTime += windStepS;
+      syncGrassField(field, sim.a.plants, sim.a.count, params.size_jitter);
+      stepGrassWind(field, params, wind, windTime, windStepS);
+      packGrassInstances(field, sim.a.plants, params.plant_scale, vat.stageTimes);
+      renderer.render(sim.a, params, field, windTime, { heatmap });
+
+      readoutFrames++;
+      if (nowMs - readoutMs >= READOUT_INTERVAL_MS) {
+        if (Number.isFinite(readoutMs)) {
+          panel.readout(sim.a.count, (readoutFrames * 1000) / (nowMs - readoutMs), renderer.gpuMs());
+        }
+        readoutMs = nowMs;
+        readoutFrames = 0;
+      }
     } catch (err) {
       showError(err);
       return;
@@ -206,11 +244,9 @@ function start() {
     get params() { return params; },
     get state() { return sim.a; },
     get heatmap() { return heatmap; },
+    get wind() { return wind; },
+    get field() { return field; },
   };
 }
 
-try {
-  start();
-} catch (err) {
-  showError(err);
-}
+start().catch(showError);

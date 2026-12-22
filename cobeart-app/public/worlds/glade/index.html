@@ -9,12 +9,16 @@
   canvas { display: block; width: 100vw; height: 100vh; }
   #error { position: fixed; inset: 0; color: #f66; padding: 1em; white-space: pre-wrap; background: #000;
     font: 14px monospace; }
+  #readout { position: fixed; left: 8px; top: 8px; padding: 4px 8px; pointer-events: none; color: #eee;
+    background: rgba(0, 0, 0, 0.6); font: 12px monospace; }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
+<div id="readout" hidden></div>
 <div id="error" hidden></div>
-<!-- Receives frame postMessages from the host bridge (audio is ignored); keys: E heatmap, T panel, D dump, R reset. -->
+<!-- Receives frame postMessages from the host bridge (audio is ignored); keys: E heatmap, T panel and readout,
+     W wind, D dump, R reset, 1/2 presets. -->
 <script type="module" src="main.mjs"></script>
 </body>
 </html>

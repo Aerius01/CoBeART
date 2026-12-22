@@ -1,0 +1,140 @@
+// Glade grass field (public/worlds/glade/render/grass/field.mjs): per-plant state across pool compaction.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+const load = () => import('../public/worlds/glade/render/grass/field.mjs');
+
+const STAGE_TIMES = [0, 0.5, 1.5, 3];
+const STRIDE = 12;
+const WIND = { wind_speed_mps: 5, wind_direction_deg: 30, gust_mps: 4 };
+const KEPT = ['rotation', 'scale', 'freq', 'leanX', 'leanY', 'velX', 'velY'];
+
+/** A plant pool of [id, energy, peak] rows; position and seed follow the id. */
+const pool = (rows) => ({
+  x: Float32Array.from(rows, ([id]) => 100 * id),
+  y: Float32Array.from(rows, ([id]) => 70 * id),
+  energy: Float32Array.from(rows, (r) => r[1] ?? 1),
+  peak: Float32Array.from(rows, (r) => r[2] ?? 1),
+  id: Uint32Array.from(rows, ([id]) => id),
+  seed: Uint32Array.from(rows, ([id]) => 1000 + id),
+});
+
+const slot = (field, i) => Object.fromEntries(KEPT.map((key) => [key, field[key][i]]));
+
+const blow = (field, stepGrassWind, frames) => {
+  for (let k = 1; k <= frames; k++) stepGrassWind(field, WIND, true, k / 60, 1 / 60);
+};
+
+test('a plant keeps its rotation, size and lean when an older plant is removed', async () => {
+  const { createGrassField, syncGrassField, stepGrassWind } = await load();
+  const field = createGrassField();
+  syncGrassField(field, pool([[0], [1], [2]]), 3, 0.2);
+  blow(field, stepGrassWind, 30);
+  const before = [slot(field, 1), slot(field, 2)];
+  assert.notEqual(before[0].leanX, 0);
+  assert.notEqual(before[0].leanX, before[1].leanX);
+
+  syncGrassField(field, pool([[1], [2], [3]]), 3, 0.2);
+  assert.equal(field.count, 3);
+  assert.deepEqual([slot(field, 0), slot(field, 1)], before);
+  assert.deepEqual([...field.id.subarray(0, 3)], [1, 2, 3]);
+});
+
+test('a new plant starts at rest, also in a slot a dead plant used', async () => {
+  const { createGrassField, syncGrassField, stepGrassWind } = await load();
+  const field = createGrassField();
+  syncGrassField(field, pool([[0], [1]]), 2, 0.2);
+  blow(field, stepGrassWind, 30);
+  syncGrassField(field, pool([[1], [2]]), 2, 0.2);
+  assert.deepEqual([field.leanX[1], field.leanY[1], field.velX[1], field.velY[1]], [0, 0, 0, 0]);
+});
+
+test('look comes from the seed, within range, and size_jitter applies live', async () => {
+  const { createGrassField, syncGrassField } = await load();
+  const rows = Array.from({ length: 200 }, (_, id) => [id]);
+  const a = createGrassField();
+  const b = createGrassField();
+  syncGrassField(a, pool(rows), rows.length, 0.2);
+  syncGrassField(b, pool(rows), rows.length, 0.2);
+  assert.deepEqual(a.rotation, b.rotation);
+  for (let i = 0; i < rows.length; i++) {
+    assert.ok(a.rotation[i] >= 0 && a.rotation[i] <= 2 * Math.PI);
+    assert.ok(Math.abs(a.sizeUnit[i]) <= 1);
+    assert.ok(a.freq[i] >= 0.8499 && a.freq[i] <= 1.1501);
+  }
+  assert.ok(new Set(a.rotation.subarray(0, rows.length)).size > 190);
+  const rotation = a.rotation[5];
+  syncGrassField(a, pool(rows), rows.length, 0.5);
+  assert.equal(a.rotation[5], rotation);
+  assert.equal(a.scale[5], Math.fround(1 + 0.5 * a.sizeUnit[5]));
+});
+
+test('growing past the capacity keeps every plant', async () => {
+  const { createGrassField, syncGrassField, stepGrassWind } = await load();
+  const field = createGrassField();
+  const initial = field.capacity;
+  syncGrassField(field, pool([[0], [1]]), 2, 0.2);
+  blow(field, stepGrassWind, 20);
+  const before = [slot(field, 0), slot(field, 1)];
+  const rows = Array.from({ length: initial + 10 }, (_, id) => [id]);
+  syncGrassField(field, pool(rows), rows.length, 0.2);
+  assert.ok(field.capacity >= rows.length);
+  assert.equal(field.instances.length, field.capacity * STRIDE);
+  assert.deepEqual([slot(field, 0), slot(field, 1)], before);
+});
+
+test('a reset field carries nothing over', async () => {
+  const { createGrassField, syncGrassField, stepGrassWind } = await load();
+  const old = createGrassField();
+  syncGrassField(old, pool([[0], [1]]), 2, 0.2);
+  blow(old, stepGrassWind, 30);
+  // After a reset the ids restart at 0.
+  const fresh = createGrassField();
+  assert.equal(fresh.count, 0);
+  syncGrassField(fresh, pool([[0], [1]]), 2, 0.2);
+  for (const key of ['leanX', 'leanY', 'velX', 'velY', 'windX', 'windY']) {
+    assert.deepEqual([...fresh[key].subarray(0, 2)], [0, 0]);
+  }
+});
+
+test('wind off settles the plants upright', async () => {
+  const { createGrassField, syncGrassField, stepGrassWind } = await load();
+  const field = createGrassField();
+  syncGrassField(field, pool([[0]]), 1, 0.2);
+  blow(field, stepGrassWind, 120);
+  assert.ok(Math.hypot(field.leanX[0], field.leanY[0]) > 0.05);
+  for (let k = 0; k < 900; k++) stepGrassWind(field, WIND, false, 2 + k / 60, 1 / 60);
+  assert.ok(Math.hypot(field.leanX[0], field.leanY[0]) < 1e-4);
+  assert.deepEqual([field.windX[0], field.windY[0]], [0, 0]);
+});
+
+test('v and t for a growing, a wilting and a dead plant', async () => {
+  const { createGrassField, syncGrassField, packGrassInstances } = await load();
+  const field = createGrassField();
+  const plants = pool([[0, 0.25, 0.25], [1, 0.4, 0.8], [2, 0.1, 1]]);
+  syncGrassField(field, plants, 3, 0);
+  packGrassInstances(field, plants, 2, STAGE_TIMES);
+  const near = (got, want) => assert.ok(Math.abs(got - want) < 1e-6, `${got} != ${want}`);
+  const expected = [
+    { t: 0.75, v: 1, i0: 1, w: 0.25 },
+    { t: 2.4, v: 0.5, i0: 2, w: 0.6 },
+    { t: 3, v: 0.1, i0: 3, w: 0 },
+  ];
+  expected.forEach(({ t, v, i0, w }, i) => {
+    const o = i * STRIDE;
+    assert.equal(field.instances[o], 100 * i);
+    assert.equal(field.instances[o + 1], 70 * i);
+    assert.equal(field.instances[o + 2], field.rotation[i]);
+    assert.equal(field.instances[o + 3], 2000);
+    near(field.instances[o + 8], t);
+    near(field.instances[o + 9], v);
+    assert.equal(field.instances[o + 10], i0);
+    near(field.instances[o + 11], w);
+  });
+});
+
+test('a bake with another point of no return is rejected, naming both values', async () => {
+  const { assertBakeDeath } = await load();
+  assert.doesNotThrow(() => assertBakeDeath(0.15, 0.15));
+  assert.throws(() => assertBakeDeath(0.2, 0.15), /0\.2.*0\.15/);
+});

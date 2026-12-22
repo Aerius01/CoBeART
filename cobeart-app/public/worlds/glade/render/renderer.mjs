@@ -1,17 +1,14 @@
-// Glade WebGL2 renderer (BRIEF.md "Rendering", GL grill G23 to G27).
-// One instanced draw per frame for all plants (halo quad then sprite quad per instance), an optional
-// blocky energy heatmap under them, black background, premultiplied alpha throughout.
-import {
-  HEATMAP_FRAGMENT_SHADER, HEATMAP_VERTEX_SHADER, PLANT_ATTRIB, PLANT_FRAGMENT_SHADER, PLANT_VERTEX_SHADER,
-  VERTICES_PER_INSTANCE,
-} from './shaders.mjs';
+// Glade WebGL2 renderer (BRIEF.md "Rendering"): the context, an optional blocky energy heatmap and, over it on black,
+// one instanced draw of the grass in the top-down view.
+import { GRASS_WIND } from './grass/field.mjs';
+import { createGrassRenderer } from './grass/renderer.mjs';
+import { maxModelZ } from './grass/vat-textures.mjs';
+import { HEATMAP_FRAGMENT_SHADER, HEATMAP_VERTEX_SHADER } from './shaders.mjs';
+import { topDownMatrix } from './view.mjs';
 
-/** Bytes per packed instance: x, y (f32), seed (u32), frame | direction << 16 (u32). */
-const INSTANCE_BYTES = 16;
-const INSTANCE_WORDS = INSTANCE_BYTES / 4;
-const INITIAL_INSTANCES = 1024;
-const SPRITE_SETS = 2;
-const VERTICES_PER_QUAD = 6;
+/** Depth range above the tallest upright plant, for leaning ones. */
+const LEAN_MARGIN = 1.5;
+const DEG = Math.PI / 180;
 
 /** Raised when the browser cannot create a WebGL2 context. */
 export class GladeWebGL2Error extends Error {
@@ -23,16 +20,6 @@ export class GladeWebGL2Error extends Error {
 }
 
 /**
- * Atlas as returned by generateAtlas (render/atlas.mjs); straight alpha, cols = frames, rows = sprite sets.
- * @typedef {object} Atlas
- * @property {OffscreenCanvas | HTMLCanvasElement} canvas
- * @property {number} cols frames per sprite set
- * @property {number} rows sprite sets (2: growing, declining)
- * @property {number} cellPx side of one art square in px
- * @property {number} gutterPx transparent gutter around each square in px
- */
-
-/**
  * @typedef {object} RenderOptions
  * @property {boolean} [heatmap] draw the energy grid under the plants
  */
@@ -40,8 +27,10 @@ export class GladeWebGL2Error extends Error {
 /**
  * @typedef {object} GladeRenderer
  * @property {(state: import('../sim/state.mjs').GladeState, params: import('../params.mjs').GladeParams,
- *   options?: RenderOptions) => void} render draws one frame
- * @property {(atlas: Atlas) => void} setAtlas rebuilds the atlas texture (N_frames may change)
+ *   field: import('./grass/field.mjs').GrassField, time: number, options?: RenderOptions) => void} render draws one
+ *   frame; `field` holds the packed instances, `time` (s) drives the sway
+ * @property {() => number | null} gpuMs newest GPU time of the grass draw, null until one is measured or without the
+ *   timer extension
  * @property {() => void} resize matches the drawing buffer to client size x devicePixelRatio
  * @property {() => void} dispose frees GL resources and listeners
  */
@@ -56,29 +45,6 @@ function assertArena(arena) {
       throw new Error(`createRenderer: arena.${axis} = ${JSON.stringify(range)} must be [min, max] in mm with ` +
         'max > min; pass window.__COBEART_CONFIG__.arena');
     }
-  }
-}
-
-/**
- * @param {Atlas} atlas
- */
-function assertAtlas(atlas) {
-  if (!atlas || !atlas.canvas || !Number.isInteger(atlas.cols) || atlas.cols < 2 || atlas.rows !== SPRITE_SETS ||
-      !Number.isInteger(atlas.cellPx) || !Number.isInteger(atlas.gutterPx)) {
-    throw new Error(`renderer atlas: expected { canvas, cols >= 2, rows = ${SPRITE_SETS}, cellPx, gutterPx } from ` +
-      `generateAtlas, got cols ${atlas?.cols}, rows ${atlas?.rows}, cellPx ${atlas?.cellPx}`);
-  }
-  if (atlas.gutterPx < 0 || atlas.gutterPx % 2 !== 0) {
-    throw new Error(`renderer atlas: gutterPx ${atlas.gutterPx} must be even and >= 0 (half on each side of a ` +
-      'cell); build the atlas with the render/atlas.mjs geometry');
-  }
-  const pitch = atlas.cellPx + atlas.gutterPx;
-  const width = atlas.cols * pitch;
-  const height = atlas.rows * pitch;
-  if (atlas.canvas.width !== width || atlas.canvas.height !== height) {
-    throw new Error(`renderer atlas: canvas is ${atlas.canvas.width}x${atlas.canvas.height} px but cols ${atlas.cols}, ` +
-      `rows ${atlas.rows}, cellPx ${atlas.cellPx} and gutterPx ${atlas.gutterPx} need ${width}x${height} px; ` +
-      'fix the atlas metadata or the image so they agree');
   }
 }
 
@@ -144,53 +110,15 @@ function uniformLocations(gl, program, names) {
 }
 
 /**
- * Cuts each art square (no gutter) out of the atlas canvas into one RGBA8 layer, premultiplying on the CPU.
- * Layer = direction * cols + frame, matching the atlas rows (0 growing, 1 declining).
- * @param {Atlas} atlas
- * @returns {Uint8Array} cellPx * cellPx * 4 bytes per layer, cols * rows layers
- */
-function atlasLayers(atlas) {
-  const { canvas, cols, rows, cellPx, gutterPx } = atlas;
-  const ctx = /** @type {CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null} */ (
-    canvas.getContext('2d'));
-  if (!ctx) throw new Error('renderer atlas: could not read the atlas canvas through a 2D context');
-  const src = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  const pitch = cellPx + gutterPx;
-  const rowBytes = cellPx * 4;
-  const layerBytes = cellPx * rowBytes;
-  const out = new Uint8Array(layerBytes * cols * rows);
-  for (let direction = 0; direction < rows; direction++) {
-    for (let frame = 0; frame < cols; frame++) {
-      const layerBase = (direction * cols + frame) * layerBytes;
-      const left = frame * pitch + gutterPx / 2;
-      const top = direction * pitch + gutterPx / 2;
-      for (let py = 0; py < cellPx; py++) {
-        let s = ((top + py) * canvas.width + left) * 4;
-        let d = layerBase + py * rowBytes;
-        for (let px = 0; px < cellPx; px++, s += 4, d += 4) {
-          const a = src[s + 3];
-          out[d] = Math.round(src[s] * a / 255);
-          out[d + 1] = Math.round(src[s + 1] * a / 255);
-          out[d + 2] = Math.round(src[s + 2] * a / 255);
-          out[d + 3] = a;
-        }
-      }
-    }
-  }
-  return out;
-}
-
-/**
  * Creates the Glade renderer on `canvas`. Throws GladeWebGL2Error when WebGL2 is unavailable.
  * @param {HTMLCanvasElement} canvas
  * @param {import('../params.mjs').Arena} arena bounds in mm, from window.__COBEART_CONFIG__.arena
- * @param {Atlas} atlas from generateAtlas
+ * @param {import('./grass/vat.mjs').Vat} vat the grass bake
  * @returns {GladeRenderer}
  */
-export function createRenderer(canvas, arena, atlas) {
+export function createRenderer(canvas, arena, vat) {
   assertArena(arena);
-  assertAtlas(atlas);
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: true });
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, depth: true });
   if (!gl) {
     throw new GladeWebGL2Error('Glade renderer: this browser or GPU gives no WebGL2 context; ' +
       'run the world in Electron or a WebGL2-capable browser with hardware acceleration enabled');
@@ -207,7 +135,7 @@ export function createRenderer(canvas, arena, atlas) {
   const arenaSpanY = arena.y[1] - arena.y[0];
 
   /**
-   * Throws unless `grid` covers exactly this renderer's arena, so the heatmap cannot misalign with the plants.
+   * Throws unless `grid` covers exactly this renderer's arena, so the heatmap cannot misalign with the grass.
    * @param {import('../sim/state.mjs').Grid} grid
    */
   function assertGrid(grid) {
@@ -219,87 +147,33 @@ export function createRenderer(canvas, arena, atlas) {
     }
   }
 
-  // Plant program and its instance VAO.
-  const plantProgram = linkProgram(gl, PLANT_VERTEX_SHADER, PLANT_FRAGMENT_SHADER, 'plant');
-  const plantU = uniformLocations(gl, plantProgram, /** @type {const} */ ([
-    'u_arenaMin', 'u_arenaSpan', 'u_spriteSize', 'u_sizeJitter', 'u_brightnessJitter', 'u_shadowScale',
-    'u_shadowOffset', 'u_nFrames', 'u_atlas', 'u_shadowStrength', 'u_shadowBlur',
-  ]));
-  const instanceBuffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
-  const plantVao = /** @type {WebGLVertexArrayObject} */ (gl.createVertexArray());
-  gl.bindVertexArray(plantVao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
-  gl.enableVertexAttribArray(PLANT_ATTRIB.position);
-  gl.vertexAttribPointer(PLANT_ATTRIB.position, 2, gl.FLOAT, false, INSTANCE_BYTES, 0);
-  gl.vertexAttribDivisor(PLANT_ATTRIB.position, 1);
-  gl.enableVertexAttribArray(PLANT_ATTRIB.seed);
-  gl.vertexAttribIPointer(PLANT_ATTRIB.seed, 1, gl.UNSIGNED_INT, INSTANCE_BYTES, 8);
-  gl.vertexAttribDivisor(PLANT_ATTRIB.seed, 1);
-  gl.enableVertexAttribArray(PLANT_ATTRIB.frameDirection);
-  gl.vertexAttribIPointer(PLANT_ATTRIB.frameDirection, 1, gl.UNSIGNED_INT, INSTANCE_BYTES, 12);
-  gl.vertexAttribDivisor(PLANT_ATTRIB.frameDirection, 1);
-  gl.bindVertexArray(null);
+  const grass = createGrassRenderer(gl, vat);
+  const modelHeightMm = maxModelZ(vat) * 1000;
+  /** @type {import('./grass/renderer.mjs').GrassDrawUniforms} */
+  const uniforms = {
+    viewProj: new Float32Array(16),
+    time: 0,
+    speedRef: GRASS_WIND.speed_ref_mps,
+    leafBend: GRASS_WIND.leaf_bend_deg * DEG,
+    leafSwayHz: GRASS_WIND.leaf_sway_hz,
+    flutter: GRASS_WIND.flutter_deg * DEG,
+    flutterHz: GRASS_WIND.flutter_hz,
+    flip: [GRASS_WIND.flip_start_mps, GRASS_WIND.flip_end_mps],
+    dryWindResponse: GRASS_WIND.dry_wind_response,
+  };
+  let zMaxMm = 0;
+  /** @type {number | null} */
+  let gpuMs = null;
 
   // Heatmap program; the full-screen triangle comes from gl_VertexID, so its VAO has no attributes.
   const heatProgram = linkProgram(gl, HEATMAP_VERTEX_SHADER, HEATMAP_FRAGMENT_SHADER, 'heatmap');
   const heatU = uniformLocations(gl, heatProgram, /** @type {const} */ (['u_density', 'u_eCap']));
   const heatVao = /** @type {WebGLVertexArrayObject} */ (gl.createVertexArray());
 
-  /** Instance staging: persistent, grown by doubling; two views share one buffer. */
-  let instanceCapacity = 0;
-  /** @type {Float32Array} instance words read as f32 (x, y) */
-  let instanceF32 = new Float32Array(0);
-  /** @type {Uint32Array} instance words read as u32 (seed, frame | direction << 16) */
-  let instanceU32 = new Uint32Array(0);
-
-  /** @param {number} needed */
-  function ensureInstanceCapacity(needed) {
-    if (needed <= instanceCapacity) return;
-    let capacity = Math.max(instanceCapacity, INITIAL_INSTANCES);
-    while (capacity < needed) capacity *= 2;
-    const bytes = new ArrayBuffer(capacity * INSTANCE_BYTES);
-    instanceF32 = new Float32Array(bytes);
-    instanceU32 = new Uint32Array(bytes);
-    instanceCapacity = capacity;
-    gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, bytes.byteLength, gl.DYNAMIC_DRAW);
-  }
-
   let disposed = false;
 
   function assertLive() {
     if (disposed) throw new Error('Glade renderer: renderer disposed; create a new one with createRenderer');
-  }
-
-  /** @type {WebGLTexture | null} */
-  let atlasTexture = null;
-  let atlasFrames = 0;
-
-  /** @param {Atlas} next */
-  function setAtlas(next) {
-    assertLive();
-    assertAtlas(next);
-    const layers = atlasLayers(next);
-    const layerCount = next.cols * next.rows;
-    const levels = Math.floor(Math.log2(next.cellPx)) + 1;
-    const texture = /** @type {WebGLTexture} */ (gl.createTexture());
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, next.cellPx, next.cellPx, layerCount);
-    // Data is premultiplied on the CPU above; the browser must not touch it.
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, next.cellPx, next.cellPx, layerCount,
-      gl.RGBA, gl.UNSIGNED_BYTE, layers);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-    if (atlasTexture) gl.deleteTexture(atlasTexture);
-    atlasTexture = texture;
-    atlasFrames = next.cols;
   }
 
   // Heatmap texture: R32F, NEAREST, sized to the grid; staging reallocated only when nx * ny changes.
@@ -331,7 +205,7 @@ export function createRenderer(canvas, arena, atlas) {
       gl.bindTexture(gl.TEXTURE_2D, densityTexture);
     }
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    // Row iy of the data is texture row t = iy, so t follows arena y like the plant mapping.
+    // Row iy of the data is texture row t = iy, so t follows arena y like the grass placement.
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, nx, ny, gl.RED, gl.FLOAT, densityStaging);
   }
 
@@ -344,102 +218,49 @@ export function createRenderer(canvas, arena, atlas) {
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
   }
 
-  /**
-   * Packs live plants newest first (oldest drawn last, on top) into the staging buffer and uploads them.
-   * @param {import('../sim/state.mjs').GladeState} state
-   * @returns {number} instances uploaded
-   */
-  function uploadInstances(state) {
-    const count = state.count;
-    if (!Number.isInteger(count) || count < 0 || count > state.capacity) {
-      throw new Error(`renderer: state.count ${count} must be an integer in [0, capacity ${state.capacity}]`);
-    }
-    if (count === 0) return 0;
-    ensureInstanceCapacity(count);
-    // Read the pool arrays fresh each frame: ensureCapacity replaces them when the pool grows.
-    const { x, y, seed, frame, direction } = state.plants;
-    const f32 = instanceF32;
-    const u32 = instanceU32;
-    for (let i = count - 1, w = 0; i >= 0; i--, w += INSTANCE_WORDS) {
-      f32[w] = x[i];
-      f32[w + 1] = y[i];
-      u32[w + 2] = seed[i];
-      u32[w + 3] = frame[i] | (direction[i] << 16);
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, u32, 0, count * INSTANCE_WORDS);
-    return count;
-  }
-
-  /**
-   * @param {import('../sim/state.mjs').GladeState} state
-   * @param {import('../params.mjs').GladeParams} params
-   * @param {RenderOptions} [options]
-   */
-  function render(state, params, { heatmap = false } = {}) {
+  /** @type {GladeRenderer['render']} */
+  function render(state, params, field, time, { heatmap = false } = {}) {
     assertLive();
     assertGrid(state.grid);
-    if (params.N_frames !== atlasFrames) {
-      throw new Error(`renderer: params.N_frames ${params.N_frames} differs from the atlas (${atlasFrames} frames); ` +
-        'regenerate the atlas with generateAtlas and pass it to setAtlas');
-    }
     gl.clearColor(0, 0, 0, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     if (heatmap) {
       uploadDensity(state.grid);
+      // Without the depth test nothing writes depth, so the grass draws over the whole heatmap.
+      gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
       gl.useProgram(heatProgram);
       gl.uniform1i(heatU.u_density, 1);
       gl.uniform1f(heatU.u_eCap, params.E_cap);
       gl.bindVertexArray(heatVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindVertexArray(null);
     }
 
-    const instances = uploadInstances(state);
-    if (instances > 0) {
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(plantProgram);
-      gl.uniform2f(plantU.u_arenaMin, arenaMinX, arenaMinY);
-      gl.uniform2f(plantU.u_arenaSpan, arenaSpanX, arenaSpanY);
-      gl.uniform1f(plantU.u_spriteSize, params.sprite_size_mm);
-      gl.uniform1f(plantU.u_sizeJitter, params.size_jitter);
-      gl.uniform1f(plantU.u_brightnessJitter, params.brightness_jitter);
-      gl.uniform1f(plantU.u_shadowScale, params.shadow_scale);
-      gl.uniform1f(plantU.u_shadowStrength, params.shadow_strength);
-      gl.uniform1f(plantU.u_shadowBlur, params.shadow_blur);
-      // G26: arena (-1, +1) / sqrt(2) * offset, screen bottom right under D18.
-      const o = params.shadow_offset_mm * Math.SQRT1_2;
-      gl.uniform2f(plantU.u_shadowOffset, -o, o);
-      gl.uniform1i(plantU.u_nFrames, atlasFrames);
-      gl.uniform1i(plantU.u_atlas, 0);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlasTexture);
-      gl.bindVertexArray(plantVao);
-      // With no halo, start at vertex 6 so gl_VertexID / 6 is 1 (sprite) for every drawn vertex.
-      const first = params.shadow_strength === 0 ? VERTICES_PER_QUAD : 0;
-      gl.drawArraysInstanced(gl.TRIANGLES, first, VERTICES_PER_INSTANCE - first, instances);
+    const nextZMaxMm = modelHeightMm * params.plant_scale * (1 + params.size_jitter) * LEAN_MARGIN;
+    if (nextZMaxMm !== zMaxMm) {
+      zMaxMm = nextZMaxMm;
+      uniforms.viewProj = topDownMatrix(arena, 1, zMaxMm);
     }
-    gl.bindVertexArray(null);
+    uniforms.time = time;
+    grass.gpuTimer?.begin();
+    grass.draw(field.instances, field.count, uniforms);
+    grass.gpuTimer?.end();
+    gpuMs = grass.gpuTimer?.poll() ?? gpuMs;
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
     canvas.removeEventListener('webglcontextlost', onContextLost);
-    gl.deleteProgram(plantProgram);
+    grass.dispose();
     gl.deleteProgram(heatProgram);
-    gl.deleteBuffer(instanceBuffer);
-    gl.deleteVertexArray(plantVao);
     gl.deleteVertexArray(heatVao);
-    if (atlasTexture) gl.deleteTexture(atlasTexture);
     if (densityTexture) gl.deleteTexture(densityTexture);
-    atlasTexture = null;
     densityTexture = null;
   }
 
-  setAtlas(atlas);
   resize();
-  return { render, setAtlas, resize, dispose };
+  return { render, gpuMs: () => gpuMs, resize, dispose };
 }

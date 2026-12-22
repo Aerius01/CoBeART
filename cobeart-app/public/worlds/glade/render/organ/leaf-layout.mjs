@@ -51,7 +51,8 @@ const LEAF_SLOT_FIELDS = Object.freeze([
  */
 
 /**
- * Writes leaf record `index` of `out`. Throws if a slot would hold a missing or non-finite number.
+ * Writes leaf record `index` of `out`. Throws if a value to be stored is undefined or not finite; values are tested
+ * as given, not as rounded to float32. A `null` among the record's numbers is not detected and is written as 0.
  * @param {Float32Array} out
  * @param {number} index
  * @param {LeafRecord} leaf

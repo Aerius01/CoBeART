@@ -427,6 +427,10 @@ async function start() {
   let cpuMs = 0;
   let gpuMs = null;
   const frame = (/** @type {number} */ now) => {
+    // A lost context draws nothing but keeps the frame rate, so the benchmark would report perfect rows.
+    if (gl.isContextLost()) {
+      throw new Error('the WebGL context was lost; reload the page and run the benchmark again');
+    }
     if (hiddenInStep && !benchDone) {
       // Nothing is measured while hidden; the step starts over once the page is visible.
       if (document.hidden) {

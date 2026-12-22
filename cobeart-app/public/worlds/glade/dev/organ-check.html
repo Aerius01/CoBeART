@@ -27,9 +27,11 @@
 // Compares, by transform feedback, the leaf shader's vertices before wind (the reference clump dev/organ/clump.json,
 // plant at the origin, scale 1) with the grass renderer's capture(t_end, 1) of the same clump, leaf by leaf. The
 // 24-vertex mesh and the 15-vertex mesh (against the matching grass rows, every other blade row) are held to the same
-// limits. The wind's pivot and axis are compared on the blade vertices of the unenclosed leaves, opacity and browning
-// on all leaves. Any non-finite value fails. Sets window.__organCheck = {ok, groups, light, browningMax, opacityMax}
-// (or {ok: false, error}).
+// limits. Positions are judged in all four groups (unenclosed healthy and senescent, partly and fully enclosed), each
+// of which must have leaves, and the blades of the fully enclosed leaves must have no extent. The wind's pivot and axis
+// are compared on the blade vertices of the unenclosed leaves, opacity and browning on all leaves. Normals are not
+// compared, because the grass capture does not write them. Any non-finite value fails. Sets
+// window.__organCheck = {ok, groups, light, browningMax, opacityMax} (or {ok: false, error}).
 import { decodeBlock, loadVat } from '../render/grass/vat.mjs';
 import { createGrassRenderer } from '../render/grass/renderer.mjs';
 import { grassParams } from '../render/grass/vat-textures.mjs';
@@ -49,7 +51,8 @@ const ZERO_AREA_M = 1e-9;
 const KIND_BLADE = 1;
 const LEAF_COLUMNS = 3; // vertices per row
 const GROUPS = ['unenclosed healthy', 'unenclosed senescent', 'partly enclosed', 'fully enclosed'];
-const JUDGED = ['unenclosed healthy', 'unenclosed senescent'];
+/** The groups whose wind pivot and axis are judged. */
+const UNENCLOSED = [GROUPS[0], GROUPS[1]];
 
 /**
  * @typedef {object} GroupResult
@@ -188,7 +191,7 @@ function table(title, groups) {
   const mm = (v) => (1000 * v).toFixed(3);
   const rows = Object.entries(groups).map(([name, g]) => `<tr><td>${name}</td><td>${g.leaves}</td><td>${g.vertices}</td>` +
     `<td>${mm(g.median_m)}</td><td>${mm(g.max_m)}</td><td>${g.worst ?? '-'}</td><td>${mm(g.blade_extent_m)}</td>` +
-    (JUDGED.includes(name)
+    (UNENCLOSED.includes(name)
       ? `<td>${mm(g.pivot_median_m)}</td><td>${mm(g.pivot_max_m)}</td><td>${g.axis_max_deg.toFixed(3)}</td></tr>`
       : '<td>-</td><td>-</td><td>-</td></tr>'));
   return `<h4>${title}</h4><table><tr><th>group</th><th>leaves</th><th>vertices</th><th>median mm</th><th>max mm</th>` +
@@ -253,7 +256,7 @@ async function run() {
         if (kind[v] === KIND_BLADE) {
           firstBlade ??= got;
           own.extent_m = Math.max(own.extent_m, distance(got, firstBlade));
-          if (JUDGED.includes(groupOfLeaf[i])) {
+          if (UNENCLOSED.includes(groupOfLeaf[i])) {
             own.pivot.push(distance(vec(capture.pivots, i * n + v), vec(truth.pivots, g)));
             own.axis.push(angleDeg(vec(capture.axes, i * n + v), vec(truth.axes, g)));
           }
@@ -270,10 +273,10 @@ async function run() {
   const nonFinite = meshes.flatMap(([mesh, { groups }]) => Object.values(groups)
     .filter((g) => g.nonFinite).map((g) => `${mesh}: ${g.nonFinite}`));
   const meshOk = (/** @type {Record<string, GroupResult>} */ results) =>
-    JUDGED.every((g) => results[g].leaves > 0 && results[g].median_m <= MEDIAN_M && results[g].max_m <= MAX_M
-      && results[g].pivot_median_m <= PIVOT_MEDIAN_M && results[g].pivot_max_m <= PIVOT_MAX_M
+    GROUPS.every((g) => results[g].leaves > 0 && results[g].median_m <= MEDIAN_M && results[g].max_m <= MAX_M)
+    && UNENCLOSED.every((g) => results[g].pivot_median_m <= PIVOT_MEDIAN_M && results[g].pivot_max_m <= PIVOT_MAX_M
       && results[g].axis_max_deg <= AXIS_MAX_DEG)
-    && results['fully enclosed'].leaves > 0 && results['fully enclosed'].blade_extent_m <= ZERO_AREA_M;
+    && results['fully enclosed'].blade_extent_m <= ZERO_AREA_M;
   const browningMax = Math.max(full.browningMax, light.browningMax);
   const ok = !nonFinite.length && meshes.every(([, mesh]) => meshOk(mesh.groups)) && browningMax <= BROWNING_TOLERANCE
     && meshes.every(([, mesh]) => mesh.opacityMax <= OPACITY_TOLERANCE);
@@ -285,9 +288,9 @@ async function run() {
     `<p>largest opacity difference ${meshes.map(([mesh, { opacityMax }]) => `${opacityMax.toExponential(2)} (${mesh})`)
       .join(', ')} (tolerance ${OPACITY_TOLERANCE})</p>`;
   const verdict = /** @type {HTMLElement} */ (document.getElementById('verdict'));
-  verdict.textContent = `${ok ? 'PASS' : 'FAIL'} (unenclosed: median <= ${1000 * MEDIAN_M} mm, max <= ` +
-    `${1000 * MAX_M} mm; blade pivot median <= ${1000 * PIVOT_MEDIAN_M} mm, max <= ${1000 * PIVOT_MAX_M} mm, axis <= ` +
-    `${AXIS_MAX_DEG} deg; fully enclosed blades have no extent)` +
+  verdict.textContent = `${ok ? 'PASS' : 'FAIL'} (position in all groups: median <= ${1000 * MEDIAN_M} mm, ` +
+    `max <= ${1000 * MAX_M} mm; unenclosed blade pivot median <= ${1000 * PIVOT_MEDIAN_M} mm, ` +
+    `max <= ${1000 * PIVOT_MAX_M} mm, axis <= ${AXIS_MAX_DEG} deg; fully enclosed blades have no extent)` +
     (nonFinite.length ? `; non-finite distance at ${nonFinite.join(', ')}` : '');
   verdict.className = ok ? 'pass' : 'fail';
   window.__organCheck = result;

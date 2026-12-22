@@ -164,6 +164,7 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
 ```
 
 - `cost` and `upkeep` are for a leaf of size 1; a leaf symbol's own are these times its `size` (at most 1).
+- `variants` lists the texture variant names in `variants.json` order; a leaf's `variant` is an index into it.
 - `Build` is `{ action, weight, cost, produce(draw) -> Symbol[] }`. `draw()` gives the plant's next number in [0, 1). A paid build replaces its symbol by the produced ones: that is the rewriting step.
 - `ctx` is `{ species, time, shoot, newestRank, newestBirth }`: plant time in s, and the symbol's shoot with the rank and birth time of its newest leaf.
 
@@ -176,10 +177,13 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
 1. Add `taken` to the reserve and `dt` to the plant's time.
 2. Pay upkeep for `dt`, youngest leaf first over the whole plant (GE12), each from its own credit, then from the reserve. A leaf's missed fraction is the unpaid part of its upkeep.
 3. In each shoot, the oldest living leaf loses `dt / wilt_s` times the largest missed fraction among the shoot's living leaves (GE30). Health never rises (GE31).
-4. A leaf at health 0 dies: `transfer_share` of its cost and its remaining credit go on as in GE37, the rest is consumed. It stays in the string, fading over `fade_s`, and is then removed.
-5. A shoot without living leaves loses its species symbols (apex, buds) and never grows again; its side shoots live on. A plant without living leaves is dead: what it still holds is consumed, it demands nothing, and it is `gone` once its last leaf has faded.
+4. A leaf at health 0 dies: `transfer_share` of its cost and its remaining credit go on as in GE37, the rest is consumed. The species symbols right after it, up to the next `L` or bracket, go with it (its bud). It stays in the string, fading over `fade_s`, and is removed at the start of the first step after that.
+5. A shoot without living leaves loses its species symbols (apex, buds) and never grows again; its side shoots live on. Once its leaves are removed too, its `S` and brackets go and its side shoots move up in the string. A plant without living leaves is dead: what it still holds is consumed, it demands nothing, and it is `gone` once its last leaf has faded.
 6. Build (GE29): `chooseBuild` until nothing is legal or the chosen build cannot be paid. The choice is kept between steps.
 
+- `plantEnergy(plant, species)` returns one number per resource. `leafCount(plant)` counts every leaf in the string, fading ones included: the most records `poseLeaves` writes. `emergenceHeight(own, sheaths, fades, count)` reads the older leaves from the first `count` entries of two arrays.
+- Readable plant fields: `reserve` (array), `time`, `dead`, `gone`. Symbols are flat objects.
+- A build costs at least the summed cost of the leaves it produces (else `SpeciesError`); any excess is consumed.
 - `demand(plant, species, dt)` is, per resource, `min(absorb_max * dt, max(0, reserve_max - reserve) + upkeep of the living leaves * dt)`; the caller passes what the ground gave.
 - `createPlant(species, seed, energy)` pays and builds the axiom at once, so a plant always starts with a leaf; it throws if `energy` cannot pay.
 - **Energy:** `plantEnergy` = reserve + credits + costs of the living leaves. For every step `taken = change of plantEnergy + consumed`.

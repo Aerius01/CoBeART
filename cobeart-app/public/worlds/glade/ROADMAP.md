@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GG`. Scope: draw Glade's plants as the 3D grass built by the plants roadmap, driven by the existing energy simulation, so the user can judge the look and find by eye how many clumps look full. Decisions are numbered `GG1`, `GG2` and so on.
 
-**Status (2026-12-22):** Phase 1 built, reviewed and green on `gg-1-grass-in-world`; waiting for the user to play with it before the merge to `main`. **Next: Phase 2**, from the merged tip of `main`.
+**Status (2026-12-22):** Phase 1 done, tried by the user and merged to `main`. **Next: Phase 2**, from the tip of `main`.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. When it and this file disagree, fix the brief first. It still describes sprites; Phase 1 updates it before its WPs start.
@@ -172,7 +172,7 @@ At the end of this phase Glade draws 3D grass from the live simulation, and the 
   | standing | moving | 772 | 2,579 | 3,441 | 30 s |
 
   A moving walking foot leaves plants at about 75% of full size on average, because the ground behind it runs dry before they finish.
-- GPU time on this machine's Intel GPU in headless Chromium, for orientation only: about 10 ms at 2,400 plants (1920 x 1080), so growth bands are likely needed unless Brave shows less. At the GG16 values the standing preset with a moving mouse does not hold 60 fps there: 10.5 ms at 1,983 plants, 19.6 ms at 2,885, 23.3 ms and 13 fps at 3,428, 33 ms with wind at 3,498, with simulation time dropped. Walking stays at 4.4 ms (284 plants). CPU: the simulation step takes about 4 ms per frame there, half of it in `spill`, which rescans the whole grid every substep; start there if CPU time ever matters.
+- GPU time on this machine's Intel GPU in headless Chromium, for orientation only: about 10 ms at 2,400 plants (1920 x 1080), measured before GG16. At the GG16 values the standing preset with a moving mouse does not hold 60 fps there: 10.5 ms at 1,983 plants, 19.6 ms at 2,885, 23.3 ms and 13 fps at 3,428, 33 ms with wind at 3,498, with simulation time dropped. Walking stays at 4.4 ms (284 plants). **Brave is the reference and does hold it:** the user ran about 3,500 plants in standing at about 60 fps (2026-12-22) and accepts the frame rate. CPU: the simulation step takes about 4 ms per frame there, half of it in `spill`, which rescans the whole grid every substep; start there if CPU time ever matters.
 - Structure ideas to take up only if `main.mjs` grows: move the preset session (`storedPresets`, `switchPreset`, `presetsJson`) into its own module; rename the `field` variable in `main.mjs` to `grass`.
 
 At the end of this phase both presets have starting values the user chose by eye, and the frame rate holds at them.

@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GE`. Scope: replace Glade's shared grass recording with plants that grow live, organ by organ, from rules that belong to their species. Ends when engine-grown grass replaces today's grass. Decisions are numbered `GE1`, `GE2` and so on.
 
-**Status (2026-12-22):** Phase 1 in progress on `ge-1-leaves`, from `main` at `53cdf33`.
+**Status (2026-12-23):** Phase 1 done and merged; the speed target is met. Phase 2 is next and starts from `main` at the commit that records the Phase 1 outcomes.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It still describes the GG grass; Phase 3 updates it before its WPs start.
@@ -20,7 +20,7 @@ A plant is an economy, an organ is a project it can build, and a species limits 
 - **Worktree base:** `.claude/settings.local.json` sets `worktree.baseRef: "head"`. An agent's worktree starts from the HEAD of the folder the orchestrator's shell is in.
 - **Ports:** `3000 + 100 * phase + wp`; 3000 is the orchestrator's. Start a hub with `PORT=<port> node server.js` from `cobeart-app/` and stop it by PID.
 - **Worktrees:** run `npm ci` in the worktree's `cobeart-app/` before tests or a hub. `dev/out/` is gitignored.
-- **Browser checks:** the Playwright MCP browser is not installed here. Use `playwright-core` from the npx cache with headless Chromium and `--use-angle=gl-egl --ignore-gpu-blocklist` (Intel GPU). Software rendering fails `grass-check.html`. Screenshots go under the repo's `.playwright-mcp/`. The frame time that counts is measured by the user in Brave.
+- **Browser checks:** the Playwright MCP browser is not installed here. Use `playwright-core` from the npx cache with headless Chromium and `--use-angle=gl-egl --ignore-gpu-blocklist`. This laptop gives every program the Intel GPU unless it asks for the NVIDIA RTX 4070, so set `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` for speed figures and check the GPU name. Software rendering fails `grass-check.html`. Screenshots go under the repo's `.playwright-mcp/`. The frame time that counts is measured by the user in Electron on the NVIDIA GPU (`npm start` asks for it); the Brave Snap could not be shown to use that GPU. A window hidden with `show: false` draws no frames.
 - **Browser target:** Chromium only (GP G67).
 - **Files no WP edits:** `ROADMAP.md`, `BRIEF.md`, `CLAUDE.md`.
 - **Gate commands**, from the repo root unless noted, each capped with `timeout`:
@@ -68,7 +68,8 @@ Phase 1 grill (2026-12-22):
 - **GE23 Emergence is slide and shorten.** A leaf record carries its enclosed length. The blade starts that far above its own collar and is scaled uniformly to its free length; a fully enclosed blade is not drawn. Emerging blades look narrower than in the bake, to be judged at the gate.
 - **GE27 A leaf record carries its sheath length as an offset** (found in 1.1). Today's sheath length varies separately from the blade's (own jitter, and a ratio that changes with rank), so scaling one leaf by its blade length put blades up to 15 mm off along the shoot. `sheath_offset_m` corrects it (maximum 3.1 mm). It replaces the per-leaf cross-section twist, which one shared shape cannot reproduce without the midrib and which is worth at most about 3 mm.
 - **GE24 Texture files:** per variant `<variant>_healthy.png` and `<variant>_withered.png`, 128 x 1024 RGBA, plus `variants.json`. One image serves both sides of the leaf; the shader lightens the underside.
-- **GE25 Pass mark:** a steady 60 fps in Brave with 3,500 full clumps and wind on, at no more than 12 ms GPU time per frame. Between 12 and 16.7 ms it is discussed with the user.
+- **GE25 Pass mark:** a steady 60 fps in Brave with 3,500 full clumps and wind on, at no more than 12 ms GPU time per frame. Between 12 and 16.7 ms it is discussed with the user. Measured in Electron instead (see Outcomes).
+- **GE28 The 24-vertex leaf at 4x MSAA is used** (gate, 2026-12-23): on the NVIDIA GPU the lighter mesh and 2x MSAA gain nothing that is needed.
 - **GE26 Two leaf meshes are measured:** 24 vertices (blade segments 6, cross 2, sheath rows 1) and 15 (blade segments 3).
 
 ## Phase 1: Leaves drawn one by one (speed test)
@@ -152,7 +153,9 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
 
 **Phase gate:** the user judges the plant and its variety on the page.
 
-**Open for the grill:** reserve size and what a seed starts with; how leaf cost, upkeep and the absorption limit relate to today's unit (1 E is one grown plant); weights for leaves against shoots; what a half-built organ does when energy runs out.
+**Open for the grill:** reserve size and what a seed starts with; how leaf cost, upkeep and the absorption limit relate to today's unit (1 E is one grown plant); weights for leaves against shoots; what a half-built organ does when energy runs out; how the engine hands leaves to the renderer (one reused `LeafRecord` passed to `writeLeaf`, or typed-array columns packed by an adapter, given GE3).
+
+**From Phase 1:** `writeLeaf(out, index, leaf, plant, variant, limits)` in `render/organ/leaf-layout.mjs` is the entry point for the anchor pass of 2.1. It rejects undefined and non-finite values with the field name, but writes `null` as 0. `dev/organ-bench.html` is an example of feeding the renderer.
 
 ## Phase 3: Engine-grown grass in Glade
 
@@ -169,7 +172,7 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 ### 3.2 Remove the old chain (Sonnet, wave 2)
 
 - **Owns:** `dev/`, `render/grass/`, `assets/` and their tests
-- **Carried over from 1.1:** `dev/organ/` uses `leaf_rows`, `_Builder.grid` and `_leaf_draws` of `dev/plant/grass_geometry.py`, `vertex_normals` and `triangulate` of `bake_grass_vat.py`, and `dev/lpy/decline.py`; move them before deleting. Its curve constants and decline values are held equal to `grass.lpy` by tests that go with L-Py.
+- **Carried over from 1.1:** `render/organ/` still imports from `render/grass/` (VAT loader, vertex texture layout), and the plant table is written by `writePlacement` of `render/grass/instance.mjs`; move that writer into `leaf-layout.mjs`. `dev/organ/` uses `leaf_rows`, `_Builder.grid` and `_leaf_draws` of `dev/plant/grass_geometry.py`, `vertex_normals` and `triangulate` of `bake_grass_vat.py`, and `dev/lpy/decline.py`; move them before deleting. Its curve constants and decline values are held equal to `grass.lpy` by tests that go with L-Py. Only the quad winding of `_Builder.grid` is needed, and Python imports in `dev/organ/` depend on the order of `sys.path` edits. Once the grass shader is gone, `GLSL_WIND` can become a function, the whole-plant fields can leave `GLSL_DECLINE_BASE`, and the 15-vertex mesh and its loading are deleted (GE28).
 - **Scope:** delete the L-Py model, exporter, whole-clump bake, its renderer, demo and check pages (GE21). Shared parts still in use (VAT loader and writer, wind, leaf shape) move to where they belong.
 - **Must pass:** all gate commands; nothing left refers to a deleted file.
 
@@ -187,3 +190,30 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 ## Outcomes
 
 One subsection per phase: commit ids, test results, decisions, lessons, and the next phase's base commit.
+
+### Phase 1 (2026-12-23): target met
+
+**Commits** on `ge-1-leaves`, from `53cdf33`: 1.1 `c8f5d38`, `d0338fd`; 1.2 `6f64c8f`, `a5467d7`, `89be141`, `5101eb9`, `525419a`, `478bf79`; roadmap `e11b75c`, `eb5a070`, `9813d74`; `npm start` on the NVIDIA GPU in the commit before this one.
+
+**Gate, by the user** in Electron, RTX 4070 Laptop, 2100x2100, wind on, 4x MSAA, 3,500 full clumps (101,500 leaves):
+
+| Renderer | GPU ms (draw + resolve) | fps | late % |
+|---|---|---|---|
+| whole-clump grass | 1.62 | 239 | 0 |
+| leaves, 24 vertices | 1.62 | 220 | 0 |
+| leaves, 15 vertices | 1.51 | 233 | 0 |
+
+At 5,000 clumps the 24-vertex leaf took 2.25 ms at 185 fps. Rewriting all records cost 1.7 ms of CPU per frame at 3,500. The user judged the look fine.
+
+**On the Intel GPU** (headless, 1920x1080, 3,500 clumps, 4x MSAA): grass 16.3 ms, 24 vertices 15.4, 15 vertices 11.3; at 2x MSAA 11.2, 10.9 and 8.6. MSAA is the largest single cost there. If speed is ever short: precompute the nine bend moments as vertex attributes, use one matrix for azimuth and tilt, drop the third stage row (together about 1 ms on Intel, measured).
+
+**Checks on `478bf79`:** npm 194, fitness 0 violations and its 16 tests, flake8 clean, pytest organ 34, lpy 103, plant 77, vat 57; `organ-check.html` and `grass-check.html` pass; the assembled grass shader sources are byte-identical to `53cdf33`.
+
+**Reviews:** correctness round 1 found 4 defects, round 2 none; structure and optimization once each; final correctness none. Leaf normals have no numeric check, because the grass capture does not write them; they were checked by reading and by screenshots.
+
+**Lessons:**
+- Check which GPU a measurement runs on before drawing conclusions. Every figure before the gate came from the Intel GPU.
+- Run all suites every round: two plant tests read `shader.mjs` as text and broke unnoticed when only JavaScript had changed.
+- Break the thing a check guards and see the check fail. The check page passed with wrong axes and with a reversed slide until each was judged.
+- A brief that asked for byte-identical shader text forced a clumsy double switch; ask for an unchanged result instead.
+- Fixer model: every fix used Sonnet and none needed rework, although `jev_fix_model.py` said `opus` three times (reach 0.73 to 0.92, mostly for the number of files) and `judge` once; one run failed on the brief's format.

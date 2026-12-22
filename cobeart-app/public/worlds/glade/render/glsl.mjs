@@ -156,9 +156,11 @@ uniform vec2 u_flip;          // wind speeds (m/s) where flipping starts and is 
 uniform float u_dryWindResponse; // drive factor of a dead leaf (health 0)
 `;
 
-/** The wind on a posed mesh and the plant's placement in the arena, a piece of main(). It reads the locals i_place,
- * i_motion, blade, s, phase, stemT and dv (position, normal, pivot, axis, sizeScale, health) and sets cs, sn, world
- * and v_normal. */
+/** The wind on a posed mesh and the plant's placement in the arena, a piece of main(). It needs
+ * GLSL_WIND_UNIFORMS, GLSL_ROTATE_ABOUT and the constant TAU (GLSL_ANGLE_CONSTANTS). It reads the locals i_place,
+ * i_motion, blade, s, phase, stemT and dv (position, normal, pivot, axis, sizeScale, health) and writes the output
+ * v_normal. It declares in the caller's main(): cs, sn, toLocal, windL, speed, windDir, drive, p, n, leanL, phi, pl
+ * and world. */
 export const GLSL_WIND = /* glsl */ `  // Wind on the declined mesh (dev/wind/renderer.mjs, G60).
   float cs = cos(i_place.z);
   float sn = sin(i_place.z);

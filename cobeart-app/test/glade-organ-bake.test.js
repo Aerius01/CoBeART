@@ -46,7 +46,7 @@ test('a wrong species, version, block or parameter is named', async () => {
     /DECLINE_RESIDUAL/);
 });
 
-test('the shader stage lookup picks the same pair as stagePair', async () => {
+test('leafStagePair, the JavaScript reference of the shader lookup, picks the same pair as stagePair', async () => {
   const { leafStagePair, stageLookup } = await load();
   const { stagePair } = await import('../public/worlds/glade/render/grass/vat-textures.mjs');
   const vat = await bake('grass_leaf.vat.glb');

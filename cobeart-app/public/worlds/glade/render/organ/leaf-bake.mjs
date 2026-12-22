@@ -126,7 +126,8 @@ export function stageLookup(stageTimes) {
 }
 
 /**
- * The stage pair of a leaf age, clamped to the first and last stage; leaf-shader.mjs computes the same.
+ * The stage pair of a leaf age, clamped to the first and last stage. A JavaScript reference of the lookup in
+ * leaf-shader.mjs, used by dev/organ-check.html; the shader does not call it.
  * @param {StageLookup} lookup
  * @param {number} age P
  * @returns {{i0: number, i1: number, w: number}}

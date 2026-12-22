@@ -1,5 +1,6 @@
-// Layout of the organ renderer's per-leaf and per-plant data (GE roadmap, Phase 1), the only place that knows the
-// slots; leaf-shader.mjs reads them as four vec4s and two texels. Pure module: no DOM, no WebGL.
+// Layout of the organ renderer's per-leaf and per-plant data (GE roadmap, Phase 1); leaf-shader.mjs reads them as four
+// vec4s and two texels. The leaf slots are written here, the plant slots by grass/instance.mjs writePlacement. Pure
+// module: no DOM, no WebGL.
 
 /**
  * Floats per leaf record, four vec4s:
@@ -36,17 +37,30 @@ const MAX_ROW_TEXELS = 2048;
  * @property {number} phase
  */
 
+/** The record field behind each leaf slot, for errors. */
+const LEAF_SLOT_FIELDS = Object.freeze([
+  'base[0]', 'base[1]', 'base[2]', 'scale', 'axis[0]', 'axis[1]', 'azimuth_rad', 'age', 'health', 'fade',
+  'enclosed_m', 'phase', 'plant', 'variant', 'angle_offset_rad', 'sheath_offset_m',
+]);
+
 /**
- * Writes leaf record `index` of `out`.
+ * The upper bounds of a leaf record's indices, the same for every record of an upload.
+ * @typedef {object} LeafLimits
+ * @property {number} plantCount plants in the table
+ * @property {number} variantCount texture variants
+ */
+
+/**
+ * Writes leaf record `index` of `out`. Throws if a slot would hold a missing or non-finite number.
  * @param {Float32Array} out
  * @param {number} index
  * @param {LeafRecord} leaf
  * @param {number} plant index into the plant table
  * @param {number} variant texture variant
- * @param {number} plantCount plants in the table
- * @param {number} variantCount
+ * @param {LeafLimits} limits
  */
-export function writeLeaf(out, index, leaf, plant, variant, plantCount, variantCount) {
+export function writeLeaf(out, index, leaf, plant, variant, limits) {
+  const { plantCount, variantCount } = limits;
   const o = index * LEAF_FLOATS;
   if (!(index >= 0 && o + LEAF_FLOATS <= out.length)) {
     throw new Error(`leaf record ${index} does not fit ${out.length} floats; allocate ${LEAF_FLOATS} per leaf`);
@@ -60,26 +74,33 @@ export function writeLeaf(out, index, leaf, plant, variant, plantCount, variantC
       'listed in variants.json');
   }
   const { base, axis } = leaf;
+  if (!base || !axis) throw new Error(`leaf record ${index}: ${base ? 'axis' : 'base'} is missing`);
   if (!(axis[2] >= 0)) {
     throw new Error(`leaf record ${index}: shoot axis z is ${axis[2]}; the record stores x and y only, so the axis ` +
       'must not point downward');
   }
-  out[o] = base[0];
-  out[o + 1] = base[1];
-  out[o + 2] = base[2];
-  out[o + 3] = leaf.scale;
-  out[o + 4] = axis[0];
-  out[o + 5] = axis[1];
-  out[o + 6] = leaf.azimuth_rad;
-  out[o + 7] = leaf.age;
-  out[o + 8] = leaf.health;
-  out[o + 9] = leaf.fade;
-  out[o + 10] = leaf.enclosed_m;
-  out[o + 11] = leaf.phase;
-  out[o + 12] = plant;
-  out[o + 13] = variant;
-  out[o + 14] = leaf.angle_offset_rad;
-  out[o + 15] = leaf.sheath_offset_m;
+  // Each value is added up as it is written, so the success path needs one finite test and reads no slot back.
+  const sum = (out[o] = base[0]) +
+    (out[o + 1] = base[1]) +
+    (out[o + 2] = base[2]) +
+    (out[o + 3] = leaf.scale) +
+    (out[o + 4] = axis[0]) +
+    (out[o + 5] = axis[1]) +
+    (out[o + 6] = leaf.azimuth_rad) +
+    (out[o + 7] = leaf.age) +
+    (out[o + 8] = leaf.health) +
+    (out[o + 9] = leaf.fade) +
+    (out[o + 10] = leaf.enclosed_m) +
+    (out[o + 11] = leaf.phase) +
+    (out[o + 12] = plant) +
+    (out[o + 13] = variant) +
+    (out[o + 14] = leaf.angle_offset_rad) +
+    (out[o + 15] = leaf.sheath_offset_m);
+  if (!Number.isFinite(sum)) {
+    const slot = LEAF_SLOT_FIELDS.findIndex((_, k) => !Number.isFinite(out[o + k]));
+    throw new Error(`leaf record ${index}: ${LEAF_SLOT_FIELDS[slot] ?? 'a field'} is missing or not a finite number; ` +
+      'fix the record before uploading it');
+  }
 }
 
 /**

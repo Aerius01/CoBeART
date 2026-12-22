@@ -30,11 +30,7 @@ export const LEAF_TEXTURE_UNITS = Object.freeze({
 export const LEAF_CAPTURE_VARYINGS = Object.freeze(['tf_position', 'tf_pivot', 'tf_axis', 'tf_browning', 'tf_opacity']);
 export const LEAF_CAPTURE_FLOATS = 11;
 
-/**
- * @param {boolean} capture whether to add the capture-only lines that the draw source does not carry
- * @returns {string}
- */
-const vertexBody = (capture) => /* glsl */ `
+const VERTEX_BODY = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -69,7 +65,9 @@ out float v_opacity;
 
 #ifdef CAPTURE
 out vec3 tf_position;
-${capture ? 'out vec3 tf_pivot;\nout vec3 tf_axis;\n' : ''}out float tf_browning;
+out vec3 tf_pivot;
+out vec3 tf_axis;
+out float tf_browning;
 out float tf_opacity;
 #endif
 
@@ -90,8 +88,6 @@ struct Posed {
   vec3 axis;
   float sizeScale;
   float health;
-  float browning;
-  float opacity;
 };
 
 void main() {
@@ -184,12 +180,14 @@ void main() {
     pivot = rotateAbout(pivot, tiltAxis, tilt);
     axis = rotateAbout(axis, tiltAxis, tilt);
   }
-  Posed dv = Posed(posed + i_base.xyz, normal, pivot + i_base.xyz, axis, lk.sizeScale, health, lk.browning, opacity);
+  Posed dv = Posed(posed + i_base.xyz, normal, pivot + i_base.xyz, axis, lk.sizeScale, health);
 
 #ifdef CAPTURE
   tf_position = dv.position;
-${capture ? '  tf_pivot = dv.pivot;\n  tf_axis = dv.axis;\n' : ''}  tf_browning = dv.browning;
-  tf_opacity = dv.opacity;
+  tf_pivot = dv.pivot;
+  tf_axis = dv.axis;
+  tf_browning = lk.browning;
+  tf_opacity = opacity;
 #endif
 
   // The wind's stem height of this vertex, from the leaf's own sheath and enclosed length.
@@ -204,8 +202,8 @@ ${capture ? '  tf_pivot = dv.pivot;\n  tf_axis = dv.axis;\n' : ''}  tf_browning 
 ${GLSL_WIND}  v_uv = a_uv;
   v_variant = i_shape.y;
   v_s = s;
-  v_browning = dv.browning;
-  v_opacity = dv.opacity;
+  v_browning = lk.browning;
+  v_opacity = opacity;
   gl_Position = u_viewProj * vec4(world, 1.0);
 }
 `;
@@ -216,7 +214,7 @@ ${GLSL_WIND}  v_uv = a_uv;
  * @returns {string}
  */
 export function leafVertexShader({ capture = false } = {}) {
-  return `#version 300 es\n${capture ? '#define CAPTURE\n' : ''}${vertexBody(capture)}`;
+  return `#version 300 es\n${capture ? '#define CAPTURE\n' : ''}${VERTEX_BODY}`;
 }
 
 export const LEAF_FRAGMENT_SHADER = /* glsl */ `#version 300 es

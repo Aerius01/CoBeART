@@ -106,7 +106,7 @@ export function createRenderer(canvas, arena, vat) {
 
   const grass = createGrassRenderer(gl, vat);
   const modelHeightMm = maxModelZ(vat) * 1000;
-  /** @type {import('./grass/renderer.mjs').GrassDrawUniforms} */
+  /** @type {import('./gl.mjs').ViewWindUniforms} */
   const uniforms = {
     viewProj: new Float32Array(16),
     time: 0,

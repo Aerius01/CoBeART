@@ -32,10 +32,10 @@ export const GRASS_WIND = Object.freeze({
 });
 
 /**
- * The wind draw uniforms of renderer.mjs's GrassDrawUniforms, angles in radians.
+ * The wind draw uniforms of gl.mjs's ViewWindUniforms, angles in radians.
  * @param {Pick<typeof GRASS_WIND, 'speed_ref_mps' | 'leaf_bend_deg' | 'leaf_sway_hz' | 'flutter_deg' | 'flutter_hz' |
  *   'flip_start_mps' | 'flip_end_mps' | 'dry_wind_response'>} w
- * @returns {Pick<import('./renderer.mjs').GrassDrawUniforms,
+ * @returns {Pick<import('../gl.mjs').ViewWindUniforms,
  *   'speedRef' | 'leafBend' | 'leafSwayHz' | 'flutter' | 'flutterHz' | 'flip' | 'dryWindResponse'>}
  */
 export function windUniforms(w) {

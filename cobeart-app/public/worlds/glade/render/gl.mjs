@@ -72,10 +72,24 @@ export const VIEW_WIND_UNIFORMS = Object.freeze([
 ]);
 
 /**
+ * The values of one draw's view, time and wind uniforms.
+ * @typedef {object} ViewWindUniforms
+ * @property {Float32Array} viewProj column-major
+ * @property {number} time s
+ * @property {number} speedRef m/s
+ * @property {number} leafBend rad
+ * @property {number} leafSwayHz
+ * @property {number} flutter rad
+ * @property {number} flutterHz
+ * @property {[number, number]} flip m/s
+ * @property {number} dryWindResponse wind drive factor of a dead leaf
+ */
+
+/**
  * Sets the per-draw uniforms of glsl.mjs GLSL_WIND_UNIFORMS (all but the bake's stem height) on the program in use.
  * @param {WebGL2RenderingContext} gl
  * @param {Record<string, WebGLUniformLocation | null>} u
- * @param {import('./grass/renderer.mjs').GrassDrawUniforms} d
+ * @param {ViewWindUniforms} d
  */
 export function setViewAndWindUniforms(gl, u, d) {
   gl.uniformMatrix4fv(u.viewProj, false, d.viewProj);

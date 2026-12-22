@@ -19,25 +19,13 @@ import {
 
 /** @typedef {import('./vat.mjs').Vat} Vat */
 /** @typedef {import('./vat.mjs').VatBlock} VatBlock */
+/** @typedef {import('../gl.mjs').ViewWindUniforms} ViewWindUniforms */
 
 const ZERO = new Float32Array(1);
 /** The plant of `capture`: at the origin, at scale 1. */
 const UNIT_PLANT = Object.freeze({
   x: ZERO, y: ZERO, rotation: ZERO, scale: Float32Array.of(1), leanX: ZERO, leanY: ZERO, windX: ZERO, windY: ZERO,
 });
-
-/**
- * @typedef {object} GrassDrawUniforms
- * @property {Float32Array} viewProj column-major
- * @property {number} time s
- * @property {number} speedRef m/s
- * @property {number} leafBend rad
- * @property {number} leafSwayHz
- * @property {number} flutter rad
- * @property {number} flutterHz
- * @property {[number, number]} flip m/s
- * @property {number} dryWindResponse wind drive factor of a dead leaf
- */
 
 /**
  * Declined model-space values per vertex, after decline and before wind and placement.
@@ -53,7 +41,7 @@ const UNIT_PLANT = Object.freeze({
 
 /**
  * @typedef {object} GrassRenderer
- * @property {(instances: Float32Array, count: number, uniforms: GrassDrawUniforms) => void} draw binds its program,
+ * @property {(instances: Float32Array, count: number, uniforms: ViewWindUniforms) => void} draw binds its program,
  *   textures and vertex array, enables the depth test and disables culling and blending; draws into the bound
  *   framebuffer with the caller's viewport (no clear)
  * @property {(t: number, v: number) => Capture} capture

@@ -25,8 +25,8 @@
 // Leaf speed test (GE roadmap, Phase 1): the floor filled with the reference clump (dev/organ/clump.json), drawn leaf
 // by leaf (24 or 15 vertices) or by today's whole-clump grass renderer, both with the same plants and wind. Every frame
 // rewrites and uploads all leaf records and the plant table (the worst case, GE22). ?bench runs the sweep and reports a
-// table, also in window.__organBenchResult; a step during which the page was hidden is run again. window.__organBench = {params, hold(t), release()} freezes the wind at
-// time t for screenshots.
+// table, also in window.__organBenchResult; a step during which the page was hidden is run again.
+// window.__organBench = {params, hold(t), release()} freezes the wind at time t for screenshots.
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { loadVat } from '../render/grass/vat.mjs';
 import { aliveOrganCount, grassParams, maxModelZ } from '../render/grass/vat-textures.mjs';
@@ -85,7 +85,9 @@ function median(values) {
 
 async function start() {
   const arena = window.__COBEART_CONFIG__?.arena;
-  if (!arena) throw new Error('window.__COBEART_CONFIG__.arena is missing; open this page through the hub (npm run web)');
+  if (!arena) {
+    throw new Error('window.__COBEART_CONFIG__.arena is missing; open this page through the hub (npm run web)');
+  }
   const bench = new URLSearchParams(location.search).has('bench');
   const [grassVat, assets, clumpResponse] = await Promise.all([
     loadVat(new URL('../assets/grass.vat.glb', import.meta.url).href),
@@ -197,10 +199,11 @@ async function start() {
       for (let i = 0; i < field.count; i++) {
         writePlacement(table.data, i * PLANT_FLOATS, field, i, params.mm_per_model_m);
       }
+      const limits = { plantCount: field.count, variantCount: leafRenderer.variantCount };
       let index = 0;
       for (let i = 0; i < field.count; i++) {
         for (let j = 0; j < leaves.length; j++, index++) {
-          writeLeaf(records, index, leaves[j], i, variants[index], field.count, leafRenderer.variantCount);
+          writeLeaf(records, index, leaves[j], i, variants[index], limits);
         }
       }
       writeMs = performance.now() - writeStart;
@@ -275,7 +278,8 @@ async function start() {
       'late %', 'fps', 'CPU write ms', 'CPU ms (with GL waits)', 'GPU ms (draw)'];
     const lines = rows.map((r) => [r.renderer, r.health === 1 ? 'full' : conditionLabel(r.renderer, r.health),
       String(r.vertices_per_leaf), String(r.plants), String(r.leaves), r.median_ms.toFixed(2), r.p95_ms.toFixed(2),
-      r.late_pct.toFixed(1), r.fps.toFixed(1), r.cpu_write_ms.toFixed(2), r.cpu_ms.toFixed(2), r.gpu_ms === null ? 'n/a' : r.gpu_ms.toFixed(2)]);
+      r.late_pct.toFixed(1), r.fps.toFixed(1), r.cpu_write_ms.toFixed(2), r.cpu_ms.toFixed(2),
+      r.gpu_ms === null ? 'n/a' : r.gpu_ms.toFixed(2)]);
     const widths = header.map((h, i) => Math.max(h.length, ...lines.map((l) => l[i].length)));
     const aligned = (cells) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');
     benchText.textContent = [title, aligned(header), ...lines.map(aligned)].join('\n');
@@ -371,7 +375,8 @@ async function start() {
     if (sample !== null) gpuMs = sample;
     if (now - lastHud >= HUD_PERIOD_MS) {
       lastHud = now;
-      hud.textContent = `${params.renderer} · ${field.count} plants · ${leavesDrawn()} leaves · ${fps.toFixed(0)} fps\n` +
+      hud.textContent = `${params.renderer} · ${field.count} plants · ${leavesDrawn()} leaves · ` +
+        `${fps.toFixed(0)} fps\n` +
         `CPU ${cpuMs.toFixed(1)} ms · GPU ${gpuMs === null ? 'n/a' : `${gpuMs.toFixed(1)} ms`}`;
     }
     if (phase === 'measure' && !benchDone) {

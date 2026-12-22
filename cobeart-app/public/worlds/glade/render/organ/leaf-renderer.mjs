@@ -22,7 +22,7 @@ import {
 /** @typedef {import('../grass/vat.mjs').VatBlock} VatBlock */
 /** @typedef {import('./leaf-assets.mjs').LeafTextures} LeafTextures */
 /** @typedef {import('./leaf-layout.mjs').PlantTable} PlantTable */
-/** @typedef {import('../grass/renderer.mjs').GrassDrawUniforms} DrawUniforms */
+/** @typedef {import('../gl.mjs').ViewWindUniforms} ViewWindUniforms */
 
 /**
  * Clump-frame values per vertex before wind and placement, leaf-major.
@@ -40,8 +40,8 @@ import {
  * @property {number} variantCount
  * @property {(table: PlantTable) => void} setPlants uploads the plant table
  * @property {(records: Float32Array, count: number) => void} setLeaves uploads `count` leaf records
- * @property {(uniforms: DrawUniforms) => void} draw one instanced draw of the uploaded leaves; binds its state, enables
- *   the depth test and disables culling and blending; draws into the bound framebuffer (no clear)
+ * @property {(uniforms: ViewWindUniforms) => void} draw one instanced draw of the uploaded leaves; binds its state,
+ *   enables the depth test and disables culling and blending; draws into the bound framebuffer (no clear)
  * @property {() => LeafCapture} capture of the uploaded leaves
  * @property {() => void} dispose
  */

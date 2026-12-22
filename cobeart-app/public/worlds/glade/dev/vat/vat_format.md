@@ -1,8 +1,8 @@
 # VAT format v1 (`cobeart-vat`)
 
-A species-neutral vertex animation file for one plant over its whole lifetime: one fixed index buffer, per-stage vertex data, per-organ data and static data, all in one file. A species adapter (grass, a flower, ...) maps its own geometry onto named blocks; the writer (`vat_writer.py`) and the loader (`vat.mjs`) know nothing about any species.
+A species-neutral vertex animation file for one plant over its whole lifetime: one fixed index buffer, per-stage vertex data, per-organ data and static data, all in one file. A species adapter (grass, a flower, ...) maps its own geometry onto named blocks; the writer (`vat_writer.py`) and the loader (`../../render/grass/vat.mjs`) know nothing about any species.
 
-Files: `vat_writer.py` (stdlib only, also runs inside Blender's Python), `vat.mjs` (ES module, no dependencies), `make_fixture.py` and `fixtures/tiny.vat.glb` (a 2-organ, 3-stage example using every storage type).
+Files: `vat_writer.py` (stdlib only, also runs inside Blender's Python), `../../render/grass/vat.mjs` (ES module, no dependencies), `make_fixture.py` and `fixtures/tiny.vat.glb` (a 2-organ, 3-stage example using every storage type).
 
 An **organ** is a drawable unit with its own lifecycle and per-organ data (a grass leaf, a petal, a stem segment). Vertices belong to exactly one organ.
 
@@ -91,7 +91,7 @@ decoded = decode_vat(data)        # values decoded to floats (oct16 to unit xyz)
 ```
 
 ```js
-import { loadVat, decodeBlock } from './vat.mjs';
+import { loadVat, decodeBlock } from '../../render/grass/vat.mjs';
 const vat = await loadVat('plant.vat.glb');       // or parseVat(arrayBuffer)
 const block = vat.blocks.get('position');         // {name, domain, timing, components, storage, raw, meta}
 vat.frame; vat.speciesVersion;                    // {up, unit} and the species consumer's version check

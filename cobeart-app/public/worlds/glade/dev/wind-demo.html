@@ -21,8 +21,10 @@
 // window.__gladeWind exposes the params and field for checks.
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { loadGlb } from './wind/glb.mjs';
-import { INSTANCE_FLOATS, createWindRenderer, obliqueMatrix, topDownMatrix } from './wind/renderer.mjs';
-import { createPlants, stepPlants } from './wind/wind.mjs';
+import { INSTANCE_FLOATS, createWindRenderer } from './wind/renderer.mjs';
+import { createPlants } from './grass/instances.mjs';
+import { obliqueMatrix, topDownMatrix } from '../render/view.mjs';
+import { stepPlants } from '../render/grass/wind.mjs';
 
 const PLANT_SEED = 7;
 const MAX_DT_S = 1 / 30;

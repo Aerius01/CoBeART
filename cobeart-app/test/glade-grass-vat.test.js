@@ -1,10 +1,10 @@
-// Glade grass VAT helpers (public/worlds/glade/dev/grass/vat-textures.mjs, an ES module) on a synthetic grass Vat.
+// Glade grass VAT helpers (public/worlds/glade/render/grass/vat-textures.mjs, an ES module) on a synthetic grass Vat.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const load = () => import('../public/worlds/glade/dev/grass/vat-textures.mjs');
+const load = () => import('../public/worlds/glade/render/grass/vat-textures.mjs');
 const PROFILE = path.join(__dirname, '..', 'public', 'worlds', 'glade', 'dev', 'plant', 'grass_vat_profile.md');
 
 const NEVER = Math.fround(1.0e30);
@@ -142,6 +142,22 @@ test('GRASS_BLOCKS matches the block table of grass_vat_profile.md', async () =>
   }
   assert.ok(rows.length > 0, `no block rows found in ${PROFILE}`);
   assert.deepEqual(table, Object.fromEntries(Object.entries(GRASS_BLOCKS).map(([k, v]) => [k, [...v]])));
+});
+
+test('maxModelZ is the largest z over every stage, ignoring x and y', async () => {
+  const { maxModelZ } = await load();
+  const vat = await syntheticVat();
+  const raw = vat.blocks.get('position').raw;
+  const [one, two, four] = [0x3c00, 0x4000, 0x4400]; // f16 bits
+  raw.fill(0);
+  assert.equal(maxModelZ(vat), 0);
+  raw[0] = four; // x
+  raw[1] = four; // y
+  raw[2] = one;
+  raw[raw.length - 1] = two; // last stage
+  assert.equal(maxModelZ(vat), 2);
+  vat.blocks.delete('position');
+  assert.throws(() => maxModelZ(vat), /block 'position' is missing/);
 });
 
 test('aliveMask marks organs with appear <= t < vanish', async () => {

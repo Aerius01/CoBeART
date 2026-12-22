@@ -1,7 +1,7 @@
 // Grass VAT shaders (GP roadmap, Phase 5, G51 to G54 and G60). The vertex shader fetches the two bake stages around
-// its instance's model time, rebuilds the per-vertex inputs by the grass profile (../plant/grass_vat_profile.md),
-// applies the decline rule of ../lpy/decline.py (declined_vertex, ported in one delimited block), then the wind of
-// ../wind/renderer.mjs on the declined mesh, then places the plant in the arena. With CAPTURE defined the same
+// its instance's model time, rebuilds the per-vertex inputs by the grass profile (../../dev/plant/grass_vat_profile.md),
+// applies the decline rule of ../../dev/lpy/decline.py (declined_vertex, ported in one delimited block), then the wind of
+// ../../dev/wind/renderer.mjs on the declined mesh, then places the plant in the arena. With CAPTURE defined the same
 // source also writes the declined model-space values for transform feedback (the GLSL check against Python).
 
 /** Attribute locations shared by the shader and the renderer. */
@@ -11,7 +11,7 @@ export const LOCATIONS = Object.freeze({
   s: 2, // float, fraction along the organ
   place: 3, // instance: x mm, y mm, rotation rad, mm per model metre
   motion: 4, // instance: lean x, lean y (arena axes, rad), wind x, wind y (arena axes, m/s)
-  growth: 5, // instance: g, v, i0 (stage index, as a float), w (blend weight of stage i0 + 1)
+  growth: 5, // instance: t (P), v, i0 (stage index, as a float), w (blend weight of stage i0 + 1)
 });
 
 /** Texture units of the shader's samplers. */
@@ -47,7 +47,6 @@ uniform int u_vertexRowsPerStage;    // rows per stage (1 when vertexCount fits)
 uniform sampler2DArray u_organStage; // RGBA32F, x organ, y stage; layers: collar+arch, direction+sheath_length, emergence
 uniform sampler2D u_organStatic;     // RGBA32F, x organ, y row (vat-textures.mjs ORGAN_STATIC_ROWS)
 uniform int u_stageCount;
-uniform float u_tEnd;                // P, last stage time
 uniform float u_fadeDuration;        // P
 
 uniform mat4 u_viewProj;
@@ -68,7 +67,6 @@ out float v_browning;
 out float v_opacity;
 
 #ifdef CAPTURE
-uniform float u_captureT;     // P, model time of the capture (exact, not through g)
 out vec3 tf_position;
 out vec3 tf_pivot;
 out vec3 tf_axis;
@@ -298,11 +296,7 @@ void main() {
   bool blade = a_kind == 1u;
   float s = a_s;
   float v = clamp(i_growth.y, 0.0, 1.0);
-#ifdef CAPTURE
-  float t = u_captureT;
-#else
-  float t = clamp(i_growth.x, 0.0, 1.0) * u_tEnd;
-#endif
+  float t = max(i_growth.x, 0.0);
   vec4 life = organStatic(organ, 0);        // appear, vanish, draw, phase
   vec4 events = organStatic(organ, 1);      // senescent_time, senescence_duration, death_time, tiller
   float fade = clamp((t - events.z) / u_fadeDuration, 0.0, 1.0);
@@ -360,7 +354,7 @@ void main() {
   tf_opacity = dv.opacity;
 #endif
 
-  // Wind on the declined mesh (wind/renderer.mjs, G60).
+  // Wind on the declined mesh (dev/wind/renderer.mjs, G60).
   float cs = cos(i_place.z);
   float sn = sin(i_place.z);
   mat2 toLocal = mat2(cs, -sn, sn, cs);
@@ -421,7 +415,7 @@ void main() {
 `;
 
 /**
- * The vertex shader source; `capture` adds the transform feedback outputs and takes `t` from `u_captureT`.
+ * The vertex shader source; `capture` adds the transform feedback outputs.
  * @param {{capture?: boolean}} [options]
  * @returns {string}
  */

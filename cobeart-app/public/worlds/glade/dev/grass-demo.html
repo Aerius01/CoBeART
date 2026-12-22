@@ -21,28 +21,29 @@
 <div id="bench" hidden><pre id="benchText"></pre><button id="benchCopy" type="button" hidden>copy</button></div>
 <div id="error" hidden></div>
 <script type="module">
-// Grass demo (GP roadmap, Phase 5): a field of the baked grass plant (a VAT, G58: out/grass.vat.glb, or ?vat=<path
-// relative to this folder>) with per-instance growth g and vitality v, under the wind of wind-demo.html. ?bench runs
+// Grass demo (GP roadmap, Phase 5): a field of the baked grass plant (a VAT, G58: the committed ../assets/grass.vat.glb,
+// or ?vat=<path relative to this folder>) with per-instance growth g and vitality v, under the wind of wind-demo.html. ?bench runs
 // the frame-rate sweep of G56. window.__gladeGrass exposes the params, growth field and bake for checks.
 import GUI from '../vendor/lil-gui.esm.min.js';
-import { aliveOrganCount, grassParams, stagePair } from './grass/vat-textures.mjs';
-import { createGrowthField, fillGrowth } from './grass/instances.mjs';
-import { GRASS_INSTANCE_FLOATS, createGrassRenderer } from './grass/renderer.mjs';
-import { decodeBlock, loadVat } from './vat/vat.mjs';
-import { obliqueMatrix, topDownMatrix } from './wind/renderer.mjs';
-import { createPlants, stepPlants } from './wind/wind.mjs';
+import { aliveOrganCount, grassParams, maxModelZ, stagePair } from '../render/grass/vat-textures.mjs';
+import { createGrowthField, createPlants, fillGrowth } from './grass/instances.mjs';
+import { GRASS_INSTANCE_FLOATS, createGrassRenderer } from '../render/grass/renderer.mjs';
+import { loadVat } from '../render/grass/vat.mjs';
+import { obliqueMatrix, topDownMatrix } from '../render/view.mjs';
+import { stepPlants } from '../render/grass/wind.mjs';
 
 const PLANT_SEED = 7;
 const GROWTH_SEED = 11;
 const MAX_DT_S = 1 / 30;
 const DEG = Math.PI / 180;
-const DEFAULT_VAT = 'out/grass.vat.glb';
+const DEFAULT_VAT = '../assets/grass.vat.glb';
 const BAKE_COMMANDS = [
   'cd cobeart-app/public/worlds/glade/dev',
-  'mkdir -p out',
+  'mkdir -p out ../assets',
   '~/miniconda3/envs/lpy/bin/python lpy/export_organs.py lpy/grass.lpy out/grass.json --samples 49',
   '~/miniconda3/envs/lpy/bin/python plant/bake_grass_vat.py out/grass.json out/grass.vat.glb ' +
     '--blade-segments 6 --cross-segments 2 --sheath-rows 1',
+  'cp out/grass.vat.glb ../assets/grass.vat.glb',
 ];
 const BENCH_COUNTS = [500, 1000, 2000, 5000, 10000, 20000];
 const BENCH_CASES = [{ g: 0, v: 1 }, { g: 0.25, v: 1 }, { g: 0.5, v: 1 }, { g: 1, v: 1 }, { g: 1, v: 0.5 }];
@@ -76,15 +77,7 @@ function percentile(values, p) {
   return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
 }
 
-/** Largest model-space z over every stage of the bake's position block, in model metres. */
-function maxModelZ(vat) {
-  const positions = decodeBlock(/** @type {import('./vat/vat.mjs').VatBlock} */ (vat.blocks.get('position')));
-  let max = 0;
-  for (let k = 2; k < positions.length; k += 3) if (positions[k] > max) max = positions[k];
-  return max;
-}
-
-/** @param {string} path @returns {Promise<import('./vat/vat.mjs').Vat>} */
+/** @param {string} path @returns {Promise<import('../render/grass/vat.mjs').Vat>} */
 async function loadBake(path) {
   try {
     return await loadVat(new URL(path, import.meta.url).href);
@@ -166,8 +159,9 @@ async function start() {
     fillGrowth(growthField, params, field.x, field.y, growth);
     for (let i = 0; i < field.count; i++) {
       const o = i * GRASS_INSTANCE_FLOATS;
-      const pair = stagePair(vat.stageTimes, growth[2 * i] * tEnd);
-      instances[o + 8] = growth[2 * i];
+      const t = growth[2 * i] * tEnd;
+      const pair = stagePair(vat.stageTimes, t);
+      instances[o + 8] = t;
       instances[o + 9] = growth[2 * i + 1];
       instances[o + 10] = pair.i0;
       instances[o + 11] = pair.w;

@@ -1,4 +1,4 @@
-"""The GLSL decline port (grass/shader.mjs) must list the same parameters and constant as decline.py."""
+"""The GLSL decline port (render/grass/shader.mjs) must list the same parameters and constant as decline.py."""
 from __future__ import annotations
 
 import dataclasses
@@ -8,7 +8,7 @@ import sys
 from conftest import PLANT_DIR
 
 DEV_DIR = PLANT_DIR.parent
-SHADER = DEV_DIR / "grass" / "shader.mjs"
+SHADER = DEV_DIR.parent / "render" / "grass" / "shader.mjs"
 sys.path.insert(0, str(DEV_DIR / "lpy"))
 import decline  # noqa: E402
 

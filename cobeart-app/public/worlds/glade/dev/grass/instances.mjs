@@ -1,8 +1,11 @@
-// Per-instance growth g and vitality v for the grass demo (GP roadmap, G59). Pure module: no DOM, no WebGL.
+// The demo pages' plants: a random scatter, and per-instance growth g and vitality v for the grass demo (GP roadmap,
+// G59). Pure module: no DOM, no WebGL.
 // Each plant gets a seeded offset pair in [-1, 1]; "uniform" mode scales it by the spread, "spatial" mode replaces it
 // by value noise over the arena so that neighbours look alike.
 
-import { mulberry32, valueNoise } from '../wind/wind.mjs';
+import { mulberry32, valueNoise } from '../../render/grass/wind.mjs';
+
+/** @typedef {import('../../render/grass/wind.mjs').PlantField} PlantField */
 
 /** Lattice offset that decorrelates the v noise from the g noise. */
 const V_NOISE_OFFSET = Object.freeze({ x: 31.7, y: -12.3 });
@@ -67,4 +70,27 @@ export function fillGrowth(field, params, x, y, out) {
     out[2 * i] = clamp01(g + gSpread * r);
     out[2 * i + 1] = clamp01(v + vSpread * q);
   }
+}
+
+/**
+ * Scatters plants uniformly over a region, at rest.
+ * @param {number} count
+ * @param {{x: [number, number], y: [number, number]}} region arena mm
+ * @param {number} sizeJitter fraction, e.g. 0.2 for +-20%
+ * @param {number} seed
+ * @returns {PlantField}
+ */
+export function createPlants(count, region, sizeJitter, seed) {
+  const rand = mulberry32(seed);
+  const f = () => new Float32Array(count);
+  const field = { count, x: f(), y: f(), rotation: f(), scale: f(), freq: f(), leanX: f(), leanY: f(), velX: f(),
+    velY: f(), windX: f(), windY: f() };
+  for (let i = 0; i < count; i++) {
+    field.x[i] = region.x[0] + rand() * (region.x[1] - region.x[0]);
+    field.y[i] = region.y[0] + rand() * (region.y[1] - region.y[0]);
+    field.rotation[i] = rand() * 2 * Math.PI;
+    field.scale[i] = 1 + sizeJitter * (2 * rand() - 1);
+    field.freq[i] = 0.85 + 0.3 * rand();
+  }
+  return field;
 }

@@ -1,4 +1,4 @@
-// Wind prototype: the wind field (global direction and speed plus travelling noise gusts) and one damped spring per
+// Grass wind: the wind field (global direction and speed plus travelling noise gusts) and one damped spring per
 // plant for whole-plant lean. Pure module: no DOM, no WebGL. Positions in arena mm, wind in m/s, lean in radians.
 
 /**
@@ -14,7 +14,11 @@
  * @property {number} damping damping ratio of the sway spring (below 1 overshoots)
  */
 
-/** Deterministic 32-bit generator (mulberry32). */
+/**
+ * Deterministic 32-bit generator (mulberry32).
+ * @param {number} seed
+ * @returns {() => number} next value in [0, 1)
+ */
 export function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
@@ -34,7 +38,12 @@ function hash2(ix, iy) {
   return (h >>> 0) / 4294967296;
 }
 
-/** Smooth value noise in [0, 1]. */
+/**
+ * Smooth value noise in [0, 1].
+ * @param {number} x
+ * @param {number} y
+ * @returns {number}
+ */
 export function valueNoise(x, y) {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
@@ -87,29 +96,6 @@ export function windAt(p, x, y, t, out) {
  * @property {Float32Array} windX wind sampled at the plant this step, m/s
  * @property {Float32Array} windY
  */
-
-/**
- * Scatters plants uniformly over a region, at rest.
- * @param {number} count
- * @param {{x: [number, number], y: [number, number]}} region arena mm
- * @param {number} sizeJitter fraction, e.g. 0.2 for +-20%
- * @param {number} seed
- * @returns {PlantField}
- */
-export function createPlants(count, region, sizeJitter, seed) {
-  const rand = mulberry32(seed);
-  const f = () => new Float32Array(count);
-  const field = { count, x: f(), y: f(), rotation: f(), scale: f(), freq: f(), leanX: f(), leanY: f(), velX: f(),
-    velY: f(), windX: f(), windY: f() };
-  for (let i = 0; i < count; i++) {
-    field.x[i] = region.x[0] + rand() * (region.x[1] - region.x[0]);
-    field.y[i] = region.y[0] + rand() * (region.y[1] - region.y[0]);
-    field.rotation[i] = rand() * 2 * Math.PI;
-    field.scale[i] = 1 + sizeJitter * (2 * rand() - 1);
-    field.freq[i] = 0.85 + 0.3 * rand();
-  }
-  return field;
-}
 
 /**
  * Samples the wind at every plant and steps its lean spring (semi-implicit Euler). Taller plants lean further

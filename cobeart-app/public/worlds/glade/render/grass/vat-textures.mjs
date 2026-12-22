@@ -1,9 +1,11 @@
 // Grass VAT consumer helpers (GP roadmap, Phase 5, G51 and G52): the grass profile check
-// (../plant/grass_vat_profile.md), the parameters the shader needs, the stage pair around a model time, and the
+// (../../dev/plant/grass_vat_profile.md), the parameters the shader needs, the stage pair around a model time, and the
 // texture packing of the organ blocks. Pure module: no DOM, no WebGL, testable in node.
 
-/** @typedef {import('../vat/vat.mjs').Vat} Vat */
-/** @typedef {import('../vat/vat.mjs').VatBlock} VatBlock */
+import { decodeBlock } from './vat.mjs';
+
+/** @typedef {import('./vat.mjs').Vat} Vat */
+/** @typedef {import('./vat.mjs').VatBlock} VatBlock */
 
 export const GRASS_SPECIES = 'grass';
 export const GRASS_SPECIES_VERSION = 1;
@@ -41,7 +43,7 @@ export const DECLINE_PARAM_NAMES = Object.freeze([
   'ANGLE_SENESCENT_DEG', 'SHRIVEL_ANGLE_DEG', 'SHRIVEL_ARCH_RAD', 'DECLINE_SPLAY_DEG',
 ]);
 
-const REBAKE = 'rebake with plant/bake_grass_vat.py (see plant/grass_vat_profile.md)';
+const REBAKE = 'rebake with dev/plant/bake_grass_vat.py (see dev/plant/grass_vat_profile.md)';
 
 /**
  * Throws an Error naming the field unless `vat` is a grass bake of profile version 1 with every profile block.
@@ -177,6 +179,20 @@ export function aliveMask(vat, t) {
  */
 export function aliveOrganCount(vat, t) {
   return aliveMask(vat, t).reduce((sum, alive) => sum + alive, 0);
+}
+
+/**
+ * Largest model-space z over every stage of the bake's position block, in model metres (0 when none is above it).
+ * @param {Vat} vat
+ * @returns {number}
+ */
+export function maxModelZ(vat) {
+  const block = vat.blocks.get('position');
+  if (!block) throw new Error(`grass vat: block 'position' is missing; ${REBAKE}`);
+  const positions = decodeBlock(block);
+  let max = 0;
+  for (let k = 2; k < positions.length; k += 3) if (positions[k] > max) max = positions[k];
+  return max;
 }
 
 /**

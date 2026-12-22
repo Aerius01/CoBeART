@@ -24,12 +24,14 @@
 <div id="out"></div>
 <script type="module">
 // Compares the renderer's transform feedback capture with decline_reference.py output, per case and quantity, over the
-// vertices of organs alive at t. Query: ?vat= and ?ref=, paths relative to this page (default out/grass.*). The
-// reference must carry the sha256 of the bake it was made from (vat_sha256, G76); a mismatch fails the check.
+// vertices of organs alive at t. Query: ?vat= and ?ref=, paths relative to this page (default the committed
+// ../assets/grass.vat.glb and out/grass.reference.json, gitignored). Make the reference from this folder with
+//   ~/miniconda3/envs/lpy/bin/python plant/decline_reference.py ../assets/grass.vat.glb out/grass.reference.json
+// The reference must carry the sha256 of the bake it was made from (vat_sha256, G76); a mismatch fails the check.
 // Sets window.__grassCheck = {ok, tolerance, cases} when done (or {ok: false, error}).
-import { parseVat, decodeBlock } from './vat/vat.mjs';
-import { createGrassRenderer } from './grass/renderer.mjs';
-import { aliveMask } from './grass/vat-textures.mjs';
+import { parseVat, decodeBlock } from '../render/grass/vat.mjs';
+import { createGrassRenderer } from '../render/grass/renderer.mjs';
+import { aliveMask } from '../render/grass/vat-textures.mjs';
 
 const TOLERANCE = 1e-5;
 const KIND_BLADE = 1; // lpy/decline.py: KIND_SHEATH, KIND_BLADE = 0, 1
@@ -135,7 +137,7 @@ function render(result) {
 
 async function run() {
   const params = new URLSearchParams(location.search);
-  const vatPath = params.get('vat') ?? 'out/grass.vat.glb';
+  const vatPath = params.get('vat') ?? '../assets/grass.vat.glb';
   const refPath = params.get('ref') ?? 'out/grass.reference.json';
   const vatBytes = await fetchBytes(new URL(vatPath, location.href).href);
   const ref = await fetchJson(new URL(refPath, location.href).href);

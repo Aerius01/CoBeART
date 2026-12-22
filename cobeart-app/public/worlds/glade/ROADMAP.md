@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GE`. Scope: replace Glade's shared grass recording with plants that grow live, organ by organ, from rules that belong to their species. Ends when engine-grown grass replaces today's grass. Decisions are numbered `GE1`, `GE2` and so on.
 
-**Status (2026-12-22):** written from a grill; no phase started. Next: Phase 1. Base: `main` at the commit that adds this file.
+**Status (2026-12-22):** Phase 1 in progress on `ge-1-leaves`, from `main` at `53cdf33`.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It still describes the GG grass; Phase 3 updates it before its WPs start.
@@ -62,6 +62,14 @@ A plant is an economy, an organ is a project it can build, and a species limits 
 - **GE20 Speed target:** 60 fps in Brave with 3,500 full clumps, about 100,000 leaves, with wind on. If it is missed, stop and discuss with the user (fewer or simpler leaves, or fewer plants).
 - **GE21 The L-Py model and the whole-clump tools are deleted** once nothing uses them, in the last phase. What shapes a leaf moves into the single-leaf tool.
 
+Phase 1 grill (2026-12-22):
+
+- **GE22 Plant values live in a per-plant table.** A leaf record holds its plant's index; the shader reads position, rotation, size, lean and wind from a small float texture uploaded every frame. Leaf records are uploaded when they change; the benchmark uploads all of them every frame, as the worst case.
+- **GE23 Emergence is slide and shorten.** A leaf record carries its enclosed length. The blade starts that far above its own collar and is scaled uniformly to its free length; a fully enclosed blade is not drawn. Emerging blades look narrower than in the bake, to be judged at the gate.
+- **GE24 Texture files:** per variant `<variant>_healthy.png` and `<variant>_withered.png`, 128 x 1024 RGBA, plus `variants.json`. One image serves both sides of the leaf; the shader lightens the underside.
+- **GE25 Pass mark:** a steady 60 fps in Brave with 3,500 full clumps and wind on, at no more than 12 ms GPU time per frame. Between 12 and 16.7 ms it is discussed with the user.
+- **GE26 Two leaf meshes are measured:** 24 vertices (blade segments 6, cross 2, sheath rows 1) and 15 (blade segments 3).
+
 ## Phase 1: Leaves drawn one by one (speed test)
 
 At the end of this phase a dev page draws thousands of separate leaves arranged as grass clumps, and the user knows whether the approach is fast enough. **It decides whether the roadmap continues (GE20).** Nothing in the world changes.
@@ -73,27 +81,47 @@ At the end of this phase a dev page draws thousands of separate leaves arranged 
 - The baked UVs are not uploaded today, and their `v` counts mesh rows, not length, so a texture would be stretched unevenly along the leaf.
 - Cut-out transparency is drawn with `discard`, which can cost speed, so the test must use the textures.
 
+**Measured on the seed 1 clump at 12 P:** 29 live leaves; 11 have more than 5% of the blade enclosed, 7 more than 25%, 4 all of it. 10 are past the start of senescence.
+
+### Interface between 1.1 and 1.2
+
+- **Leaf frame:** metres, shoot base at the origin, shoot axis +Z, leaf azimuth 0 (the blade leans toward +X), arch axis `side` = (0, 1, 0). The reference leaf (scale 1) has the plateau sizes without jitter: sheath 0.08, blade 0.20, width 0.013. Twist 0, no enclosing sheath.
+- **Bakes:** `assets/organs/grass_leaf.vat.glb` (24 vertices) and `assets/organs/grass_leaf_light.vat.glb` (15), species `grass_leaf`, `species_version` 1, one organ. Stages are ages from 0 to 7 P in steps of 0.25 (at 7 P the sheath radius has stopped growing). Blocks, with the meanings of `dev/plant/grass_vat_profile.md`: `position`, `normal`, `organ`, `kind`, `s`, `uv`, and per stage `collar`, `direction`, `arch`, `sheath_length`. New per stage: `blade_length` (m). `species_params` has `params` (the decline externs), `geometry` (with `collar_bend`) and `v_collar`.
+- **UV:** `u` 0 to 1 across the leaf; `v` = `v_collar * f` on the sheath (height fraction `f`) and `v_collar + (1 - v_collar) * s` on the blade, with `v_collar` = 0.08 / 0.28. v = 0 is the first row of the PNG file.
+- **Textures:** `assets/organs/grass_leaf/` with the PNGs and `variants.json`: `{"size": [128, 1024], "v_collar": ..., "variants": ["<name>", ...]}`. Plain (not premultiplied) alpha; colour continues under transparent pixels so that smaller mip levels do not fringe.
+- **Reference clump:** `dev/organ/clump.json`, today's seed 1 clump at 12 P as leaf records: `id`, `base` (3, m), `axis` (3, unit), `azimuth_rad`, `angle_offset_rad` (the leaf's angle minus the reference leaf's at that age), `twist_rad`, `scale` (blade length over the reference's at that age), `age`, `enclosed_m`, `health` (1 - senescence), `fade`, `phase`.
+- **Placement of a leaf:** scale; slide and shorten the blade (GE23, `enclosed_m` in clump metres); turn the blade about `side` at its start by the angle offset; rotate by the azimuth about +Z; apply the minimal rotation taking +Z onto the shoot axis (`decline.to_tiller_frame`); move to the base. `dev/organ/` holds this as a tested Python function, the reference for the shader.
+
 ### 1.1 Single-leaf bake and stand-in textures (Sonnet, wave 1)
 
 - **Owns:** new `dev/organ/` with its tests, new `assets/organs/`
 - **Scope:**
-  - Bake one healthy grass leaf in its own frame (anchor at the origin, shoot axis +Z, azimuth 0) over its age, as a `cobeart-vat` file, reusing the leaf shape code of `dev/plant/grass_geometry.py`.
-  - UVs: `u` across the leaf, `v` by true length, with fixed sheath and blade regions.
-  - A generator for stand-in textures: several variants, each a healthy and a withered PNG with alpha, at least one with a split tip.
-- **Must pass:** Python tests: the baked leaf matches the existing generator for a leaf without enclosing sheaths at several ages; `v` is proportional to length within each region; every variant has both images at the same size.
+  - Bake the leaf as above, reusing `leaf_rows` of `dev/plant/grass_geometry.py`, the normals of `dev/plant/bake_grass_vat.py` and `dev/vat/vat_writer.py`. The age curves of `leaf_o` in `dev/lpy/grass.lpy` become a pure function in `dev/organ/`, since L-Py is deleted later (GE21).
+  - The reference clump and the placement function.
+  - A generator for stand-in textures: at least 4 variants, at least one with a split tip and one frayed, in today's colours (`LEAF_TOP`, `STEM`, `BROWN_TOP`, `BROWN_STEM` of `render/grass/shader.mjs`). PNG written with the standard library (Pillow is not installed).
+- **Must pass:**
+  - The age curves equal an L-Py export with all jitters 0 at ages across 0 to 7 P (1e-6).
+  - Each placed leaf of the clump is compared with `leaf_rows` on the organ table, vertex by vertex. Unenclosed leaves: median at most 2 mm, maximum at most 8 mm. Fully enclosed leaves have zero blade area. Partly enclosed ones are reported.
+  - A leaf with azimuth, tilted axis, angle offset and scale all non-zero matches `leaf_rows` built with those values, so a wrong sign or rotation order fails.
+  - `v` is proportional to the leaf's length parameter within each region and continuous at the collar; both images of every variant exist at the stated size and have alpha; generated files are byte-identical on a second run and equal the committed ones; both bakes parse with `render/grass/vat.mjs`.
 
 ### 1.2 Organ renderer and speed page (Sonnet, wave 2)
 
-- **Owns:** new `render/organ/`, new `dev/organ-bench.html`, new `cobeart-app/test/glade-organ-*.test.js`
+- **Owns:** new `render/organ/`, new `render/glsl.mjs`, `render/gl.mjs`, `render/grass/shader.mjs` and `render/grass/renderer.mjs` (only to share code, below), new `dev/organ-bench.html`, new `dev/organ-check.html`, new `cobeart-app/test/glade-organ-*.test.js`
+- **Uses:** everything in the interface above, from 1.1.
 - **Scope:**
-  - One instanced draw per organ type; an instance is one living organ. It carries placement, age, health, variant, wind phase and what it needs from its shoot and plant.
-  - Wilting by health, texture blending, cut-out, dithered fade and the existing wind, including the plant's lean spring.
-  - The page fills a floor with synthetic clumps of the shape of today's, with counts, health and wind adjustable, and a benchmark mode that reports GPU ms, CPU ms and fps, side by side with today's grass renderer at the same plant count.
-- **Must pass:** `npm test` and fitness; clean console; screenshots of a close-up and of a full floor, next to today's grass; benchmark numbers from headless Chromium in the report, marked as orientation only.
+  - Shared code moves instead of being copied: `createGpuTimer` to `render/gl.mjs`; the GLSL the leaf needs (`rotateAbout`, the look and chord functions of the decline port, `octDecode`) to `render/glsl.mjs`, imported by both shaders.
+  - One instanced draw per organ type; an instance is one living leaf with 16 floats: base xyz and scale; shoot axis x, y (z >= 0 follows), azimuth, age; health, fade, enclosed length, wind phase; plant index, variant, angle offset, twist. Packing and the plant table layout are pure, tested modules.
+  - Per-plant table (GE22), wilting by health (`leafLook`), healthy and withered texture blended by health, cut-out, dithered fade and the existing wind, including the plant's lean spring.
+  - The bench page fills the floor with the reference clump, with count, health, wind, mesh and view adjustable. `?bench` measures today's renderer, the 24-vertex leaf and the 15-vertex leaf at 1,000, 2,000, 3,500 and 5,000 plants with wind on, plus a half-withered case at 3,500, and reports GPU ms, CPU ms and fps with canvas size and GPU name in a copyable table.
+  - The check page compares, by transform feedback, the leaf shader's vertices before wind with today's `capture(t_end, 1)` on the same clump (both meshes have the same vertex order per leaf).
+- **Must pass:**
+  - The assembled grass shader sources are byte-identical to those at the phase base; `grass-check.html` still passes.
+  - Check page: unenclosed leaves within median 3 mm and maximum 10 mm, senescent ones included; no visible vertices for a fully enclosed blade.
+  - With the same plants, seed, wind and time, both renderers' screenshots show clumps of the same place, orientation, size and lean, in calm and strong wind.
+  - `npm test` and fitness; clean console; screenshots of a close-up and of a full floor next to today's grass; benchmark numbers from headless Chromium, marked as orientation only.
 
-**Phase gate:** the user runs the benchmark in Brave (exact URL in the hand-over) and judges the look.
-
-**Open for the grill:** which instance values are computed per leaf on the CPU and which in the shader; whether the emergence approximation is acceptable; texture size and file layout.
+**Phase gate:** the user runs the benchmark in Brave (exact URL in the hand-over) and judges the look (GE20, GE25).
 
 ## Phase 2: The growth engine and its single-plant page
 

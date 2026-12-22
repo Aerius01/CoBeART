@@ -1,6 +1,7 @@
 // Glade plants (public/worlds/glade/sim/plants.mjs, an ES module): upkeep, growth, decline, death and spawning.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { addPlant } = require('./helpers/glade-sim');
 
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000], z: [0, 2500] };
 /** 10 x 10 cells at the default h = 50 mm. */
@@ -17,15 +18,6 @@ const setup = async (overrides = {}, arena = SMALL) => {
   const state = createState(params, arena);
   const { createPlantScratch } = await loadPlants();
   return { params, state, scratch: createPlantScratch(state.grid, state.capacity) };
-};
-
-/** Appends a plant at (x, y) mm with `energy` (test helper, writes `state`). */
-const addPlant = (state, x, y, energy, peak = energy) => {
-  const i = state.count++;
-  const p = state.plants;
-  p.x[i] = x; p.y[i] = y; p.energy[i] = energy; p.id[i] = state.nextId++; p.seed[i] = i;
-  p.peak[i] = peak;
-  return i;
 };
 
 /**

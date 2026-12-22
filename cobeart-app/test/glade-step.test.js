@@ -1,6 +1,7 @@
 // Glade simulation step (public/worlds/glade/sim/step.mjs, an ES module): wiring, accounting and emergent behaviour.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { addPlant, run } = require('./helpers/glade-sim');
 
 /** 60 x 60 cells at h = 50 mm: room for a glade of about 1.2 m radius around the centre. */
 const ARENA = { x: [-1500, 1500], y: [-1500, 1500], z: [0, 2500] };
@@ -28,32 +29,6 @@ const loadField = () => import('../public/worlds/glade/sim/field.mjs');
 const loadParams = () => import('../public/worlds/glade/params.mjs');
 
 const paramsWith = async (overrides) => ({ ...(await loadParams()).defaultParams(), ...overrides });
-
-/**
- * Runs the double-buffered loop for `seconds`, with the foot given per time, calling `each(state, t, stats)` after
- * every step. Returns the latest state.
- */
-const run = async (params, arena, seconds, footAt, each = () => {}) => {
-  const { resetState, step } = await loadStep();
-  let { a, b, scratch } = resetState(params, arena);
-  const n = Math.round(seconds / params.dt);
-  for (let k = 1; k <= n; k++) {
-    const t = k * params.dt;
-    const stats = step(a, b, footAt(t), params, scratch);
-    [a, b] = [b, a];
-    each(a, t, stats);
-  }
-  return a;
-};
-
-/** Appends a plant at (x, y) mm with `energy` (test helper, writes `state`). */
-const addPlant = (state, x, y, energy) => {
-  const i = state.count++;
-  const p = state.plants;
-  p.x[i] = x; p.y[i] = y; p.energy[i] = energy; p.id[i] = state.nextId++; p.seed[i] = i;
-  p.peak[i] = energy;
-  return i;
-};
 
 /** Every observable field of a state, copied, for equality checks. */
 const snapshot = (s) => ({

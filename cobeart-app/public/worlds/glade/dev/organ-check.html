@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glade organ check</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; background: #111; color: #eee; font: 14px monospace; }
+  body { padding: 12px; }
+  canvas { width: 64px; height: 64px; }
+  #verdict { font-size: 20px; margin: 8px 0; }
+  .pass { color: #6d6; }
+  .fail { color: #f66; }
+  table { border-collapse: collapse; margin-bottom: 12px; }
+  th, td { border: 1px solid #444; padding: 3px 8px; text-align: right; }
+  #error { color: #f66; white-space: pre-wrap; margin: 8px 0; }
+</style>
+</head>
+<body>
+<h3>Leaf organ shader against the whole-clump grass capture</h3>
+<canvas id="view" width="64" height="64"></canvas>
+<div id="verdict">running...</div>
+<div id="error" hidden></div>
+<div id="out"></div>
+<script type="module">
+// Compares, by transform feedback, the leaf shader's vertices before wind (the reference clump dev/organ/clump.json,
+// plant at the origin, scale 1) with the grass renderer's capture(t_end, 1) of the same clump, leaf by leaf. The
+// 24-vertex mesh decides the verdict; the 15-vertex mesh is listed for information against the matching grass rows
+// (every other blade row). Sets window.__organCheck = {ok, groups, light, browningMax} (or {ok: false, error}).
+import { decodeBlock, loadVat } from '../render/grass/vat.mjs';
+import { createGrassRenderer } from '../render/grass/renderer.mjs';
+import { grassParams } from '../render/grass/vat-textures.mjs';
+import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
+import { leafStagePair, stageLookup } from '../render/organ/leaf-bake.mjs';
+import { LEAF_FLOATS, createPlantTable, writeLeaf } from '../render/organ/leaf-layout.mjs';
+import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
+
+const MEDIAN_M = 0.003;
+const MAX_M = 0.010;
+const BROWNING_TOLERANCE = 1e-3;
+const ZERO_AREA_M = 1e-9;
+const KIND_BLADE = 1;
+const LEAF_COLUMNS = 3; // vertices per row
+const GROUPS = ['unenclosed healthy', 'unenclosed senescent', 'partly enclosed', 'fully enclosed'];
+const JUDGED = ['unenclosed healthy', 'unenclosed senescent'];
+
+/**
+ * @typedef {object} GroupResult
+ * @property {number} leaves
+ * @property {number} vertices
+ * @property {number} median_m
+ * @property {number} max_m
+ * @property {string | null} worst leaf id of the maximum
+ * @property {number} blade_extent_m largest distance of a blade vertex from the first one, over the group's leaves
+ */
+
+/** @param {string} url @returns {Promise<any>} */
+async function fetchJson(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`could not fetch ${url}: HTTP ${response.status}`);
+  return response.json();
+}
+
+/** @param {number[]} sorted ascending @returns {number} */
+const median = (sorted) => {
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+/**
+ * @param {WebGL2RenderingContext} gl
+ * @param {import('../render/grass/vat.mjs').Vat} leafVat
+ * @param {import('../render/organ/leaf-assets.mjs').LeafTextures} textures
+ * @param {import('../render/organ/leaf-layout.mjs').LeafRecord[]} leaves
+ * @returns {import('../render/organ/leaf-renderer.mjs').LeafCapture}
+ */
+function captureLeaves(gl, leafVat, textures, leaves) {
+  const renderer = createLeafRenderer(gl, leafVat, textures);
+  try {
+    // The capture stops before the wind and the placement, so a zeroed one-plant table is enough.
+    renderer.setPlants(createPlantTable(1, gl.getParameter(gl.MAX_TEXTURE_SIZE)));
+    const records = new Float32Array(leaves.length * LEAF_FLOATS);
+    leaves.forEach((leaf, i) => writeLeaf(records, i, leaf, 0, 0, 1, renderer.variantCount));
+    renderer.setLeaves(records, leaves.length);
+    return renderer.capture();
+  } finally {
+    renderer.dispose();
+  }
+}
+
+/**
+ * The record's group by its enclosed length against its blade length.
+ * @param {import('../render/organ/leaf-layout.mjs').LeafRecord & {id: string}} leaf
+ * @param {import('../render/grass/vat.mjs').Vat} leafVat
+ * @returns {string}
+ */
+function groupOf(leaf, leafVat) {
+  const blade = /** @type {Float32Array} */ (decodeBlock(leafVat.blocks.get('blade_length')));
+  const { i0, i1, w } = leafStagePair(stageLookup(leafVat.stageTimes), leaf.age);
+  const length = leaf.scale * ((1 - w) * blade[i0] + w * blade[i1]);
+  if (leaf.enclosed_m <= 0) return leaf.health < 1 ? GROUPS[1] : GROUPS[0];
+  return leaf.enclosed_m >= length ? GROUPS[3] : GROUPS[2];
+}
+
+/**
+ * @param {string[]} groupOfLeaf per leaf
+ * @param {string[]} ids per leaf
+ * @param {number[][]} distances per leaf, per vertex
+ * @param {number[]} extents per leaf
+ * @returns {Record<string, GroupResult>}
+ */
+function summarise(groupOfLeaf, ids, distances, extents) {
+  return Object.fromEntries(GROUPS.map((group) => {
+    const members = ids.map((_, i) => i).filter((i) => groupOfLeaf[i] === group);
+    const all = members.flatMap((i) => distances[i]).sort((a, b) => a - b);
+    let worst = null;
+    let max = 0;
+    for (const i of members) {
+      for (const d of distances[i]) {
+        if (!(d <= max)) [max, worst] = [d, ids[i]];
+      }
+    }
+    return [group, {
+      leaves: members.length, vertices: all.length, median_m: all.length ? median(all) : 0, max_m: max, worst,
+      blade_extent_m: Math.max(0, ...members.map((i) => extents[i])),
+    }];
+  }));
+}
+
+/** @param {string} title @param {Record<string, GroupResult>} groups */
+function table(title, groups) {
+  const mm = (v) => (1000 * v).toFixed(3);
+  const rows = Object.entries(groups).map(([name, g]) => `<tr><td>${name}</td><td>${g.leaves}</td><td>${g.vertices}</td>` +
+    `<td>${mm(g.median_m)}</td><td>${mm(g.max_m)}</td><td>${g.worst ?? '-'}</td><td>${mm(g.blade_extent_m)}</td></tr>`);
+  return `<h4>${title}</h4><table><tr><th>group</th><th>leaves</th><th>vertices</th><th>median mm</th><th>max mm</th>` +
+    `<th>worst</th><th>blade extent mm</th></tr>${rows.join('')}</table>`;
+}
+
+async function run() {
+  const [grass, assets, clump] = await Promise.all([
+    loadVat(new URL('../assets/grass.vat.glb', import.meta.url).href),
+    loadLeafAssets(new URL('../assets/organs/', import.meta.url)),
+    fetchJson(new URL('organ/clump.json', import.meta.url).href),
+  ]);
+  const leaves = clump.leaves;
+  const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
+  const gl = canvas.getContext('webgl2');
+  if (!gl) throw new Error('this browser gave no WebGL2 context');
+
+  const grassRenderer = createGrassRenderer(gl, grass);
+  const truth = grassRenderer.capture(grassParams(grass).tEnd, 1);
+  grassRenderer.dispose();
+  const organOf = grass.blocks.get('organ').raw;
+  /** Grass vertex indices of each leaf of the clump, in row order. */
+  const grassVertices = leaves.map((leaf) => {
+    const organ = grass.organIds.indexOf(leaf.id);
+    if (organ < 0) throw new Error(`clump leaf ${leaf.id} is not an organ of the grass bake`);
+    return Array.from(organOf.keys()).filter((v) => organOf[v] === organ);
+  });
+
+  let browningMax = 0;
+  /** @param {import('../render/grass/vat.mjs').Vat} leafVat */
+  const compare = (leafVat) => {
+    const capture = captureLeaves(gl, leafVat, assets.textures, leaves);
+    const n = leafVat.vertexCount;
+    const kind = leafVat.blocks.get('kind').raw;
+    const rows = n / LEAF_COLUMNS;
+    const grassRows = grassVertices[0].length / LEAF_COLUMNS;
+    // Sheath row 0, then blade rows: all of them, or every other one for the light mesh.
+    const step = (grassRows - 2) / (rows - 2);
+    if (!Number.isInteger(step)) throw new Error(`leaf mesh of ${n} vertices does not match the grass leaf rows`);
+    const distances = [];
+    const extents = [];
+    leaves.forEach((leaf, i) => {
+      const own = [];
+      let extent = 0;
+      let firstBlade = null;
+      for (let v = 0; v < n; v++) {
+        const row = Math.floor(v / LEAF_COLUMNS);
+        const g = grassVertices[i][(row === 0 ? 0 : 1 + (row - 1) * step) * LEAF_COLUMNS + (v % LEAF_COLUMNS)];
+        const got = capture.positions.subarray(3 * (i * n + v), 3 * (i * n + v) + 3);
+        own.push(Math.hypot(...[0, 1, 2].map((c) => got[c] - truth.positions[3 * g + c])));
+        browningMax = Math.max(browningMax, Math.abs(capture.browning[i * n + v] - truth.browning[g]));
+        if (kind[v] === KIND_BLADE) {
+          firstBlade ??= got;
+          extent = Math.max(extent, Math.hypot(...[0, 1, 2].map((c) => got[c] - firstBlade[c])));
+        }
+      }
+      distances.push(own);
+      extents.push(extent);
+    });
+    return summarise(leaves.map((leaf) => groupOf(leaf, leafVat)), leaves.map((leaf) => leaf.id), distances, extents);
+  };
+
+  const groups = compare(assets.vat);
+  const light = compare(assets.lightVat);
+  const ok = JUDGED.every((g) => groups[g].leaves > 0 && groups[g].median_m <= MEDIAN_M && groups[g].max_m <= MAX_M)
+    && groups['fully enclosed'].leaves > 0 && groups['fully enclosed'].blade_extent_m <= ZERO_AREA_M
+    && light['fully enclosed'].blade_extent_m <= ZERO_AREA_M && browningMax <= BROWNING_TOLERANCE;
+  const result = { ok, groups, light, browningMax };
+  document.getElementById('out').innerHTML = table('24 vertices (judged)', groups) + table('15 vertices (information)',
+    light) + `<p>largest browning difference ${browningMax.toExponential(2)} (tolerance ${BROWNING_TOLERANCE})</p>`;
+  const verdict = /** @type {HTMLElement} */ (document.getElementById('verdict'));
+  verdict.textContent = `${ok ? 'PASS' : 'FAIL'} (unenclosed: median <= ${1000 * MEDIAN_M} mm, max <= ` +
+    `${1000 * MAX_M} mm; fully enclosed blades have no extent)`;
+  verdict.className = ok ? 'pass' : 'fail';
+  window.__organCheck = result;
+}
+
+run().catch((err) => {
+  console.error(err);
+  const message = String(err?.message ?? err);
+  const box = /** @type {HTMLElement} */ (document.getElementById('error'));
+  box.hidden = false;
+  box.textContent = message;
+  const verdict = /** @type {HTMLElement} */ (document.getElementById('verdict'));
+  verdict.textContent = 'FAIL';
+  verdict.className = 'fail';
+  window.__organCheck = { ok: false, error: message };
+});
+</script>
+</body>
+</html>

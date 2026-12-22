@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glade leaf bench</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; font: 14px monospace; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 8px; top: 8px; background: rgba(0, 0, 0, 0.6); padding: 4px 8px; pointer-events: none;
+    white-space: pre; }
+  #error { position: fixed; inset: 0; color: #f66; padding: 1em; white-space: pre-wrap; background: #000; }
+  #bench { position: fixed; left: 8px; bottom: 8px; max-height: 80vh; overflow: auto; background: rgba(0, 0, 0, 0.85);
+    padding: 6px 10px; }
+  #bench pre { margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud"></div>
+<div id="bench" hidden><pre id="benchText"></pre><button id="benchCopy" type="button" hidden>copy</button></div>
+<div id="error" hidden></div>
+<script type="module">
+// Leaf speed test (GE roadmap, Phase 1): the floor filled with the reference clump (dev/organ/clump.json), drawn leaf
+// by leaf (24 or 15 vertices) or by today's whole-clump grass renderer, both with the same plants and wind. Every frame
+// rewrites and uploads all leaf records and the plant table (the worst case, GE22). ?bench runs the sweep and reports a
+// table, also in window.__organBenchResult. window.__organBench = {params, hold(t), release()} freezes the wind at
+// time t for screenshots.
+import GUI from '../vendor/lil-gui.esm.min.js';
+import { loadVat } from '../render/grass/vat.mjs';
+import { aliveOrganCount, grassParams, maxModelZ } from '../render/grass/vat-textures.mjs';
+import { GRASS_INSTANCE_FLOATS, writeGrowth, writePlacement } from '../render/grass/instance.mjs';
+import { createGrassRenderer } from '../render/grass/renderer.mjs';
+import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/grass/wind.mjs';
+import { createGpuTimer } from '../render/gl.mjs';
+import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
+import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writeLeaf } from '../render/organ/leaf-layout.mjs';
+import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
+import { obliqueMatrix, topDownMatrix } from '../render/view.mjs';
+import { createPlants } from './grass/instances.mjs';
+
+const PLANT_SEED = 7;
+const VARIANT_SEED = 13;
+const MAX_DT_S = 1 / 30;
+const HOLD_DT_S = 1 / 60;
+const RENDERERS = ['grass', 'leaves', 'light leaves'];
+const BENCH_COUNTS = [1000, 2000, 3500, 5000];
+const BENCH_HALF = { count: 3500, health: 0.5 };
+const BENCH_WARMUP_MS = 1000;
+const BENCH_MEASURE_MS = 3 * 1000;
+const BENCH_MIN_FRAMES = { warmup: 10, measure: 30 };
+const HUD_PERIOD_MS = 250;
+const LEAN_MARGIN = 1.5;
+const CLEAR_COLOR = [0.03, 0.035, 0.025, 1];
+
+/** @param {unknown} err */
+function showError(err) {
+  console.error(err);
+  const box = /** @type {HTMLElement} */ (document.getElementById('error'));
+  box.hidden = false;
+  box.textContent = String(/** @type {Error} */ (err)?.stack ?? err);
+}
+
+/** @param {number[]} values @param {number} p fraction @returns {number} */
+function percentile(values, p) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+}
+
+/** @param {number[]} values @returns {number} */
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+async function start() {
+  const arena = window.__COBEART_CONFIG__?.arena;
+  if (!arena) throw new Error('window.__COBEART_CONFIG__.arena is missing; open this page through the hub (npm run web)');
+  const bench = new URLSearchParams(location.search).has('bench');
+  const [grassVat, assets, clumpResponse] = await Promise.all([
+    loadVat(new URL('../assets/grass.vat.glb', import.meta.url).href),
+    loadLeafAssets(new URL('../assets/organs/', import.meta.url)),
+    fetch(new URL('organ/clump.json', import.meta.url)),
+  ]);
+  if (!clumpResponse.ok) throw new Error(`GET dev/organ/clump.json returned ${clumpResponse.status}`);
+  const clump = (await clumpResponse.json()).leaves;
+  const { tEnd } = grassParams(grassVat);
+  const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
+  const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: true }));
+  if (!gl) throw new Error('WebGL2 is not available in this browser');
+  const grassRenderer = createGrassRenderer(gl, grassVat);
+  const leafRenderers = {
+    'leaves': createLeafRenderer(gl, assets.vat, assets.textures),
+    'light leaves': createLeafRenderer(gl, assets.lightVat, assets.textures),
+  };
+  const vertices = { 'grass': grassVat.vertexCount / grassVat.organCount, 'leaves': assets.vat.vertexCount,
+    'light leaves': assets.lightVat.vertexCount };
+  const grassLeaves = aliveOrganCount(grassVat, tEnd);
+  const timer = createGpuTimer(gl);
+  const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const modelHeightM = maxModelZ(grassVat);
+  const hud = /** @type {HTMLElement} */ (document.getElementById('hud'));
+
+  const params = {
+    renderer: 'leaves',
+    count: 3500,
+    health: 1,
+    wind: true,
+    speed_mps: 2,
+    direction_deg: 30,
+    gust_mps: 4,
+    view: 'top',
+    zoom: 1,
+    mm_per_model_m: 1000,
+    size_jitter: 0.25,
+  };
+  const windParams = { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
+
+  /** @type {import('../render/grass/wind.mjs').PlantField} */
+  let field;
+  let table = createPlantTable(1, maxSize);
+  let records = new Float32Array(0);
+  let variants = new Uint8Array(0);
+  let instances = new Float32Array(0);
+  let leaves = clump;
+  let time = 0;
+  let held = false;
+  /** Lays out the plants again (count, health) with the wind at rest. */
+  const rebuild = () => {
+    field = createPlants(params.count, arena, params.size_jitter, PLANT_SEED);
+    table = createPlantTable(params.count, maxSize);
+    records = new Float32Array(params.count * clump.length * LEAF_FLOATS);
+    variants = new Uint8Array(params.count * clump.length);
+    for (let i = 0; i < params.count; i++) {
+      // GE18: each leaf draws its variant from its plant's seed.
+      const random = mulberry32(VARIANT_SEED + i);
+      for (let j = 0; j < clump.length; j++) {
+        variants[i * clump.length + j] = Math.floor(random() * assets.textures.variants.length);
+      }
+    }
+    leaves = clump.map((leaf) => ({ ...leaf, health: Math.min(leaf.health, params.health) }));
+    instances = new Float32Array(params.count * GRASS_INSTANCE_FLOATS);
+    for (let i = 0; i < params.count; i++) {
+      writeGrowth(instances, i * GRASS_INSTANCE_FLOATS, grassVat.stageTimes, tEnd, params.health);
+    }
+  };
+  const stepWind = (/** @type {number} */ dt) => {
+    windParams.speed_mps = params.wind ? params.speed_mps : 0;
+    windParams.gust_mps = params.wind ? params.gust_mps : 0;
+    windParams.direction_deg = params.direction_deg;
+    stepPlants(field, windParams, dt);
+  };
+  rebuild();
+
+  if (!bench) {
+    const gui = new GUI({ title: 'Leaf bench' });
+    gui.add(params, 'renderer', RENDERERS).listen();
+    gui.add(params, 'count', 1, 20000, 1).name('plants').listen().onFinishChange(rebuild);
+    gui.add(params, 'health', 0, 1, 0.01).listen().onFinishChange(rebuild);
+    const wind = gui.addFolder('Wind');
+    wind.add(params, 'wind').name('on').listen();
+    wind.add(params, 'speed_mps', 0, 20, 0.1).name('speed (m/s)').listen();
+    wind.add(params, 'direction_deg', 0, 360, 1).name('direction (deg)').listen();
+    wind.add(params, 'gust_mps', 0, 30, 0.1).name('gust peak (m/s)').listen();
+    const view = gui.addFolder('View');
+    view.add(params, 'view', ['top', 'oblique']).listen();
+    view.add(params, 'zoom', 1, 30, 0.1).listen();
+  }
+
+  /** Writes and uploads this frame's data and draws; the GPU timer wraps the draw call alone. */
+  const render = () => {
+    const zMaxMm = modelHeightM * params.mm_per_model_m * (1 + params.size_jitter) * LEAN_MARGIN;
+    const viewProj = params.view === 'top'
+      ? topDownMatrix(arena, params.zoom, zMaxMm)
+      : obliqueMatrix(arena, params.zoom, canvas.width / canvas.height);
+    const uniforms = { viewProj, time, ...windUniforms(windParams) };
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const leafRenderer = leafRenderers[params.renderer];
+    if (leafRenderer) {
+      for (let i = 0; i < field.count; i++) {
+        writePlacement(table.data, i * PLANT_FLOATS, field, i, params.mm_per_model_m);
+      }
+      let index = 0;
+      for (let i = 0; i < field.count; i++) {
+        for (let j = 0; j < leaves.length; j++, index++) {
+          writeLeaf(records, index, leaves[j], i, variants[index], field.count, leafRenderer.variantCount);
+        }
+      }
+      leafRenderer.setPlants(table);
+      leafRenderer.setLeaves(records, index);
+      timer?.begin();
+      leafRenderer.draw(uniforms);
+    } else {
+      for (let i = 0; i < field.count; i++) {
+        writePlacement(instances, i * GRASS_INSTANCE_FLOATS, field, i, params.mm_per_model_m);
+      }
+      timer?.begin();
+      grassRenderer.draw(instances, field.count, uniforms);
+    }
+    timer?.end();
+  };
+  const leavesDrawn = () => field.count * (params.renderer === 'grass' ? grassLeaves : clump.length);
+
+  // Benchmark: one step per case, a warm-up and then a measuring window.
+  const benchEl = /** @type {HTMLElement} */ (document.getElementById('bench'));
+  const benchText = /** @type {HTMLElement} */ (document.getElementById('benchText'));
+  const copyButton = /** @type {HTMLButtonElement} */ (document.getElementById('benchCopy'));
+  const steps = [
+    ...BENCH_COUNTS.flatMap((count) => RENDERERS.map((renderer) => ({ renderer, count, health: 1 }))),
+    ...RENDERERS.map((renderer) => ({ renderer, ...BENCH_HALF })),
+  ];
+  const rows = [];
+  let stepIndex = -1;
+  /** @type {'warmup' | 'measure'} */
+  let benchPhase = 'warmup';
+  let phaseStart = 0;
+  let phaseFrames = 0;
+  /** @type {number[]} */ let intervals = [];
+  /** @type {number[]} */ let cpuSamples = [];
+  /** @type {number[]} */ let gpuSamples = [];
+  let benchDone = false;
+  let benchCanvas = '';
+  const beginStep = (/** @type {number} */ now) => {
+    stepIndex++;
+    Object.assign(params, steps[stepIndex]);
+    rebuild();
+    time = 0;
+    benchPhase = 'warmup';
+    phaseStart = now;
+    phaseFrames = 0;
+    intervals = [];
+    cpuSamples = [];
+    gpuSamples = [];
+    benchEl.hidden = false;
+    benchText.textContent = `bench ${stepIndex + 1}/${steps.length}: ${params.renderer}, ${params.count} plants, ` +
+      `health ${params.health}`;
+  };
+  const gpuName = () => {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  };
+  const finishBench = () => {
+    benchDone = true;
+    const title = `canvas ${benchCanvas}, DPR ${devicePixelRatio}; MSAA ${gl.getContextAttributes()?.antialias} ` +
+      `(${gl.getParameter(gl.SAMPLES)} samples); ${gpuName()}`;
+    const header = ['renderer', 'health', 'vertices/leaf', 'plants', 'leaves drawn', 'median ms', 'p95 ms', 'fps',
+      'CPU ms', 'GPU ms'];
+    const lines = rows.map((r) => [r.renderer, r.health === 1 ? 'full' : String(r.health), String(r.vertices_per_leaf),
+      String(r.plants), String(r.leaves), r.median_ms.toFixed(2), r.p95_ms.toFixed(2), r.fps.toFixed(1),
+      r.cpu_ms.toFixed(2), r.gpu_ms === null ? 'n/a' : r.gpu_ms.toFixed(2)]);
+    const widths = header.map((h, i) => Math.max(h.length, ...lines.map((l) => l[i].length)));
+    const aligned = (cells) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');
+    benchText.textContent = [title, aligned(header), ...lines.map(aligned)].join('\n');
+    const tsv = [title, header.join('\t'), ...lines.map((l) => l.join('\t'))].join('\n');
+    window.__organBenchResult = { title, rows, tsv };
+    copyButton.hidden = false;
+    copyButton.onclick = () => {
+      navigator.clipboard.writeText(tsv).then(() => { copyButton.textContent = 'copied'; }, showError);
+    };
+  };
+  /** @param {number} now @param {'warmup' | 'measure'} phase the phase this frame belonged to */
+  const advanceBench = (now, phase) => {
+    phaseFrames++;
+    const minMs = phase === 'warmup' ? BENCH_WARMUP_MS : BENCH_MEASURE_MS;
+    if (now - phaseStart < minMs || phaseFrames < BENCH_MIN_FRAMES[phase]) return;
+    phaseStart = now;
+    phaseFrames = 0;
+    if (phase === 'warmup') {
+      benchPhase = 'measure';
+      return;
+    }
+    const ms = median(intervals);
+    rows.push({
+      renderer: params.renderer, health: params.health, vertices_per_leaf: vertices[params.renderer],
+      plants: params.count, leaves: leavesDrawn(), median_ms: ms, p95_ms: percentile(intervals, 0.95),
+      fps: 1000 / ms, cpu_ms: median(cpuSamples), gpu_ms: gpuSamples.length ? median(gpuSamples) : null,
+    });
+    if (stepIndex + 1 < steps.length) beginStep(now);
+    else finishBench();
+  };
+
+  let resizeIgnored = false;
+  const resize = () => {
+    if (bench && stepIndex >= 0 && !benchDone) {
+      if (!resizeIgnored) console.log('leaf bench: resize ignored while the benchmark runs');
+      resizeIgnored = true;
+      return;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  };
+  window.addEventListener('resize', resize);
+  resize();
+
+  let last = performance.now();
+  let fps = 60;
+  let lastHud = -Infinity;
+  let cpuMs = 0;
+  let gpuMs = null;
+  const frame = (/** @type {number} */ now) => {
+    const rawMs = now - last;
+    last = now;
+    // The first frame's timestamp can lie before `last`, so an interval is not always positive.
+    if (rawMs > 0) fps += (1000 / rawMs - fps) * 0.05;
+    // The frame that ends a phase still belongs to it.
+    const phase = benchPhase;
+    if (bench && !benchDone) {
+      if (stepIndex < 0) {
+        beginStep(now);
+        benchCanvas = `${canvas.width}x${canvas.height}`;
+      }
+      if (phase === 'measure') intervals.push(rawMs);
+    }
+    const cpuStart = performance.now();
+    if (!held) {
+      const dt = Math.max(0, Math.min(rawMs / 1000, MAX_DT_S));
+      time += dt;
+      stepWind(dt);
+    }
+    render();
+    cpuMs = performance.now() - cpuStart;
+    const sample = timer?.poll() ?? null;
+    if (sample !== null) gpuMs = sample;
+    if (now - lastHud >= HUD_PERIOD_MS) {
+      lastHud = now;
+      hud.textContent = `${params.renderer} · ${field.count} plants · ${leavesDrawn()} leaves · ${fps.toFixed(0)} fps\n` +
+        `CPU ${cpuMs.toFixed(1)} ms · GPU ${gpuMs === null ? 'n/a' : `${gpuMs.toFixed(1)} ms`}`;
+    }
+    if (phase === 'measure') {
+      cpuSamples.push(cpuMs);
+      if (sample !== null) gpuSamples.push(sample);
+    }
+    if (bench && !benchDone) advanceBench(now, phase);
+    requestAnimationFrame(guarded);
+  };
+  const guarded = (/** @type {number} */ now) => {
+    try {
+      frame(now);
+    } catch (err) {
+      showError(err);
+    }
+  };
+  requestAnimationFrame(guarded);
+  window.__organBench = {
+    params,
+    /** @param {number} t s of wind from rest, then frozen */
+    hold(t) {
+      rebuild();
+      held = true;
+      time = 0;
+      for (let k = 0; k < Math.round(t / HOLD_DT_S); k++) {
+        stepWind(HOLD_DT_S);
+        time += HOLD_DT_S;
+      }
+    },
+    release() { held = false; },
+  };
+}
+
+start().catch(showError);
+</script>
+</body>
+</html>

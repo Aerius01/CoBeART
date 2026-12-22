@@ -4,7 +4,10 @@
 // values of one instance back by transform feedback for the check against decline.py. The page owns the context,
 // the canvas size, the viewport and the clear.
 
-import { linkProgram } from '../gl.mjs';
+import {
+  LIGHT_DIR, VIEW_WIND_UNIFORMS, captureVertices, createDataTexture, createGpuTimer, createStaticAttribute, linkProgram,
+  setViewAndWindUniforms, uniformLocations,
+} from '../gl.mjs';
 import { GRASS_INSTANCE_FLOATS, writeGrowth, writePlacement } from './instance.mjs';
 import {
   CAPTURE_FLOATS, CAPTURE_VARYINGS, GRASS_FRAGMENT_SHADER, LOCATIONS, TEXTURE_UNITS, grassVertexShader,
@@ -46,12 +49,7 @@ const UNIT_PLANT = Object.freeze({
  * @property {Float32Array} opacity 1 per vertex
  */
 
-/**
- * @typedef {object} GpuTimer
- * @property {() => void} begin starts timing the next GL commands (no-op while a query is open)
- * @property {() => void} end
- * @property {() => number | null} poll the oldest finished measurement in ms, or null when none is ready
- */
+/** @typedef {import('../gl.mjs').GpuTimer} GpuTimer */
 
 /**
  * @typedef {object} GrassRenderer
@@ -62,44 +60,6 @@ const UNIT_PLANT = Object.freeze({
  * @property {GpuTimer | null} gpuTimer
  * @property {() => void} dispose
  */
-
-/**
- * @param {WebGL2RenderingContext} gl
- * @returns {GpuTimer | null}
- */
-function createGpuTimer(gl) {
-  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-  if (!ext) return null;
-  /** @type {WebGLQuery[]} */
-  const pending = [];
-  /** @type {WebGLQuery | null} */
-  let open = null;
-  return {
-    begin() {
-      if (open) return;
-      open = gl.createQuery();
-      gl.beginQuery(ext.TIME_ELAPSED_EXT, open);
-    },
-    end() {
-      if (!open) return;
-      gl.endQuery(ext.TIME_ELAPSED_EXT);
-      pending.push(open);
-      open = null;
-    },
-    poll() {
-      const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT);
-      while (pending.length) {
-        const query = pending[0];
-        if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return null;
-        pending.shift();
-        const ns = gl.getQueryParameter(query, gl.QUERY_RESULT);
-        gl.deleteQuery(query);
-        if (!disjoint) return ns / 1e6;
-      }
-      return null;
-    },
-  };
-}
 
 /**
  * @param {WebGL2RenderingContext} gl the page's context
@@ -135,13 +95,7 @@ export function createGrassRenderer(gl, vat) {
   /** @type {WebGLTexture[]} */
   const textures = [];
   const texture = (/** @type {number} */ unit, /** @type {number} */ target) => {
-    const tex = /** @type {WebGLTexture} */ (gl.createTexture());
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(target, tex);
-    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const tex = createDataTexture(gl, unit, target);
     textures.push(tex);
     return tex;
   };
@@ -180,22 +134,12 @@ export function createGrassRenderer(gl, vat) {
    * @param {WebGLProgram} program
    */
   const locations = (program) => {
-    /** @type {Record<string, WebGLUniformLocation | null>} */
-    const u = {};
-    for (const name of ['position', 'normal', 'organStage', 'organStatic', 'stageCount',
-      'vertexRowWidth', 'vertexRowsPerStage',
-      'fadeDuration', 'collarBend', 'viewProj', 'time', 'stemHeight', 'speedRef', 'leafBend', 'leafSwayHz', 'flutter',
-      'flutterHz', 'flip', 'dryWindResponse', 'lightDir']) {
-      u[name] = gl.getUniformLocation(program, `u_${name}`);
-    }
+    const u = uniformLocations(gl, program, ['position', 'normal', 'organStage', 'organStatic', 'stageCount',
+      'vertexRowWidth', 'vertexRowsPerStage', 'fadeDuration', 'collarBend', 'stemHeight', 'lightDir',
+      ...VIEW_WIND_UNIFORMS]);
     for (const name of DECLINE_PARAM_NAMES) u[name] = gl.getUniformLocation(program, `u_decline.${name}`);
     return u;
   };
-  const light = (() => {
-    const l = [0.3, -0.4, 1.0];
-    const n = Math.hypot(...l);
-    return l.map((c) => c / n);
-  })();
   /**
    * Sets the uniforms that depend only on the bake.
    * @param {WebGLProgram} program
@@ -210,7 +154,7 @@ export function createGrassRenderer(gl, vat) {
     gl.uniform1f(u.fadeDuration, params.fadeDuration);
     gl.uniform1f(u.collarBend, params.collarBend);
     gl.uniform1f(u.stemHeight, params.sheathPlateauM);
-    gl.uniform3f(u.lightDir, light[0], light[1], light[2]);
+    gl.uniform3fv(u.lightDir, LIGHT_DIR);
     for (const name of DECLINE_PARAM_NAMES) {
       if (!u[name]) throw new Error(`grass renderer: uniform u_decline.${name} is missing from the shader`);
       gl.uniform1f(u[name], params.decline[name]);
@@ -238,9 +182,6 @@ export function createGrassRenderer(gl, vat) {
       const u = locations(program);
       setBakeUniforms(program, u);
       const feedbackBuffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
-      gl.bindBuffer(gl.COPY_READ_BUFFER, feedbackBuffer);
-      gl.bufferData(gl.COPY_READ_BUFFER, vertexCount * CAPTURE_FLOATS * 4, gl.STREAM_READ);
-      gl.bindBuffer(gl.COPY_READ_BUFFER, null);
       const feedback = /** @type {WebGLTransformFeedback} */ (gl.createTransformFeedback());
       captureStage = { program, u, feedbackBuffer, feedback };
     }
@@ -251,23 +192,9 @@ export function createGrassRenderer(gl, vat) {
   const buffers = [];
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
-  /**
-   * @param {ArrayBufferView} data
-   * @param {number} location
-   * @param {'uint' | 'float'} kind
-   */
-  const vertexAttribute = (data, location, kind) => {
-    const buffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
-    buffers.push(buffer);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(location);
-    if (kind === 'uint') gl.vertexAttribIPointer(location, 1, gl.UNSIGNED_INT, 0, 0);
-    else gl.vertexAttribPointer(location, 1, gl.FLOAT, false, 0, 0);
-  };
-  vertexAttribute(block('organ').raw, LOCATIONS.organ, 'uint');
-  vertexAttribute(block('kind').raw, LOCATIONS.kind, 'uint');
-  vertexAttribute(block('s').raw, LOCATIONS.s, 'float');
+  buffers.push(createStaticAttribute(gl, block('organ').raw, LOCATIONS.organ, 'uint'));
+  buffers.push(createStaticAttribute(gl, block('kind').raw, LOCATIONS.kind, 'uint'));
+  buffers.push(createStaticAttribute(gl, block('s').raw, LOCATIONS.s, 'float'));
   const indexBuffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
   buffers.push(indexBuffer);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
@@ -292,15 +219,7 @@ export function createGrassRenderer(gl, vat) {
       gl.disable(gl.BLEND);
       gl.useProgram(drawProgram);
       bindTextures();
-      gl.uniformMatrix4fv(drawU.viewProj, false, d.viewProj);
-      gl.uniform1f(drawU.time, d.time);
-      gl.uniform1f(drawU.speedRef, d.speedRef);
-      gl.uniform1f(drawU.leafBend, d.leafBend);
-      gl.uniform1f(drawU.leafSwayHz, d.leafSwayHz);
-      gl.uniform1f(drawU.flutter, d.flutter);
-      gl.uniform1f(drawU.flutterHz, d.flutterHz);
-      gl.uniform2f(drawU.flip, d.flip[0], d.flip[1]);
-      gl.uniform1f(drawU.dryWindResponse, d.dryWindResponse);
+      setViewAndWindUniforms(gl, drawU, d);
       gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, instances.subarray(0, count * GRASS_INSTANCE_FLOATS), gl.DYNAMIC_DRAW);
       gl.bindVertexArray(vao);
@@ -323,21 +242,9 @@ export function createGrassRenderer(gl, vat) {
       gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
       gl.bufferData(gl.ARRAY_BUFFER, instance, gl.DYNAMIC_DRAW);
       gl.bindVertexArray(vao);
-      gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, feedback);
-      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, feedbackBuffer);
-      gl.enable(gl.RASTERIZER_DISCARD);
-      gl.beginTransformFeedback(gl.POINTS);
-      gl.drawArraysInstanced(gl.POINTS, 0, vertexCount, 1);
-      gl.endTransformFeedback();
-      gl.disable(gl.RASTERIZER_DISCARD);
-      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
-      gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+      const raw = captureVertices(gl,
+        { feedback, buffer: feedbackBuffer, vertexCount, instanceCount: 1, floats: CAPTURE_FLOATS });
       gl.bindVertexArray(null);
-
-      const raw = new Float32Array(vertexCount * CAPTURE_FLOATS);
-      gl.bindBuffer(gl.COPY_READ_BUFFER, feedbackBuffer);
-      gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, raw);
-      gl.bindBuffer(gl.COPY_READ_BUFFER, null);
       const out = {
         positions: new Float32Array(vertexCount * 3),
         pivots: new Float32Array(vertexCount * 3),

@@ -1,0 +1,95 @@
+// Leaf bake and texture manifest checks, stage lookup and stage texture (public/worlds/glade/render/organ/leaf-bake.mjs).
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+
+const GLADE = path.join(__dirname, '../public/worlds/glade');
+const load = () => import('../public/worlds/glade/render/organ/leaf-bake.mjs');
+
+/** @param {string} name */
+async function bake(name) {
+  const { parseVat } = await import('../public/worlds/glade/render/grass/vat.mjs');
+  const bytes = readFileSync(path.join(GLADE, 'assets/organs', name));
+  return parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+}
+
+const manifest = () => JSON.parse(readFileSync(path.join(GLADE, 'assets/organs/grass_leaf/variants.json'), 'utf8'));
+
+test('both committed bakes pass the check and give the shader parameters', async () => {
+  const { checkLeafVat, leafParams } = await load();
+  for (const [name, vertices] of [['grass_leaf.vat.glb', 24], ['grass_leaf_light.vat.glb', 15]]) {
+    const vat = await bake(name);
+    checkLeafVat(vat);
+    assert.equal(vat.vertexCount, vertices);
+    const params = leafParams(vat);
+    assert.equal(params.collarBend, 0.15);
+    assert.ok(Math.abs(params.stemHeight - 0.08) < 1e-6);
+    assert.ok(Math.abs(params.vCollar - 0.08 / 0.28) < 1e-9);
+    assert.equal(params.decline.DECLINE_RESIDUAL, 0.7);
+  }
+});
+
+test('a wrong species, version, block or parameter is named', async () => {
+  const { checkLeafVat, leafParams } = await load();
+  const vat = await bake('grass_leaf.vat.glb');
+  assert.throws(() => checkLeafVat({ ...vat, species: 'grass' }), /species is "grass"/);
+  assert.throws(() => checkLeafVat({ ...vat, speciesVersion: 2 }), /species_version is 2/);
+  assert.throws(() => checkLeafVat({ ...vat, organCount: 3 }), /organ_count is 3/);
+  const blocks = new Map(vat.blocks);
+  blocks.delete('blade_length');
+  assert.throws(() => checkLeafVat({ ...vat, blocks }), /block 'blade_length' is missing/);
+  blocks.set('blade_length', vat.blocks.get('position'));
+  assert.throws(() => checkLeafVat({ ...vat, blocks }), /block 'blade_length' is vertex/);
+  assert.throws(() => leafParams({ ...vat, speciesParams: { ...vat.speciesParams, v_collar: 0 } }), /v_collar/);
+  assert.throws(() => leafParams({ ...vat, speciesParams: { ...vat.speciesParams, params: {} } }),
+    /DECLINE_RESIDUAL/);
+});
+
+test('the shader stage lookup picks the same pair as stagePair', async () => {
+  const { leafStagePair, stageLookup } = await load();
+  const { stagePair } = await import('../public/worlds/glade/render/grass/vat-textures.mjs');
+  const vat = await bake('grass_leaf.vat.glb');
+  const lookup = stageLookup(vat.stageTimes);
+  assert.deepEqual(lookup, { first: 0, perStage: 4, last: 28 });
+  for (let age = -0.5; age <= 8; age += 0.0625) {
+    const got = leafStagePair(lookup, age);
+    const want = stagePair(vat.stageTimes, age);
+    assert.equal(got.i0, want.i0, `age ${age}`);
+    assert.ok(Math.abs(got.w - want.w) < 1e-9, `age ${age}`);
+  }
+  assert.deepEqual(leafStagePair(lookup, 100), { i0: 28, i1: 28, w: 0 });
+});
+
+test('unevenly spaced stages are rejected', async () => {
+  const { stageLookup } = await load();
+  assert.throws(() => stageLookup([0, 1, 3]), /evenly spaced; stage 1 is 1/);
+  assert.throws(() => stageLookup([0]), /at least 2 stages/);
+});
+
+test('the stage texture holds collar and arch, direction and sheath length, blade length', async () => {
+  const { packLeafStages } = await load();
+  const vat = await bake('grass_leaf.vat.glb');
+  const data = packLeafStages(vat);
+  const n = vat.stageTimes.length;
+  const raw = (name) => vat.blocks.get(name).raw;
+  const k = 17;
+  assert.equal(data.length, n * 3 * 4);
+  assert.deepEqual([...data.subarray(4 * k, 4 * k + 4)],
+    [raw('collar')[3 * k], raw('collar')[3 * k + 1], raw('collar')[3 * k + 2], raw('arch')[k]]);
+  assert.deepEqual([...data.subarray(4 * (n + k), 4 * (n + k) + 4)],
+    [raw('direction')[3 * k], raw('direction')[3 * k + 1], raw('direction')[3 * k + 2], raw('sheath_length')[k]]);
+  assert.equal(data[4 * (2 * n + k)], raw('blade_length')[k]);
+});
+
+test('the committed manifest passes and faulty ones are named', async () => {
+  const { checkImageSize, checkManifest } = await load();
+  const good = manifest();
+  const vCollar = 0.08 / 0.28;
+  assert.deepEqual(checkManifest(good, vCollar).variants, ['pointed', 'split_tip', 'frayed', 'torn']);
+  assert.throws(() => checkManifest({ ...good, size: [128] }, vCollar), /size must be/);
+  assert.throws(() => checkManifest({ ...good, variants: [] }, vCollar), /non-empty list/);
+  assert.throws(() => checkManifest({ ...good, v_collar: 0.5 }, vCollar), /v_collar is 0.5/);
+  checkImageSize('a.png', { width: 128, height: 1024 }, good.size);
+  assert.throws(() => checkImageSize('a.png', { width: 64, height: 1024 }, good.size), /a.png is 64 x 1024/);
+});

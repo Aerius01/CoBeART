@@ -126,7 +126,7 @@ Known traps:
 
 ```bash
 cd cobeart-app && npm ci          # once
-cd cobeart-app && npm start       # hub + Electron window on the launcher page (pick world and Live or Mouse)
+cd cobeart-app && npm start       # hub + Electron window (on the NVIDIA GPU) on the launcher page (pick world and Live or Mouse)
 cd cobeart-app && npm run web     # hub only; browser launcher at http://127.0.0.1:3000/
 start-optitrack-client            # NatNet to hub; needs Motive streaming (addresses from the YAML or positional args)
 start-optitrack-client --simulate # scripted synthetic bodies through the real pipeline, no hardware

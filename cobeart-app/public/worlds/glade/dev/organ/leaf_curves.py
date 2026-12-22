@@ -33,6 +33,10 @@ class CurveParams:
     arch_age: float = 3.0
 
 
+# v of the collar in the leaf textures: the sheath's share of the reference leaf's length.
+V_COLLAR = CurveParams().sheath_m / (CurveParams().sheath_m + CurveParams().blade_m)
+
+
 @dataclass(frozen=True)
 class LeafShape:
     """The healthy reference leaf at one age."""

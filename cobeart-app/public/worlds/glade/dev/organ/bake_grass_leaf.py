@@ -24,7 +24,6 @@ from vat_writer import Block, Domain, Storage, Timing, VatPlant, write_vat
 SPECIES = "grass_leaf"
 SPECIES_VERSION = 1
 STAGE_AGES: tuple[float, ...] = tuple(i * 0.25 for i in range(29))  # at 7 P the sheath radius has stopped growing
-V_COLLAR = lc.CurveParams().sheath_m / (lc.CurveParams().sheath_m + lc.CurveParams().blade_m)
 # The decline externs of ../lpy/grass.lpy, kept here because L-Py is deleted later (GE21).
 DECLINE = DeclineParams(V_DEAD=0.15, DECLINE_AGE_SPREAD=0.4, DECLINE_AGE_REF=3.0, DECLINE_JITTER=0.1,
                         DECLINE_RESIDUAL=0.7, SHRIVEL_FRACTION=1.0, ANGLE_SENESCENT_DEG=12.0, SHRIVEL_ANGLE_DEG=25.0,
@@ -43,11 +42,11 @@ def leaf_faces(p: gg.GeometryParams) -> tuple[gg.Quad, ...]:
 
 
 def leaf_uvs(p: gg.GeometryParams) -> tuple[gg.UV, ...]:
-    """u across the leaf; v proportional to the length within the sheath and the blade, V_COLLAR at the collar."""
+    """u across the leaf; v proportional to the length within the sheath and the blade, lc.V_COLLAR at the collar."""
     uvs = []
     for i, (kind, s) in enumerate(zip(ref.vertex_kinds(p), ref.vertex_s(p))):
         u = (i % (p.cross_segments + 1)) / p.cross_segments
-        uvs.append((u, V_COLLAR * s if kind == KIND_SHEATH else V_COLLAR + (1.0 - V_COLLAR) * s))
+        uvs.append((u, lc.V_COLLAR * s if kind == KIND_SHEATH else lc.V_COLLAR + (1.0 - lc.V_COLLAR) * s))
     return tuple(uvs)
 
 
@@ -81,7 +80,7 @@ def bake(p: gg.GeometryParams) -> VatPlant:
     )
     return VatPlant(species=SPECIES, species_version=SPECIES_VERSION, frame=FRAME, organ_ids=("leaf",),
                     species_params={"params": dataclasses.asdict(DECLINE), "geometry": dataclasses.asdict(p),
-                                    "v_collar": V_COLLAR},
+                                    "v_collar": lc.V_COLLAR},
                     stage_times=STAGE_AGES, triangles=triangulate(faces), preview_stage=len(STAGE_AGES) - 1,
                     blocks=blocks)
 

@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from bake_grass_leaf import V_COLLAR
+from leaf_curves import V_COLLAR
 
 Floats = NDArray[np.float64]
 Mask = NDArray[np.bool_]

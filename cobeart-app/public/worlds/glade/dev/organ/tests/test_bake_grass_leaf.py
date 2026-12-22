@@ -11,6 +11,7 @@ from organ_support import ASSETS_DIR, DEV_DIR, TIMEOUT_S
 import bake_grass_leaf as bk  # noqa: E402
 import reference as ref  # noqa: E402
 from decline import KIND_SHEATH  # noqa: E402
+from leaf_curves import V_COLLAR  # noqa: E402
 from vat_writer import encode_vat  # noqa: E402
 
 NODE_SCRIPT = """
@@ -52,7 +53,7 @@ def test_v_follows_the_length_and_is_continuous_at_the_collar(geometry: ref.gg.G
     uvs = bk.leaf_uvs(geometry)
     for (u, v), kind, s in zip(uvs, ref.vertex_kinds(geometry), ref.vertex_s(geometry)):
         assert 0.0 <= u <= 1.0
-        assert v == pytest.approx(bk.V_COLLAR * s if kind == KIND_SHEATH else bk.V_COLLAR + (1 - bk.V_COLLAR) * s)
+        assert v == pytest.approx(V_COLLAR * s if kind == KIND_SHEATH else V_COLLAR + (1 - V_COLLAR) * s)
     collar = geometry.sheath_vertex_count  # the sheath's top is blade row 0: s = 1 above, s = 0 on the blade
-    assert uvs[collar][1] == pytest.approx(bk.V_COLLAR * 1.0)
+    assert uvs[collar][1] == pytest.approx(V_COLLAR * 1.0)
     assert [u for u, _ in uvs[:geometry.cross_segments + 1]][::geometry.cross_segments] == [0.0, 1.0]

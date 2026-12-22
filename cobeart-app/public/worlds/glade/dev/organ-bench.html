@@ -24,8 +24,9 @@
 <script type="module">
 // Leaf speed test (GE roadmap, Phase 1): the floor filled with the reference clump (dev/organ/clump.json), drawn leaf
 // by leaf (24 or 15 vertices) or by today's whole-clump grass renderer, both with the same plants and wind. Every frame
-// rewrites and uploads all leaf records and the plant table (the worst case, GE22). ?bench runs the sweep and reports a
-// table, also in window.__organBenchResult; a step during which the page was hidden is run again.
+// rewrites and uploads all leaf records and the plant table (the worst case, GE22). The scene is drawn into the page's
+// own framebuffer, so the MSAA sample count can be chosen, and resolved to the canvas. ?bench runs the
+// sweep and reports a table, also in window.__organBenchResult; a step during which the page was hidden is run again.
 // window.__organBench = {params, hold(t), release()} freezes the wind at time t for screenshots.
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { loadVat } from '../render/grass/vat.mjs';
@@ -47,6 +48,10 @@ const HOLD_DT_S = 1 / 60;
 const RENDERERS = ['grass', 'leaves', 'light leaves'];
 const BENCH_COUNTS = [1000, 2000, 3500, 5000];
 const BENCH_HALF = { count: 3500, health: 0.5 };
+const SAMPLE_COUNTS = [1, 2, 4];
+const DEFAULT_SAMPLES = 4;
+// The extra steps at BENCH_HALF.count and full health that measure the cost of multisampling.
+const BENCH_FEWER_SAMPLES = 2;
 const BENCH_WARMUP_MS = 1000;
 const BENCH_MEASURE_MS = 3 * 1000;
 const BENCH_MIN_FRAMES = { warmup: 10, measure: 30 };
@@ -69,6 +74,64 @@ function showError(err) {
  * @param {string} renderer @param {number} health @returns {string}
  */
 const conditionLabel = (renderer, health) => `${renderer === 'grass' ? 'vitality' : 'health'} ${health}`;
+
+/**
+ * The framebuffer the scene is drawn into.
+ * @typedef {object} RenderTarget
+ * @property {WebGLFramebuffer} framebuffer
+ * @property {WebGLRenderbuffer} color RGBA8
+ * @property {WebGLRenderbuffer} depth
+ * @property {number} width px
+ * @property {number} height px
+ * @property {number} requestedSamples
+ * @property {number} samples what the driver allocated, 1 when not multisampled
+ */
+
+/**
+ * @param {WebGL2RenderingContext} gl @param {number} width @param {number} height
+ * @param {number} requestedSamples 1 for no multisampling
+ * @returns {RenderTarget}
+ */
+function createRenderTarget(gl, width, height, requestedSamples) {
+  const framebuffer = /** @type {WebGLFramebuffer} */ (gl.createFramebuffer());
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  const attach = (/** @type {number} */ format, /** @type {number} */ attachment) => {
+    const buffer = /** @type {WebGLRenderbuffer} */ (gl.createRenderbuffer());
+    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, requestedSamples === 1 ? 0 : requestedSamples, format, width,
+      height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, buffer);
+    return buffer;
+  };
+  const color = attach(gl.RGBA8, gl.COLOR_ATTACHMENT0);
+  const depth = attach(gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (status !== gl.FRAMEBUFFER_COMPLETE) {
+    throw new Error(`bench framebuffer of ${width}x${height} with ${requestedSamples} samples is incomplete ` +
+      `(status 0x${status.toString(16)}); shrink the window or choose fewer MSAA samples`);
+  }
+  gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+  const samples = Math.max(1, gl.getRenderbufferParameter(gl.RENDERBUFFER, gl.RENDERBUFFER_SAMPLES));
+  return { framebuffer, color, depth, width, height, requestedSamples, samples };
+}
+
+/** @param {WebGL2RenderingContext} gl @param {RenderTarget} target */
+function deleteRenderTarget(gl, target) {
+  gl.deleteFramebuffer(target.framebuffer);
+  gl.deleteRenderbuffer(target.color);
+  gl.deleteRenderbuffer(target.depth);
+}
+
+/**
+ * Resolves the target's colour into the canvas, which has the same size, and discards the target's contents.
+ * @param {WebGL2RenderingContext} gl @param {RenderTarget} target
+ */
+function resolveToCanvas(gl, { framebuffer, width, height }) {
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+  gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+}
 
 /** @param {number[]} values @param {number} p fraction @returns {number} */
 function percentile(values, p) {
@@ -98,7 +161,7 @@ async function start() {
   const clump = (await clumpResponse.json()).leaves;
   const { tEnd } = grassParams(grassVat);
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
-  const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: true }));
+  const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: false }));
   if (!gl) throw new Error('WebGL2 is not available in this browser');
   const grassRenderer = createGrassRenderer(gl, grassVat);
   const leafRenderers = {
@@ -125,6 +188,7 @@ async function start() {
     zoom: 1,
     mm_per_model_m: 1000,
     size_jitter: 0.25,
+    samples: DEFAULT_SAMPLES,
   };
   const windParams = { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
 
@@ -177,10 +241,23 @@ async function start() {
     const view = gui.addFolder('View');
     view.add(params, 'view', ['top', 'oblique']).listen();
     view.add(params, 'zoom', 1, 30, 0.1).listen();
+    view.add(params, 'samples', SAMPLE_COUNTS).name('MSAA samples').listen();
   }
 
+  /** @type {RenderTarget | null} */
+  let target = null;
+  /** @returns {RenderTarget} the target for the current canvas size and sample count */
+  const currentTarget = () => {
+    if (target?.width !== canvas.width || target.height !== canvas.height ||
+      target.requestedSamples !== params.samples) {
+      if (target) deleteRenderTarget(gl, target);
+      target = createRenderTarget(gl, canvas.width, canvas.height, params.samples);
+    }
+    return target;
+  };
+
   /**
-   * Writes and uploads this frame's data and draws; the GPU timer wraps the draw call alone.
+   * Writes and uploads this frame's data and draws; the GPU timer wraps clear, draw and resolve.
    * @returns {number} ms spent writing the plant table and leaf records (grass: the instances), without any GL call
    */
   const render = () => {
@@ -189,9 +266,18 @@ async function start() {
       ? topDownMatrix(arena, params.zoom, zMaxMm)
       : obliqueMatrix(arena, params.zoom, canvas.width / canvas.height);
     const uniforms = { viewProj, time, ...windUniforms(windParams) };
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const drawTarget = currentTarget();
+    /** @param {() => void} draw */
+    const drawTimed = (draw) => {
+      timer?.begin();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, drawTarget.framebuffer);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      draw();
+      resolveToCanvas(gl, drawTarget);
+      timer?.end();
+    };
     const leafRenderer = leafRenderers[params.renderer];
     let writeMs;
     const writeStart = performance.now();
@@ -209,17 +295,14 @@ async function start() {
       writeMs = performance.now() - writeStart;
       leafRenderer.setPlants(table);
       leafRenderer.setLeaves(records, index);
-      timer?.begin();
-      leafRenderer.draw(uniforms);
+      drawTimed(() => leafRenderer.draw(uniforms));
     } else {
       for (let i = 0; i < field.count; i++) {
         writePlacement(instances, i * GRASS_INSTANCE_FLOATS, field, i, params.mm_per_model_m);
       }
       writeMs = performance.now() - writeStart;
-      timer?.begin();
-      grassRenderer.draw(instances, field.count, uniforms);
+      drawTimed(() => grassRenderer.draw(instances, field.count, uniforms));
     }
-    timer?.end();
     return writeMs;
   };
   const leavesDrawn = () => field.count * (params.renderer === 'grass' ? grassLeaves : clump.length);
@@ -229,8 +312,11 @@ async function start() {
   const benchText = /** @type {HTMLElement} */ (document.getElementById('benchText'));
   const copyButton = /** @type {HTMLButtonElement} */ (document.getElementById('benchCopy'));
   const steps = [
-    ...BENCH_COUNTS.flatMap((count) => RENDERERS.map((renderer) => ({ renderer, count, health: 1 }))),
-    ...RENDERERS.map((renderer) => ({ renderer, ...BENCH_HALF })),
+    ...[
+      ...BENCH_COUNTS.flatMap((count) => RENDERERS.map((renderer) => ({ renderer, count, health: 1 }))),
+      ...RENDERERS.map((renderer) => ({ renderer, ...BENCH_HALF })),
+    ].map((step) => ({ ...step, samples: DEFAULT_SAMPLES })),
+    ...RENDERERS.map((renderer) => ({ renderer, count: BENCH_HALF.count, health: 1, samples: BENCH_FEWER_SAMPLES })),
   ];
   const rows = [];
   let stepIndex = -1;
@@ -264,7 +350,7 @@ async function start() {
     gpuSamples = [];
     benchEl.hidden = false;
     benchText.textContent = `bench ${stepIndex + 1}/${steps.length}: ${params.renderer}, ${params.count} plants, ` +
-      conditionLabel(params.renderer, params.health);
+      `${conditionLabel(params.renderer, params.health)}, MSAA ${params.samples}`;
   };
   const gpuName = () => {
     const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -272,13 +358,13 @@ async function start() {
   };
   const finishBench = () => {
     benchDone = true;
-    const title = `canvas ${benchCanvas}, DPR ${devicePixelRatio}; MSAA ${gl.getContextAttributes()?.antialias} ` +
-      `(${gl.getParameter(gl.SAMPLES)} samples); ${gpuName()}; restarted steps ${restartedSteps.size}`;
-    const header = ['renderer', 'health / vitality', 'vertices/leaf', 'plants', 'leaves drawn', 'median ms', 'p95 ms',
-      'late %', 'fps', 'CPU write ms', 'CPU ms (with GL waits)', 'GPU ms (draw)'];
+    const title = `canvas ${benchCanvas}, DPR ${devicePixelRatio}; ${gpuName()}; ` +
+      `restarted steps ${restartedSteps.size}`;
+    const header = ['renderer', 'health / vitality', 'vertices/leaf', 'plants', 'leaves drawn', 'samples',
+      'median ms', 'p95 ms', 'late %', 'fps', 'CPU write ms', 'CPU ms (with GL waits)', 'GPU ms (draw + resolve)'];
     const lines = rows.map((r) => [r.renderer, r.health === 1 ? 'full' : conditionLabel(r.renderer, r.health),
-      String(r.vertices_per_leaf), String(r.plants), String(r.leaves), r.median_ms.toFixed(2), r.p95_ms.toFixed(2),
-      r.late_pct.toFixed(1), r.fps.toFixed(1), r.cpu_write_ms.toFixed(2), r.cpu_ms.toFixed(2),
+      String(r.vertices_per_leaf), String(r.plants), String(r.leaves), String(r.samples), r.median_ms.toFixed(2),
+      r.p95_ms.toFixed(2), r.late_pct.toFixed(1), r.fps.toFixed(1), r.cpu_write_ms.toFixed(2), r.cpu_ms.toFixed(2),
       r.gpu_ms === null ? 'n/a' : r.gpu_ms.toFixed(2)]);
     const widths = header.map((h, i) => Math.max(h.length, ...lines.map((l) => l[i].length)));
     const aligned = (cells) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');
@@ -311,7 +397,8 @@ async function start() {
     const totalMs = intervals.reduce((sum, interval) => sum + interval, 0);
     rows.push({
       renderer: params.renderer, health: params.health, vertices_per_leaf: vertices[params.renderer],
-      plants: params.count, leaves: leavesDrawn(), median_ms: median(intervals), p95_ms: percentile(intervals, 0.95),
+      plants: params.count, leaves: leavesDrawn(), samples: currentTarget().samples, median_ms: median(intervals),
+      p95_ms: percentile(intervals, 0.95),
       late_pct: 100 * intervals.filter((interval) => interval > LATE_MS).length / intervals.length,
       fps: 1000 * intervals.length / totalMs, cpu_write_ms: median(writeSamples), cpu_ms: median(cpuSamples),
       gpu_ms: gpuSamples.length ? median(gpuSamples) : null,
@@ -376,7 +463,7 @@ async function start() {
     if (now - lastHud >= HUD_PERIOD_MS) {
       lastHud = now;
       hud.textContent = `${params.renderer} · ${field.count} plants · ${leavesDrawn()} leaves · ` +
-        `${fps.toFixed(0)} fps\n` +
+        `MSAA ${currentTarget().samples} · ${fps.toFixed(0)} fps\n` +
         `CPU ${cpuMs.toFixed(1)} ms · GPU ${gpuMs === null ? 'n/a' : `${gpuMs.toFixed(1)} ms`}`;
     }
     if (phase === 'measure' && !benchDone) {

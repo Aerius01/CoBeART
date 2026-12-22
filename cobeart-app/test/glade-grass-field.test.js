@@ -22,7 +22,7 @@ const pool = (rows) => ({
 const slot = (field, i) => Object.fromEntries(KEPT.map((key) => [key, field[key][i]]));
 
 const blow = (field, stepGrassWind, frames) => {
-  for (let k = 1; k <= frames; k++) stepGrassWind(field, WIND, true, k / 60, 1 / 60);
+  for (let k = 0; k < frames; k++) stepGrassWind(field, WIND, true, 1 / 60);
 };
 
 test('a plant keeps its rotation, size and lean when an older plant is removed', async () => {
@@ -103,16 +103,67 @@ test('wind off settles the plants upright', async () => {
   syncGrassField(field, pool([[0]]), 1, 0.2);
   blow(field, stepGrassWind, 120);
   assert.ok(Math.hypot(field.leanX[0], field.leanY[0]) > 0.05);
-  for (let k = 0; k < 900; k++) stepGrassWind(field, WIND, false, 2 + k / 60, 1 / 60);
+  for (let k = 0; k < 900; k++) stepGrassWind(field, WIND, false, 1 / 60);
   assert.ok(Math.hypot(field.leanX[0], field.leanY[0]) < 1e-4);
   assert.deepEqual([field.windX[0], field.windY[0]], [0, 0]);
 });
 
+/** A field of 200 plants, spread over about 20 m so that several gust patches cover them. */
+const meadow = ({ createGrassField, syncGrassField }) => {
+  const rows = Array.from({ length: 200 }, (_, id) => [id]);
+  const field = createGrassField();
+  syncGrassField(field, pool(rows), rows.length, 0.2);
+  return field;
+};
+
+const windOf = (field) => Array.from({ length: field.count }, (_, i) => [field.windX[i], field.windY[i]]);
+
+const changes = (before, after) => before.map(([x, y], i) => Math.hypot(after[i][0] - x, after[i][1] - y));
+
+test('after a long run a small direction change does not make the gusts jump', async () => {
+  const api = await load();
+  const field = meadow(api);
+  // 600 s of gust travel.
+  for (let k = 0; k < 36000; k++) api.stepGrassWind(field, WIND, true, 1 / 60);
+  let before = windOf(field);
+  let normal = 0;
+  for (let k = 0; k < 60; k++) {
+    api.stepGrassWind(field, WIND, true, 1 / 60);
+    const after = windOf(field);
+    normal = Math.max(normal, ...changes(before, after));
+    before = after;
+  }
+  api.stepGrassWind(field, { ...WIND, wind_direction_deg: WIND.wind_direction_deg + 1 }, true, 1 / 60);
+  changes(before, windOf(field)).forEach((change, i) => {
+    const rotation = Math.hypot(...before[i]) * Math.PI / 180;
+    assert.ok(change <= normal + rotation + 1e-5, `plant ${i} jumps by ${change} m/s (normal step ${normal})`);
+  });
+});
+
+test('wind_direction_deg turns the wind', async () => {
+  const api = await load();
+  const field = meadow(api);
+  api.stepGrassWind(field, { wind_speed_mps: 5, wind_direction_deg: 90, gust_mps: 0 }, true, 1 / 60);
+  for (const [x, y] of windOf(field)) {
+    assert.ok(Math.abs(x) < 1e-6 && Math.abs(y - 5) < 1e-6, `wind (${x}, ${y}) != (0, 5)`);
+  }
+});
+
+test('gust_mps changes the wind', async () => {
+  const api = await load();
+  const calm = meadow(api);
+  const gusty = meadow(api);
+  api.stepGrassWind(calm, { ...WIND, gust_mps: 0 }, true, 1 / 60);
+  api.stepGrassWind(gusty, WIND, true, 1 / 60);
+  assert.ok(Math.max(...changes(windOf(calm), windOf(gusty))) > 0.1);
+});
+
 test('v and t for a growing, a wilting and a dead plant', async () => {
-  const { createGrassField, syncGrassField, packGrassInstances } = await load();
+  const { createGrassField, syncGrassField, stepGrassWind, packGrassInstances } = await load();
   const field = createGrassField();
   const plants = pool([[0, 0.25, 0.25], [1, 0.4, 0.8], [2, 0.1, 1]]);
   syncGrassField(field, plants, 3, 0);
+  blow(field, stepGrassWind, 30);
   packGrassInstances(field, plants, 2, STAGE_TIMES);
   const near = (got, want) => assert.ok(Math.abs(got - want) < 1e-6, `${got} != ${want}`);
   const expected = [
@@ -126,6 +177,10 @@ test('v and t for a growing, a wilting and a dead plant', async () => {
     assert.equal(field.instances[o + 1], 70 * i);
     assert.equal(field.instances[o + 2], field.rotation[i]);
     assert.equal(field.instances[o + 3], 2000);
+    ['leanX', 'leanY', 'windX', 'windY'].forEach((key, k) => {
+      assert.notEqual(field[key][i], 0, `${key} of plant ${i}`);
+      assert.equal(field.instances[o + 4 + k], field[key][i], `slot ${4 + k} holds ${key}`);
+    });
     near(field.instances[o + 8], t);
     near(field.instances[o + 9], v);
     assert.equal(field.instances[o + 10], i0);

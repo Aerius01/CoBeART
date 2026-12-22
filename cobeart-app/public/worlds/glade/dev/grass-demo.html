@@ -336,7 +336,7 @@ async function start() {
       if (phase === 'measure') intervals.push(rawMs);
     }
 
-    stepPlants(field, params, time, dt);
+    stepPlants(field, params, dt);
     for (let i = 0; i < field.count; i++) {
       const o = i * GRASS_INSTANCE_FLOATS;
       instances[o] = field.x[i];

@@ -59,21 +59,21 @@ export function valueNoise(x, y) {
 }
 
 /**
- * Wind vector (m/s) at arena (x, y) mm and time t s, written into out[0..1].
- * Gusts are noise patches scrolling downwind, shaped so calm stretches separate the gusts.
+ * Wind vector (m/s) at arena (x, y) mm, written into out[0..1].
+ * Gusts are noise patches offset by how far they have travelled, shaped so calm stretches separate the gusts.
  * @param {WindParams} p
  * @param {number} x
  * @param {number} y
- * @param {number} t
+ * @param {number} gustX how far the gust pattern has travelled, arena mm
+ * @param {number} gustY
  * @param {Float64Array} out
  */
-export function windAt(p, x, y, t, out) {
+export function windAt(p, x, y, gustX, gustY, out) {
   const a = p.direction_deg * Math.PI / 180;
   const dx = Math.cos(a);
   const dy = Math.sin(a);
-  const travel = p.gust_travel_mps * 1000 * t;
-  const u = (x - dx * travel) / p.gust_scale_mm;
-  const v = (y - dy * travel) / p.gust_scale_mm;
+  const u = (x - gustX) / p.gust_scale_mm;
+  const v = (y - gustY) / p.gust_scale_mm;
   const n = 0.65 * valueNoise(u, v) + 0.35 * valueNoise(2.1 * u + 17.3, 2.1 * v - 5.7);
   const gust = p.gust_mps * Math.max(0, (n - 0.4) / 0.6) ** 2;
   const speed = p.speed_mps + gust;
@@ -95,22 +95,28 @@ export function windAt(p, x, y, t, out) {
  * @property {Float32Array} velY
  * @property {Float32Array} windX wind sampled at the plant this step, m/s
  * @property {Float32Array} windY
+ * @property {number} gustX how far the gust pattern has travelled, arena mm
+ * @property {number} gustY
  */
 
 /**
- * Samples the wind at every plant and steps its lean spring (semi-implicit Euler). Taller plants lean further
- * and sway slower. Mutates the field's lean, velocity and wind arrays in place.
+ * Moves the gust pattern downwind, samples the wind at every plant and steps its lean spring (semi-implicit Euler).
+ * Taller plants lean further and sway slower. Mutates the field's gust offset and lean, velocity and wind arrays.
  * @param {PlantField} field
  * @param {WindParams} p
- * @param {number} t s
  * @param {number} dt s
  */
-export function stepPlants(field, p, t, dt) {
+export function stepPlants(field, p, dt) {
+  // Accumulated step by step, so a new direction bends the path from here on instead of rotating the travel so far.
+  const direction = p.direction_deg * Math.PI / 180;
+  const travel = p.gust_travel_mps * 1000 * dt;
+  field.gustX += Math.cos(direction) * travel;
+  field.gustY += Math.sin(direction) * travel;
   const w = new Float64Array(2);
   const maxLean = p.max_lean_deg * Math.PI / 180;
   const limit = 1.25 * maxLean;
   for (let i = 0; i < field.count; i++) {
-    windAt(p, field.x[i], field.y[i], t, w);
+    windAt(p, field.x[i], field.y[i], field.gustX, field.gustY, w);
     field.windX[i] = w[0];
     field.windY[i] = w[1];
     const speed = Math.hypot(w[0], w[1]);

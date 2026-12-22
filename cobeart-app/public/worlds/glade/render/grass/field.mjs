@@ -66,6 +66,8 @@ export function createGrassField() {
     ...allocate(INITIAL_CAPACITY),
     capacity: INITIAL_CAPACITY,
     count: 0,
+    gustX: 0,
+    gustY: 0,
     wind: { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 },
   };
 }
@@ -122,14 +124,13 @@ export function syncGrassField(field, plants, count, sizeJitter) {
  * @param {GrassField} field
  * @param {Pick<import('../../params.mjs').GladeParams, 'wind_speed_mps' | 'wind_direction_deg' | 'gust_mps'>} params
  * @param {boolean} on whether the wind blows
- * @param {number} time s, drives the gust travel
  * @param {number} dt s
  */
-export function stepGrassWind(field, params, on, time, dt) {
+export function stepGrassWind(field, params, on, dt) {
   field.wind.speed_mps = on ? params.wind_speed_mps : 0;
   field.wind.direction_deg = params.wind_direction_deg;
   field.wind.gust_mps = on ? params.gust_mps : 0;
-  stepPlants(field, field.wind, time, dt);
+  stepPlants(field, field.wind, dt);
 }
 
 /**

@@ -84,7 +84,7 @@ export function createPlants(count, region, sizeJitter, seed) {
   const rand = mulberry32(seed);
   const f = () => new Float32Array(count);
   const field = { count, x: f(), y: f(), rotation: f(), scale: f(), freq: f(), leanX: f(), leanY: f(), velX: f(),
-    velY: f(), windX: f(), windY: f() };
+    velY: f(), windX: f(), windY: f(), gustX: 0, gustY: 0 };
   for (let i = 0; i < count; i++) {
     field.x[i] = region.x[0] + rand() * (region.x[1] - region.x[0]);
     field.y[i] = region.y[0] + rand() * (region.y[1] - region.y[0]);

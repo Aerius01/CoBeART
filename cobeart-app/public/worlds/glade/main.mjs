@@ -220,7 +220,7 @@ async function start() {
       const windStepS = Math.min(frameS, WIND_MAX_DT_S);
       windTime += windStepS;
       syncGrassField(field, sim.a.plants, sim.a.count, params.size_jitter);
-      stepGrassWind(field, params, wind, windTime, windStepS);
+      stepGrassWind(field, params, wind, windStepS);
       packGrassInstances(field, sim.a.plants, params.plant_scale, vat.stageTimes);
       renderer.render(sim.a, params, field, windTime, { heatmap });
 

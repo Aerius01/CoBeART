@@ -118,7 +118,7 @@ async function start() {
     time += dt;
     if (params.flip_end_mps <= params.flip_start_mps) params.flip_end_mps = params.flip_start_mps + 0.5;
 
-    stepPlants(field, params, time, dt);
+    stepPlants(field, params, dt);
     for (let i = 0; i < field.count; i++) {
       const o = i * INSTANCE_FLOATS;
       instances[o] = field.x[i];

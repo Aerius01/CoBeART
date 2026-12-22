@@ -315,3 +315,15 @@ export function packOrganStage(vat) {
   }
   return out;
 }
+
+/**
+ * Throws unless the bake was made with the simulation's point of no return.
+ * @param {number} bakeVDead `decline.V_DEAD` of the bake
+ * @param {number} simVDead `V_DEAD` of params.mjs
+ */
+export function assertBakeDeath(bakeVDead, simVDead) {
+  if (bakeVDead !== simVDead) {
+    throw new Error(`grass bake V_DEAD = ${bakeVDead} differs from V_DEAD = ${simVDead} in params.mjs; re-bake the ` +
+      'grass or set params.mjs to the value of the bake');
+  }
+}

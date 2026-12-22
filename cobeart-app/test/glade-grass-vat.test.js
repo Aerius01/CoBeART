@@ -219,3 +219,9 @@ test('organ textures put each block in its documented row, layer and channel', a
   assert.deepEqual(at(1), [...raw('direction').slice(3 * e, 3 * e + 3), raw('sheath_length')[e]]);
   assert.deepEqual(at(2), [raw('emergence')[e], 0, 0, 0]);
 });
+
+test('a bake with another point of no return is rejected, naming both values', async () => {
+  const { assertBakeDeath } = await load();
+  assert.doesNotThrow(() => assertBakeDeath(0.15, 0.15));
+  assert.throws(() => assertBakeDeath(0.2, 0.15), /0\.2.*0\.15/);
+});

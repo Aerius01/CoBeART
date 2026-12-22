@@ -1,25 +1,7 @@
 // Per-plant wind state and instance values of the live grass (BRIEF.md "Rendering"). Pure module: no DOM or WebGL,
 // so node --test can import it. The functions that take a field mutate only that field.
-import { GRASS_INSTANCE_FLOATS } from './renderer.mjs';
-import { stagePair } from './vat-textures.mjs';
-import { mulberry32, stepPlants } from './wind.mjs';
-
-/** Wind values that are not parameters (GG12): the settings of dev/grass-demo.html. */
-export const GRASS_WIND = Object.freeze({
-  gust_scale_mm: 1500,
-  gust_travel_mps: 3,
-  max_lean_deg: 60,
-  speed_ref_mps: 8,
-  spring_hz: 0.9,
-  damping: 0.25,
-  leaf_bend_deg: 35,
-  leaf_sway_hz: 1.3,
-  flutter_deg: 12,
-  flutter_hz: 3,
-  flip_start_mps: 7,
-  flip_end_mps: 12,
-  dry_wind_response: 0.3,
-});
+import { GRASS_INSTANCE_FLOATS, writeGrowth, writePlacement } from './instance.mjs';
+import { GRASS_WIND, mulberry32, stepPlants } from './wind.mjs';
 
 /** Longest wind step in s, so a stalled frame cannot throw the springs. */
 export const WIND_MAX_DT_S = 1 / 30;
@@ -68,20 +50,28 @@ function allocate(capacity) {
 }
 
 /**
- * An empty field. A simulation reset restarts plant ids, so it needs a new one.
- * @param {number} [windGain] starting `windGain`; 1 keeps a blowing wind from fading in again after a reset
+ * An empty field with the wind not yet blowing.
  * @returns {GrassField}
  */
-export function createGrassField(windGain = 0) {
+export function createGrassField() {
   return {
     ...allocate(INITIAL_CAPACITY),
     capacity: INITIAL_CAPACITY,
     count: 0,
     gustX: 0,
     gustY: 0,
-    windGain,
+    windGain: 0,
     wind: { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 },
   };
+}
+
+/**
+ * Drops every plant, as a simulation reset restarts plant ids. The wind blows on: its gain and gust offset are kept.
+ * Mutates `field`.
+ * @param {GrassField} field
+ */
+export function clearGrassField(field) {
+  field.count = 0;
 }
 
 /**
@@ -151,7 +141,7 @@ export function stepGrassWind(field, params, on, dt) {
 }
 
 /**
- * Writes one instance per plant into `field.instances` (layout: GRASS_INSTANCE_FLOATS in renderer.mjs). Growth
+ * Writes one instance per plant into `field.instances` (layout: GRASS_INSTANCE_FLOATS in instance.mjs). Growth
  * follows the peak (GG5) and vitality is energy over peak (GG6). `field` must have been synced with `plants`.
  * Mutates `field.instances`.
  * @param {GrassField} field
@@ -163,31 +153,7 @@ export function packGrassInstances(field, plants, plantScale, stageTimes) {
   const out = field.instances;
   const tEnd = stageTimes[stageTimes.length - 1];
   for (let i = 0, o = 0; i < field.count; i++, o += GRASS_INSTANCE_FLOATS) {
-    const t = plants.peak[i] * tEnd;
-    const pair = stagePair(stageTimes, t);
-    out[o] = field.x[i];
-    out[o + 1] = field.y[i];
-    out[o + 2] = field.rotation[i];
-    out[o + 3] = MM_PER_M * plantScale * field.scale[i];
-    out[o + 4] = field.leanX[i];
-    out[o + 5] = field.leanY[i];
-    out[o + 6] = field.windX[i];
-    out[o + 7] = field.windY[i];
-    out[o + 8] = t;
-    out[o + 9] = plants.energy[i] / plants.peak[i];
-    out[o + 10] = pair.i0;
-    out[o + 11] = pair.w;
-  }
-}
-
-/**
- * Throws unless the bake was made with the simulation's point of no return.
- * @param {number} bakeVDead `decline.V_DEAD` of the bake
- * @param {number} simVDead `V_DEAD` of params.mjs
- */
-export function assertBakeDeath(bakeVDead, simVDead) {
-  if (bakeVDead !== simVDead) {
-    throw new Error(`grass bake V_DEAD = ${bakeVDead} differs from V_DEAD = ${simVDead} in params.mjs; re-bake the ` +
-      'grass or set params.mjs to the value of the bake');
+    writePlacement(out, o, field, i, MM_PER_M * plantScale);
+    writeGrowth(out, o, stageTimes, plants.peak[i] * tEnd, plants.energy[i] / plants.peak[i]);
   }
 }

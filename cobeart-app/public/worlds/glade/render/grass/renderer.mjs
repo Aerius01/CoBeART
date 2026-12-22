@@ -4,26 +4,24 @@
 // values of one instance back by transform feedback for the check against decline.py. The page owns the context,
 // the canvas size, the viewport and the clear.
 
+import { linkProgram } from '../gl.mjs';
+import { GRASS_INSTANCE_FLOATS, writeGrowth, writePlacement } from './instance.mjs';
 import {
   CAPTURE_FLOATS, CAPTURE_VARYINGS, GRASS_FRAGMENT_SHADER, LOCATIONS, TEXTURE_UNITS, grassVertexShader,
 } from './shader.mjs';
 import {
   DECLINE_PARAM_NAMES, ORGAN_STAGE_LAYERS, ORGAN_STATIC_ROWS, checkGrassVat, grassParams, packOrganStage,
-  packOrganStatic, padVertexStages, stagePair, vertexTextureLayout,
+  packOrganStatic, padVertexStages, vertexTextureLayout,
 } from './vat-textures.mjs';
 
 /** @typedef {import('./vat.mjs').Vat} Vat */
 /** @typedef {import('./vat.mjs').VatBlock} VatBlock */
 
-/**
- * Floats per instance, three vec4s:
- * - place: x mm, y mm, rotation rad, mm per model metre;
- * - motion: lean x, lean y (arena axes, rad), wind x, wind y (arena axes, m/s);
- * - growth: t, v, i0, w: the model time t in P (the shader clamps it to >= 0), the vitality v, and
- *   `{i0, w} = stagePair(vat.stageTimes, t)` (vat-textures.mjs), all filled by the caller; the shader blends stage i0
- *   with stage min(i0 + 1, last) by w.
- */
-export const GRASS_INSTANCE_FLOATS = 12;
+const ZERO = new Float32Array(1);
+/** The plant of `capture`: at the origin, at scale 1. */
+const UNIT_PLANT = Object.freeze({
+  x: ZERO, y: ZERO, rotation: ZERO, scale: Float32Array.of(1), leanX: ZERO, leanY: ZERO, windX: ZERO, windY: ZERO,
+});
 
 /**
  * @typedef {object} GrassDrawUniforms
@@ -64,46 +62,6 @@ export const GRASS_INSTANCE_FLOATS = 12;
  * @property {GpuTimer | null} gpuTimer
  * @property {() => void} dispose
  */
-
-/**
- * @param {WebGL2RenderingContext} gl
- * @param {number} type
- * @param {string} source
- * @param {string} label
- */
-function compile(gl, type, source, label) {
-  const shader = /** @type {WebGLShader} */ (gl.createShader(type));
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader);
-    gl.deleteShader(shader);
-    throw new Error(`grass renderer: ${label} shader does not compile: ${log}`);
-  }
-  return shader;
-}
-
-/**
- * @param {WebGL2RenderingContext} gl
- * @param {string} vertexSource
- * @param {readonly string[] | null} varyings interleaved transform feedback outputs
- * @param {string} label
- */
-function link(gl, vertexSource, varyings, label) {
-  const program = /** @type {WebGLProgram} */ (gl.createProgram());
-  const vs = compile(gl, gl.VERTEX_SHADER, vertexSource, `${label} vertex`);
-  const fs = compile(gl, gl.FRAGMENT_SHADER, GRASS_FRAGMENT_SHADER, `${label} fragment`);
-  gl.attachShader(program, vs);
-  gl.attachShader(program, fs);
-  if (varyings) gl.transformFeedbackVaryings(program, [...varyings], gl.INTERLEAVED_ATTRIBS);
-  gl.linkProgram(program);
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(`grass renderer: ${label} program does not link: ${gl.getProgramInfoLog(program)}`);
-  }
-  return program;
-}
 
 /**
  * @param {WebGL2RenderingContext} gl
@@ -214,7 +172,8 @@ export function createGrassRenderer(gl, vat) {
     }
   };
 
-  const drawProgram = link(gl, grassVertexShader(), null, 'draw');
+  const drawProgram = linkProgram(gl,
+    { vertex: grassVertexShader(), fragment: GRASS_FRAGMENT_SHADER, label: 'grass renderer: draw' });
 
   /**
    * Uniform locations of a program by name (without the u_ prefix).
@@ -265,7 +224,10 @@ export function createGrassRenderer(gl, vat) {
   /** The capture program, compiled on first use: only the check page needs it. */
   const captureProgram = () => {
     if (!captureStage) {
-      const program = link(gl, grassVertexShader({ capture: true }), CAPTURE_VARYINGS, 'capture');
+      const program = linkProgram(gl, {
+        vertex: grassVertexShader({ capture: true }), fragment: GRASS_FRAGMENT_SHADER,
+        label: 'grass renderer: capture', varyings: CAPTURE_VARYINGS,
+      });
       const u = locations(program);
       setBakeUniforms(program, u);
       captureStage = { program, u };
@@ -345,13 +307,10 @@ export function createGrassRenderer(gl, vat) {
       if (!Number.isFinite(t) || !Number.isFinite(v)) {
         throw new Error(`grass renderer: capture needs finite t and v, got t ${t}, v ${v}`);
       }
+      // One upright, windless plant at the origin, so the captured values stay in model space.
       const instance = new Float32Array(GRASS_INSTANCE_FLOATS);
-      const { i0, w } = stagePair(vat.stageTimes, t);
-      instance[3] = 1;
-      instance[8] = t;
-      instance[9] = v;
-      instance[10] = i0;
-      instance[11] = w;
+      writePlacement(instance, 0, UNIT_PLANT, 0, 1);
+      writeGrowth(instance, 0, vat.stageTimes, t, v);
       const { program, u } = captureProgram();
       gl.useProgram(program);
       bindTextures();

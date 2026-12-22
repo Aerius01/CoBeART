@@ -2,7 +2,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const load = () => import('../public/worlds/glade/render/grass/field.mjs');
+const load = async () => ({
+  ...(await import('../public/worlds/glade/render/grass/field.mjs')),
+  ...(await import('../public/worlds/glade/render/grass/wind.mjs')),
+});
 
 const STAGE_TIMES = [0, 0.5, 1.5, 3];
 const STRIDE = 12;
@@ -28,7 +31,8 @@ const blow = (field, stepGrassWind, frames) => {
 /** A field of 200 plants, spread over about 20 m so that several gust patches cover them, with the wind fully in. */
 const meadow = ({ createGrassField, syncGrassField }) => {
   const rows = Array.from({ length: 200 }, (_, id) => [id]);
-  const field = createGrassField(1);
+  const field = createGrassField();
+  field.windGain = 1;
   syncGrassField(field, pool(rows), rows.length, 0.2);
   return field;
 };
@@ -95,17 +99,24 @@ test('growing past the capacity keeps every plant', async () => {
   assert.deepEqual([slot(field, 0), slot(field, 1)], before);
 });
 
-test('a reset field carries nothing over', async () => {
-  const { createGrassField, syncGrassField, stepGrassWind } = await load();
-  const old = createGrassField();
-  syncGrassField(old, pool([[0], [1]]), 2, 0.2);
-  blow(old, stepGrassWind, 30);
+test('a cleared field carries no plant state over, and the wind blows on', async () => {
+  const { createGrassField, clearGrassField, syncGrassField, stepGrassWind } = await load();
+  const field = createGrassField();
+  syncGrassField(field, pool([[0], [1]]), 2, 0.2);
+  blow(field, stepGrassWind, 30);
+  assert.notEqual(field.leanX[0], 0);
+  const wind = [field.windGain, field.gustX, field.gustY];
+  assert.ok(wind.every((value) => value !== 0));
+
+  clearGrassField(field);
+  assert.equal(field.count, 0);
+  assert.deepEqual([field.windGain, field.gustX, field.gustY], wind);
   // After a reset the ids restart at 0.
+  syncGrassField(field, pool([[0], [1]]), 2, 0.2);
   const fresh = createGrassField();
-  assert.equal(fresh.count, 0);
   syncGrassField(fresh, pool([[0], [1]]), 2, 0.2);
-  for (const key of ['leanX', 'leanY', 'velX', 'velY', 'windX', 'windY']) {
-    assert.deepEqual([...fresh[key].subarray(0, 2)], [0, 0]);
+  for (const key of ['leanX', 'leanY', 'velX', 'velY', 'windX', 'windY', 'rotation', 'freq', 'scale']) {
+    assert.deepEqual(field[key].subarray(0, 2), fresh[key].subarray(0, 2), key);
   }
 });
 
@@ -125,7 +136,8 @@ test('the gust pattern travels downwind at gust_travel_mps', async () => {
 
 test('a larger plant leans further than a smaller one in the same steady wind', async () => {
   const { createGrassField, syncGrassField, stepGrassWind } = await load();
-  const field = createGrassField(1);
+  const field = createGrassField();
+  field.windGain = 1;
   syncGrassField(field, pool([[0], [1]]), 2, 0);
   field.scale.set([0.7, 1.3]);
   // Without gusts both plants see the same wind, wherever they stand.
@@ -162,14 +174,6 @@ test('switching the wind off fades it out over WIND_FADE_S', async () => {
   }
   assert.equal(field.windGain, 0);
   assert.ok(before.every(([x, y]) => x === 0 && y === 0));
-});
-
-test('a field created with the wind on blows fully from its first step', async () => {
-  const { createGrassField, syncGrassField, stepGrassWind } = await load();
-  const field = createGrassField(1);
-  syncGrassField(field, pool([[0]]), 1, 0);
-  stepGrassWind(field, { ...WIND, gust_mps: 0 }, true, 1 / 60);
-  assert.ok(Math.abs(Math.hypot(field.windX[0], field.windY[0]) - WIND.wind_speed_mps) < 1e-5);
 });
 
 test('wind off settles the plants upright', async () => {
@@ -249,10 +253,4 @@ test('v and t for a growing, a wilting and a dead plant', async () => {
     assert.equal(field.instances[o + 10], i0);
     near(field.instances[o + 11], w);
   });
-});
-
-test('a bake with another point of no return is rejected, naming both values', async () => {
-  const { assertBakeDeath } = await load();
-  assert.doesNotThrow(() => assertBakeDeath(0.15, 0.15));
-  assert.throws(() => assertBakeDeath(0.2, 0.15), /0\.2.*0\.15/);
 });

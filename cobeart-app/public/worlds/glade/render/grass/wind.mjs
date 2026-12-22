@@ -14,6 +14,42 @@
  * @property {number} damping damping ratio of the sway spring (below 1 overshoots)
  */
 
+/** Wind values that are not parameters (GG12): the settings of dev/grass-demo.html. */
+export const GRASS_WIND = Object.freeze({
+  gust_scale_mm: 1500,
+  gust_travel_mps: 3,
+  max_lean_deg: 60,
+  speed_ref_mps: 8,
+  spring_hz: 0.9,
+  damping: 0.25,
+  leaf_bend_deg: 35,
+  leaf_sway_hz: 1.3,
+  flutter_deg: 12,
+  flutter_hz: 3,
+  flip_start_mps: 7,
+  flip_end_mps: 12,
+  dry_wind_response: 0.3,
+});
+
+/**
+ * The wind draw uniforms of renderer.mjs's GrassDrawUniforms, angles in radians.
+ * @param {Pick<typeof GRASS_WIND, 'speed_ref_mps' | 'leaf_bend_deg' | 'leaf_sway_hz' | 'flutter_deg' | 'flutter_hz' |
+ *   'flip_start_mps' | 'flip_end_mps' | 'dry_wind_response'>} w
+ * @returns {Pick<import('./renderer.mjs').GrassDrawUniforms,
+ *   'speedRef' | 'leafBend' | 'leafSwayHz' | 'flutter' | 'flutterHz' | 'flip' | 'dryWindResponse'>}
+ */
+export function windUniforms(w) {
+  return {
+    speedRef: w.speed_ref_mps,
+    leafBend: w.leaf_bend_deg * Math.PI / 180,
+    leafSwayHz: w.leaf_sway_hz,
+    flutter: w.flutter_deg * Math.PI / 180,
+    flutterHz: w.flutter_hz,
+    flip: [w.flip_start_mps, w.flip_end_mps],
+    dryWindResponse: w.dry_wind_response,
+  };
+}
+
 /**
  * Deterministic 32-bit generator (mulberry32).
  * @param {number} seed

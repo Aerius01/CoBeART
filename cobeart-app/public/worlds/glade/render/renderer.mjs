@@ -1,14 +1,14 @@
 // Glade WebGL2 renderer (BRIEF.md "Rendering"): the context, an optional blocky energy heatmap and, over it on black,
 // one instanced draw of the grass in the top-down view.
-import { GRASS_WIND } from './grass/field.mjs';
+import { linkProgram } from './gl.mjs';
 import { createGrassRenderer } from './grass/renderer.mjs';
 import { maxModelZ } from './grass/vat-textures.mjs';
+import { GRASS_WIND, windUniforms } from './grass/wind.mjs';
 import { HEATMAP_FRAGMENT_SHADER, HEATMAP_VERTEX_SHADER } from './shaders.mjs';
 import { topDownMatrix } from './view.mjs';
 
 /** Depth range above the tallest upright plant, for leaning ones. */
 const LEAN_MARGIN = 1.5;
-const DEG = Math.PI / 180;
 
 /** Raised when the browser cannot create a WebGL2 context. */
 export class GladeWebGL2Error extends Error {
@@ -46,49 +46,6 @@ function assertArena(arena) {
         'max > min; pass window.__COBEART_CONFIG__.arena');
     }
   }
-}
-
-/**
- * @param {WebGL2RenderingContext} gl
- * @param {number} type
- * @param {string} source
- * @param {string} label
- * @returns {WebGLShader}
- */
-function compileShader(gl, type, source, label) {
-  const shader = /** @type {WebGLShader} */ (gl.createShader(type));
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader);
-    gl.deleteShader(shader);
-    throw new Error(`Glade renderer: ${label} shader failed to compile (fix render/shaders.mjs):\n${log}`);
-  }
-  return shader;
-}
-
-/**
- * @param {WebGL2RenderingContext} gl
- * @param {string} vertexSource
- * @param {string} fragmentSource
- * @param {string} label
- * @returns {WebGLProgram}
- */
-function linkProgram(gl, vertexSource, fragmentSource, label) {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, vertexSource, `${label} vertex`);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource, `${label} fragment`);
-  const program = /** @type {WebGLProgram} */ (gl.createProgram());
-  gl.attachShader(program, vs);
-  gl.attachShader(program, fs);
-  gl.linkProgram(program);
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const log = gl.getProgramInfoLog(program);
-    gl.deleteProgram(program);
-    throw new Error(`Glade renderer: ${label} program failed to link (fix render/shaders.mjs):\n${log}`);
-  }
-  return program;
 }
 
 /**
@@ -153,20 +110,15 @@ export function createRenderer(canvas, arena, vat) {
   const uniforms = {
     viewProj: new Float32Array(16),
     time: 0,
-    speedRef: GRASS_WIND.speed_ref_mps,
-    leafBend: GRASS_WIND.leaf_bend_deg * DEG,
-    leafSwayHz: GRASS_WIND.leaf_sway_hz,
-    flutter: GRASS_WIND.flutter_deg * DEG,
-    flutterHz: GRASS_WIND.flutter_hz,
-    flip: [GRASS_WIND.flip_start_mps, GRASS_WIND.flip_end_mps],
-    dryWindResponse: GRASS_WIND.dry_wind_response,
+    ...windUniforms(GRASS_WIND),
   };
   let zMaxMm = 0;
   /** @type {number | null} */
   let gpuMs = null;
 
   // Heatmap program; the full-screen triangle comes from gl_VertexID, so its VAO has no attributes.
-  const heatProgram = linkProgram(gl, HEATMAP_VERTEX_SHADER, HEATMAP_FRAGMENT_SHADER, 'heatmap');
+  const heatProgram = linkProgram(gl,
+    { vertex: HEATMAP_VERTEX_SHADER, fragment: HEATMAP_FRAGMENT_SHADER, label: 'Glade renderer: heatmap' });
   const heatU = uniformLocations(gl, heatProgram, /** @type {const} */ (['u_density', 'u_eCap']));
   const heatVao = /** @type {WebGLVertexArrayObject} */ (gl.createVertexArray());
 

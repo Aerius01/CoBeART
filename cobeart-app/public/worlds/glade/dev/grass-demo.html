@@ -25,17 +25,17 @@
 // or ?vat=<path relative to this folder>) with per-instance growth g and vitality v, under the wind of wind-demo.html. ?bench runs
 // the frame-rate sweep of G56. window.__gladeGrass exposes the params, growth field and bake for checks.
 import GUI from '../vendor/lil-gui.esm.min.js';
-import { aliveOrganCount, grassParams, maxModelZ, stagePair } from '../render/grass/vat-textures.mjs';
+import { aliveOrganCount, grassParams, maxModelZ } from '../render/grass/vat-textures.mjs';
 import { createGrowthField, createPlants, fillGrowth } from './grass/instances.mjs';
-import { GRASS_INSTANCE_FLOATS, createGrassRenderer } from '../render/grass/renderer.mjs';
+import { GRASS_INSTANCE_FLOATS, writeGrowth, writePlacement } from '../render/grass/instance.mjs';
+import { createGrassRenderer } from '../render/grass/renderer.mjs';
 import { loadVat } from '../render/grass/vat.mjs';
 import { obliqueMatrix, topDownMatrix } from '../render/view.mjs';
-import { stepPlants } from '../render/grass/wind.mjs';
+import { GRASS_WIND, stepPlants, windUniforms } from '../render/grass/wind.mjs';
 
 const PLANT_SEED = 7;
 const GROWTH_SEED = 11;
 const MAX_DT_S = 1 / 30;
-const DEG = Math.PI / 180;
 const DEFAULT_VAT = '../assets/grass.vat.glb';
 const BAKE_COMMANDS = [
   'cd cobeart-app/public/worlds/glade/dev',
@@ -115,20 +115,8 @@ async function start() {
     speed_mps: 2,
     direction_deg: 30,
     gust_mps: 4,
-    gust_scale_mm: 1500,
-    gust_travel_mps: 3,
     // plant response
-    max_lean_deg: 60,
-    speed_ref_mps: 8,
-    spring_hz: 0.9,
-    damping: 0.25,
-    leaf_bend_deg: 35,
-    leaf_sway_hz: 1.3,
-    flutter_deg: 12,
-    flutter_hz: 3,
-    flip_start_mps: 7,
-    flip_end_mps: 12,
-    dry_wind_response: 0.3,
+    ...GRASS_WIND,
     // plants and view
     count: 2000,
     mm_per_model_m: 1000,
@@ -159,12 +147,7 @@ async function start() {
     fillGrowth(growthField, params, field.x, field.y, growth);
     for (let i = 0; i < field.count; i++) {
       const o = i * GRASS_INSTANCE_FLOATS;
-      const t = growth[2 * i] * tEnd;
-      const pair = stagePair(vat.stageTimes, t);
-      instances[o + 8] = t;
-      instances[o + 9] = growth[2 * i + 1];
-      instances[o + 10] = pair.i0;
-      instances[o + 11] = pair.w;
+      writeGrowth(instances, o, vat.stageTimes, growth[2 * i] * tEnd, growth[2 * i + 1]);
     }
   };
 
@@ -338,15 +321,7 @@ async function start() {
 
     stepPlants(field, params, dt);
     for (let i = 0; i < field.count; i++) {
-      const o = i * GRASS_INSTANCE_FLOATS;
-      instances[o] = field.x[i];
-      instances[o + 1] = field.y[i];
-      instances[o + 2] = field.rotation[i];
-      instances[o + 3] = params.mm_per_model_m * field.scale[i];
-      instances[o + 4] = field.leanX[i];
-      instances[o + 5] = field.leanY[i];
-      instances[o + 6] = field.windX[i];
-      instances[o + 7] = field.windY[i];
+      writePlacement(instances, i * GRASS_INSTANCE_FLOATS, field, i, params.mm_per_model_m);
     }
     refreshGrowth();
     const zMaxMm = modelHeightM * params.mm_per_model_m * (1 + params.size_jitter) * LEAN_MARGIN;
@@ -359,11 +334,7 @@ async function start() {
     const timer = renderer.gpuTimer;
     timer?.begin();
     const drawStart = performance.now();
-    renderer.draw(instances, field.count, {
-      viewProj, time, speedRef: params.speed_ref_mps, leafBend: params.leaf_bend_deg * DEG,
-      leafSwayHz: params.leaf_sway_hz, flutter: params.flutter_deg * DEG, flutterHz: params.flutter_hz,
-      flip: [params.flip_start_mps, params.flip_end_mps], dryWindResponse: params.dry_wind_response,
-    });
+    renderer.draw(instances, field.count, { viewProj, time, ...windUniforms(params) });
     if (phase === 'finish') {
       gl.finish();
       finishSamples.push(performance.now() - drawStart);

@@ -3,10 +3,10 @@
 import { PRESETS, V_DEAD, defaultParams, switchedParams, validateParams } from './params.mjs';
 import { resetState, resolveFoot, step } from './sim/step.mjs';
 import {
-  WIND_MAX_DT_S, assertBakeDeath, createGrassField, packGrassInstances, stepGrassWind, syncGrassField,
+  WIND_MAX_DT_S, clearGrassField, createGrassField, packGrassInstances, stepGrassWind, syncGrassField,
 } from './render/grass/field.mjs';
 import { loadVat } from './render/grass/vat.mjs';
-import { checkGrassVat, grassParams } from './render/grass/vat-textures.mjs';
+import { assertBakeDeath, checkGrassVat, grassParams } from './render/grass/vat-textures.mjs';
 import { createRenderer } from './render/renderer.mjs';
 import { createPanel } from './panel.mjs';
 
@@ -54,7 +54,7 @@ async function start() {
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
   const vat = await loadBake();
   const renderer = createRenderer(canvas, arena, vat);
-  let field = createGrassField();
+  const field = createGrassField();
   new ResizeObserver(() => renderer.resize()).observe(canvas);
   console.info(`glade: seed ${params.seed}`);
 
@@ -73,15 +73,15 @@ async function start() {
   let lastWarnMs = -Infinity;
 
   /**
-   * Commits `nextParams` with a fresh glade; owed time, the capacity baseline and the grass field (plant ids restart)
-   * restart with it.
+   * Commits `nextParams` with a fresh glade; owed time and the capacity baseline restart with it, and the grass field
+   * is emptied (plant ids restart).
    * @param {Readonly<import('./params.mjs').GladeParams>} nextParams
    */
   const commitReset = (nextParams) => {
     // Built first, so a throw leaves everything as it was.
     sim = resetState(nextParams, arena);
     params = nextParams;
-    field = createGrassField(wind ? 1 : 0);
+    clearGrassField(field);
     owedS = 0;
     loggedCapacity = sim.a.capacity;
     console.info(`glade: reset, seed ${params.seed}`);

@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GG`. Scope: draw Glade's plants as the 3D grass built by the plants roadmap, driven by the existing energy simulation, so the user can judge the look and find by eye how many clumps look full. Decisions are numbered `GG1`, `GG2` and so on.
 
-**Status (2026-12-22):** roadmap written, no phase started. **Next: Phase 1.** Base: the tip of `main` once the `[GG 0]` commit is merged.
+**Status (2026-12-22):** Phase 1 in progress on `gg-1-grass-in-world`, from `6b18318`.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. When it and this file disagree, fix the brief first. It still describes sprites; Phase 1 updates it before its WPs start.
@@ -48,6 +48,10 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 - **GG9 Existing wind, with an on/off switch.** Its gust tuning is unfinished and stays out of this roadmap.
 - **GG10 Desktop first.** Tune for the user's desktop and the current top-down view on black. Projection onto the floor is tuned on site later.
 - **GG11 Both presets stay,** and both are judged, each with a still and a moving foot.
+- **GG12 Three wind sliders and a readout** (Phase 1 grill). `wind_speed_mps` 2, `wind_direction_deg` 30 and `gust_mps` 4 are parameters; the other wind values keep the demo page's settings as constants in one module. The readout (plant count, frames per second, GPU ms) shows and hides with `T`.
+- **GG13 Wind is shared by the presets** (Phase 1 grill). A preset switch keeps the live wind values, as it keeps `foot_role` and `seed`.
+- **GG14 Wind is off at start** (Phase 1 grill), so growth is first judged without motion; `W` turns it on.
+- **GG15 Spacing starts at 100 mm** in both presets, range 0 to 400 mm (Phase 1 grill).
 
 ## Measured before Phase 1
 
@@ -78,11 +82,6 @@ At the end of this phase Glade draws 3D grass from the live simulation, and the 
 
 **Before the WPs (orchestrator):** update `BRIEF.md` to GG1 to GG11 (sections 3 and 4, Rendering, Runtime, the parameter table and the layout) and commit it as the WP base.
 
-**Open for the phase grill:**
-1. **Wind sliders.** Recommendation: only `wind_speed_mps` (2), `wind_direction_deg` (30) and `gust_mps` (4) become parameters; the other values keep the demo page's settings as constants in one module.
-2. **Readout.** Recommendation: a small corner line with plant count, frames per second and GPU ms (where the timer extension exists), shown and hidden with the tuning panel (`T`).
-3. **Starting spacing.** Recommendation: 100 mm in both presets, range 0 to 400 mm.
-
 **Between the waves** the phase branch passes its tests but the world page is broken: WP 1.2 removes fields the sprite renderer reads, and WP 1.3 replaces that renderer. This is accepted within the phase branch only.
 
 ### 1.1 Move the grass runtime out of `dev/` (Sonnet, wave 1)
@@ -92,7 +91,8 @@ At the end of this phase Glade draws 3D grass from the live simulation, and the 
   - new `glade/render/grass/`, `glade/render/view.mjs`, `glade/assets/`
   - `cobeart-app/test/glade-grass-instances.test.js`, `glade-grass-vat.test.js`, `glade-vat.test.js`
 - **Scope:**
-  - `git mv` into `glade/render/grass/`: `dev/grass/renderer.mjs`, `dev/grass/shader.mjs`, `dev/grass/vat-textures.mjs`, `dev/vat/vat.mjs`, `dev/wind/wind.mjs`. `dev/grass/instances.mjs` is demo-only and stays.
+  - `git mv` into `glade/render/grass/`: `dev/grass/renderer.mjs`, `dev/grass/shader.mjs`, `dev/grass/vat-textures.mjs`, `dev/vat/vat.mjs`, `dev/wind/wind.mjs`. `dev/grass/instances.mjs` is demo-only and stays; `createPlants` (random scatter, demo-only) moves out of `wind.mjs` into it.
+  - Move `maxModelZ` from `grass-demo.html` to `render/grass/vat-textures.mjs` as an export with a test; the world needs it for the depth range.
   - Move `topDownMatrix` and `obliqueMatrix` from `dev/wind/renderer.mjs` to `render/view.mjs`.
   - Update every import and path, including `dev/plant/tests/test_shader_mirror.py`, `dev/vat/tests/decode_vat.mjs` and mentions in `dev/**/*.md`.
   - Commit the canonical bake as `glade/assets/grass.vat.glb`, freshly made with the commands in `grass-demo.html` (`--samples 49`, `--blade-segments 6 --cross-segments 2 --sheath-rows 1`). The demo page defaults to it.
@@ -105,12 +105,12 @@ At the end of this phase Glade draws 3D grass from the live simulation, and the 
 
 ### 1.2 Peak, wilting and wide spacing in the simulation (Sonnet, wave 1)
 
-- **Owns:** `glade/params.mjs`, `glade/sim/state.mjs`, `glade/sim/plants.mjs`, `glade/sim/step.mjs`, and the tests `glade-params`, `glade-state`, `glade-plants`, `glade-step`.
+- **Owns:** `glade/params.mjs`, `glade/sim/state.mjs`, `glade/sim/plants.mjs`, `glade/sim/step.mjs`, and the tests `glade-params`, `glade-state`, `glade-plants`, `glade-step`. New `glade-scenarios.test.js` for the long runs, so `npm test` runs them in parallel with the other files.
 - **Scope:**
   - **Pool:** add `peak: Float32Array`, the highest `energy` reached, starting at the seed energy. Remove `mature` (it equals `peak >= PLANT_MAX`), `frame` and `direction`, plus `DIRECTION` and `updateFrames`. The young and mature rules (GL G37) are unchanged, read from `peak`.
   - **Death (GG7):** export `V_DEAD = 0.15` from `params.mjs`. In `feed`, a plant with `energy <= V_DEAD * peak` skips both draws and loses `decline_rate * dt`; the loss counts as consumed. It still blocks seeds until removed.
   - **Spacing:** `tooClose` searches `max(1, ceil(min_spacing_mm / h))` cells each way. Remove the `min_spacing_mm <= h` rule from `validateParams`.
-  - **Parameters:** remove `N_frames`, `delta`, `sprite_size_mm`, `brightness_jitter` and the four `shadow_*`. Add `plant_scale` (1 is real size, live, 0.1 to 5) and the wind parameters of the phase grill. Keep `size_jitter`. `min_spacing_mm` takes the default and range of the phase grill. `h` is then the only structural parameter.
+  - **Parameters:** remove `N_frames`, `delta`, `sprite_size_mm`, `brightness_jitter` and the four `shadow_*`. Add `plant_scale` (1 is real size, live, 0.1 to 5) `wind_speed_mps` (2, 0 to 20), `wind_direction_deg` (30, 0 to 360) and `gust_mps` (4, 0 to 30), all live. `switchedParams` also carries the three wind values (GG13). Keep `size_jitter`. `min_spacing_mm` starts at 100, range 0 to 400 (GG15). `h` is then the only structural parameter.
 - **Must pass:** `npm test`, with new tests for:
   - `peak` never falls, survives compaction and pool growth, and equals `energy` while a plant is only growing.
   - A starved plant fed again above `V_DEAD` recovers to `v = 1` and then grows. One fed again at or below it takes nothing from the ground and is removed.
@@ -137,8 +137,8 @@ At the end of this phase Glade draws 3D grass from the live simulation, and the 
     - A reset restarts ids at 0, so it needs a fresh field.
   - **`renderer.mjs`:** keep context creation (with antialiasing on and a depth buffer), resize, the heatmap and context-loss handling. Draw the heatmap first, then the grass with `topDownMatrix` at zoom 1, on black. Remove the sprite program and atlas.
   - **Checks at start:** the bake's `V_DEAD` equals the one in `params.mjs`, or an error names both. A missing bake shows the visible error box.
-  - **`main.mjs`:** load the bake before the loop starts, step the wind with the frame time (capped), and add `W` for wind on and off. Wind off means zero wind, so clumps settle upright.
-  - **Readout** as settled in the phase grill.
+  - **`main.mjs`:** load the bake before the loop starts, step the wind with the frame time (capped), and add `W` for wind on and off, off at start (GG14). Wind off means zero wind, so clumps settle upright.
+  - **Readout** (GG12): plant count, frames per second and GPU ms, shown and hidden with the panel.
 - **Must pass:**
   - `npm test` and fitness. New field tests: a plant keeps its rotation, size and lean when an older plant is removed; a new plant starts at rest; a reset field carries nothing over; `v` and `t` are right for a growing, a wilting and a dead plant.
   - `git grep -nE "atlas|N_frames|sprite|shadow_|DIRECTION" -- cobeart-app/public/worlds/glade ':!*.md'` finds nothing.

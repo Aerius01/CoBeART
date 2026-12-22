@@ -28,6 +28,8 @@ import {
  * Clump-frame values per vertex before wind and placement, leaf-major.
  * @typedef {object} LeafCapture
  * @property {Float32Array} positions 3 per vertex, m
+ * @property {Float32Array} pivots 3 per vertex, the wind's pivot, m
+ * @property {Float32Array} axes 3 per vertex, the wind's leaf axis
  * @property {Float32Array} browning 1 per vertex
  * @property {Float32Array} opacity 1 per vertex
  */
@@ -236,14 +238,18 @@ export function createLeafRenderer(gl, vat, textures) {
       const total = vertexCount * leafCount;
       const out = {
         positions: new Float32Array(total * 3),
+        pivots: new Float32Array(total * 3),
+        axes: new Float32Array(total * 3),
         browning: new Float32Array(total),
         opacity: new Float32Array(total),
       };
       for (let i = 0; i < total; i++) {
         const o = i * LEAF_CAPTURE_FLOATS;
         out.positions.set(raw.subarray(o, o + 3), 3 * i);
-        out.browning[i] = raw[o + 3];
-        out.opacity[i] = raw[o + 4];
+        out.pivots.set(raw.subarray(o + 3, o + 6), 3 * i);
+        out.axes.set(raw.subarray(o + 6, o + 9), 3 * i);
+        out.browning[i] = raw[o + 9];
+        out.opacity[i] = raw[o + 10];
       }
       return out;
     },

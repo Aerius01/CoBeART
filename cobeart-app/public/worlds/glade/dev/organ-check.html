@@ -27,8 +27,9 @@
 // Compares, by transform feedback, the leaf shader's vertices before wind (the reference clump dev/organ/clump.json,
 // plant at the origin, scale 1) with the grass renderer's capture(t_end, 1) of the same clump, leaf by leaf. The
 // 24-vertex mesh and the 15-vertex mesh (against the matching grass rows, every other blade row) are held to the same
-// limits, and any non-finite distance fails. Sets window.__organCheck = {ok, groups, light, browningMax} (or
-// {ok: false, error}).
+// limits. The wind's pivot and axis are compared on the blade vertices of the unenclosed leaves, opacity and browning
+// on all leaves. Any non-finite value fails. Sets window.__organCheck = {ok, groups, light, browningMax, opacityMax}
+// (or {ok: false, error}).
 import { decodeBlock, loadVat } from '../render/grass/vat.mjs';
 import { createGrassRenderer } from '../render/grass/renderer.mjs';
 import { grassParams } from '../render/grass/vat-textures.mjs';
@@ -39,7 +40,11 @@ import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
 
 const MEDIAN_M = 0.003;
 const MAX_M = 0.010;
+const PIVOT_MEDIAN_M = 0.003;
+const PIVOT_MAX_M = 0.010;
+const AXIS_MAX_DEG = 1;
 const BROWNING_TOLERANCE = 1e-3;
+const OPACITY_TOLERANCE = 1e-3;
 const ZERO_AREA_M = 1e-9;
 const KIND_BLADE = 1;
 const LEAF_COLUMNS = 3; // vertices per row
@@ -55,6 +60,18 @@ const JUDGED = ['unenclosed healthy', 'unenclosed senescent'];
  * @property {string | null} worst leaf id of the maximum, or nonFinite if set
  * @property {string | null} nonFinite leaf and vertex of the first non-finite distance
  * @property {number} blade_extent_m largest distance of a blade vertex from the first one, over the group's leaves
+ * @property {number} pivot_median_m over the blade vertices; NaN if any is not finite (also the two below)
+ * @property {number} pivot_max_m
+ * @property {number} axis_max_deg
+ */
+
+/**
+ * What one leaf contributes to its group.
+ * @typedef {object} LeafDifferences
+ * @property {number[]} position m, per vertex
+ * @property {number[]} pivot m, per blade vertex
+ * @property {number[]} axis degrees, per blade vertex
+ * @property {number} extent_m
  */
 
 /** @param {string} url @returns {Promise<any>} */
@@ -105,31 +122,54 @@ function groupOf(leaf, leafVat) {
   return leaf.enclosed_m >= length ? GROUPS[3] : GROUPS[2];
 }
 
+/** @param {number[]} values @returns {number} NaN if any value is not finite, 0 if there are none */
+const medianOf = (values) => {
+  if (!values.every(Number.isFinite)) return NaN;
+  return values.length ? median([...values].sort((a, b) => a - b)) : 0;
+};
+
+/** @param {number[]} values @returns {number} NaN if any value is not finite, 0 if there are none */
+const maxOf = (values) => (values.every(Number.isFinite) ? Math.max(0, ...values) : NaN);
+
+/**
+ * The angle between two directions; NaN if either has no finite, non-zero length.
+ * @param {ArrayLike<number>} a
+ * @param {ArrayLike<number>} b
+ * @returns {number} degrees
+ */
+function angleDeg(a, b) {
+  if (!(Math.hypot(a[0], a[1], a[2]) > 0 && Math.hypot(b[0], b[1], b[2]) > 0)) return NaN;
+  const cross = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
+  return Math.atan2(cross, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) * 180 / Math.PI;
+}
+
 /**
  * @param {string[]} groupOfLeaf per leaf
  * @param {string[]} ids per leaf
- * @param {number[][]} distances per leaf, per vertex
- * @param {number[]} extents per leaf
+ * @param {LeafDifferences[]} leaves per leaf
  * @returns {Record<string, GroupResult>}
  */
-function summarise(groupOfLeaf, ids, distances, extents) {
+function summarise(groupOfLeaf, ids, leaves) {
   return Object.fromEntries(GROUPS.map((group) => {
     const members = ids.map((_, i) => i).filter((i) => groupOfLeaf[i] === group);
-    const all = members.flatMap((i) => distances[i]).sort((a, b) => a - b);
+    const all = members.flatMap((i) => leaves[i].position);
+    const pivots = members.flatMap((i) => leaves[i].pivot);
     let worst = null;
     let max = 0;
     let nonFinite = null;
     for (const i of members) {
-      distances[i].forEach((d, v) => {
+      leaves[i].position.forEach((d, v) => {
         if (!Number.isFinite(d)) nonFinite ??= `leaf ${ids[i]} vertex ${v}`;
         else if (d > max) [max, worst] = [d, ids[i]];
       });
     }
     return [group, {
       leaves: members.length, vertices: all.length,
-      median_m: nonFinite ? NaN : all.length ? median(all) : 0, max_m: nonFinite ? NaN : max,
+      median_m: medianOf(all), max_m: nonFinite ? NaN : max,
       worst: nonFinite ?? worst, nonFinite,
-      blade_extent_m: Math.max(0, ...members.map((i) => extents[i])),
+      blade_extent_m: Math.max(0, ...members.map((i) => leaves[i].extent_m)),
+      pivot_median_m: medianOf(pivots), pivot_max_m: maxOf(pivots),
+      axis_max_deg: maxOf(members.flatMap((i) => leaves[i].axis)),
     }];
   }));
 }
@@ -138,9 +178,13 @@ function summarise(groupOfLeaf, ids, distances, extents) {
 function table(title, groups) {
   const mm = (v) => (1000 * v).toFixed(3);
   const rows = Object.entries(groups).map(([name, g]) => `<tr><td>${name}</td><td>${g.leaves}</td><td>${g.vertices}</td>` +
-    `<td>${mm(g.median_m)}</td><td>${mm(g.max_m)}</td><td>${g.worst ?? '-'}</td><td>${mm(g.blade_extent_m)}</td></tr>`);
+    `<td>${mm(g.median_m)}</td><td>${mm(g.max_m)}</td><td>${g.worst ?? '-'}</td><td>${mm(g.blade_extent_m)}</td>` +
+    (JUDGED.includes(name)
+      ? `<td>${mm(g.pivot_median_m)}</td><td>${mm(g.pivot_max_m)}</td><td>${g.axis_max_deg.toFixed(3)}</td></tr>`
+      : '<td>-</td><td>-</td><td>-</td></tr>'));
   return `<h4>${title}</h4><table><tr><th>group</th><th>leaves</th><th>vertices</th><th>median mm</th><th>max mm</th>` +
-    `<th>worst</th><th>blade extent mm</th></tr>${rows.join('')}</table>`;
+    `<th>worst</th><th>blade extent mm</th><th>pivot median mm</th><th>pivot max mm</th><th>axis max deg</th></tr>` +
+    `${rows.join('')}</table>`;
 }
 
 async function run() {
@@ -165,7 +209,10 @@ async function run() {
     return Array.from(organOf.keys()).filter((v) => organOf[v] === organ);
   });
 
+  // Over both meshes; Math.max keeps a NaN, which then fails its tolerance.
   let browningMax = 0;
+  /** @type {number[]} per mesh */
+  const opacityMax = [];
   /** @param {import('../render/grass/vat.mjs').Vat} leafVat */
   const compare = (leafVat) => {
     const capture = captureLeaves(gl, leafVat, assets.textures, leaves);
@@ -176,27 +223,36 @@ async function run() {
     // Sheath row 0, then blade rows: all of them, or every other one for the light mesh.
     const step = (grassRows - 2) / (rows - 2);
     if (!Number.isInteger(step)) throw new Error(`leaf mesh of ${n} vertices does not match the grass leaf rows`);
-    const distances = [];
-    const extents = [];
-    leaves.forEach((leaf, i) => {
-      const own = [];
-      let extent = 0;
+    const groupOfLeaf = leaves.map((leaf) => groupOf(leaf, leafVat));
+    let opacity = 0;
+    /** @type {LeafDifferences[]} */
+    const differences = leaves.map((leaf, i) => {
+      /** @type {LeafDifferences} */
+      const own = { position: [], pivot: [], axis: [], extent_m: 0 };
       let firstBlade = null;
       for (let v = 0; v < n; v++) {
         const row = Math.floor(v / LEAF_COLUMNS);
         const g = grassVertices[i][(row === 0 ? 0 : 1 + (row - 1) * step) * LEAF_COLUMNS + (v % LEAF_COLUMNS)];
-        const got = capture.positions.subarray(3 * (i * n + v), 3 * (i * n + v) + 3);
-        own.push(Math.hypot(...[0, 1, 2].map((c) => got[c] - truth.positions[3 * g + c])));
+        const vec = (/** @type {Float32Array} */ data, /** @type {number} */ at) => data.subarray(3 * at, 3 * at + 3);
+        const distance = (/** @type {Float32Array} */ a, /** @type {Float32Array} */ b) =>
+          Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        const got = vec(capture.positions, i * n + v);
+        own.position.push(distance(got, vec(truth.positions, g)));
+        opacity = Math.max(opacity, Math.abs(capture.opacity[i * n + v] - truth.opacity[g]));
         browningMax = Math.max(browningMax, Math.abs(capture.browning[i * n + v] - truth.browning[g]));
         if (kind[v] === KIND_BLADE) {
           firstBlade ??= got;
-          extent = Math.max(extent, Math.hypot(...[0, 1, 2].map((c) => got[c] - firstBlade[c])));
+          own.extent_m = Math.max(own.extent_m, distance(got, firstBlade));
+          if (JUDGED.includes(groupOfLeaf[i])) {
+            own.pivot.push(distance(vec(capture.pivots, i * n + v), vec(truth.pivots, g)));
+            own.axis.push(angleDeg(vec(capture.axes, i * n + v), vec(truth.axes, g)));
+          }
         }
       }
-      distances.push(own);
-      extents.push(extent);
+      return own;
     });
-    return summarise(leaves.map((leaf) => groupOf(leaf, leafVat)), leaves.map((leaf) => leaf.id), distances, extents);
+    opacityMax.push(opacity);
+    return summarise(groupOfLeaf, leaves.map((leaf) => leaf.id), differences);
   };
 
   const groups = compare(assets.vat);
@@ -206,15 +262,21 @@ async function run() {
   const nonFinite = meshes.flatMap(([mesh, results]) => Object.values(results)
     .filter((g) => g.nonFinite).map((g) => `${mesh}: ${g.nonFinite}`));
   const meshOk = (/** @type {Record<string, GroupResult>} */ results) =>
-    JUDGED.every((g) => results[g].leaves > 0 && results[g].median_m <= MEDIAN_M && results[g].max_m <= MAX_M)
+    JUDGED.every((g) => results[g].leaves > 0 && results[g].median_m <= MEDIAN_M && results[g].max_m <= MAX_M
+      && results[g].pivot_median_m <= PIVOT_MEDIAN_M && results[g].pivot_max_m <= PIVOT_MAX_M
+      && results[g].axis_max_deg <= AXIS_MAX_DEG)
     && results['fully enclosed'].leaves > 0 && results['fully enclosed'].blade_extent_m <= ZERO_AREA_M;
-  const ok = !nonFinite.length && meshes.every(([, results]) => meshOk(results)) && browningMax <= BROWNING_TOLERANCE;
-  const result = { ok, groups, light, browningMax };
+  const ok = !nonFinite.length && meshes.every(([, results]) => meshOk(results)) && browningMax <= BROWNING_TOLERANCE
+    && opacityMax.every((difference) => difference <= OPACITY_TOLERANCE);
+  const result = { ok, groups, light, browningMax, opacityMax };
   document.getElementById('out').innerHTML = meshes.map(([mesh, results]) => table(mesh, results)).join('') +
-    `<p>largest browning difference ${browningMax.toExponential(2)} (tolerance ${BROWNING_TOLERANCE})</p>`;
+    `<p>largest browning difference ${browningMax.toExponential(2)} (tolerance ${BROWNING_TOLERANCE})</p>` +
+    `<p>largest opacity difference ${meshes.map(([mesh], k) => `${opacityMax[k].toExponential(2)} (${mesh})`)
+      .join(', ')} (tolerance ${OPACITY_TOLERANCE})</p>`;
   const verdict = /** @type {HTMLElement} */ (document.getElementById('verdict'));
   verdict.textContent = `${ok ? 'PASS' : 'FAIL'} (unenclosed: median <= ${1000 * MEDIAN_M} mm, max <= ` +
-    `${1000 * MAX_M} mm; fully enclosed blades have no extent)` +
+    `${1000 * MAX_M} mm; blade pivot median <= ${1000 * PIVOT_MEDIAN_M} mm, max <= ${1000 * PIVOT_MAX_M} mm, axis <= ` +
+    `${AXIS_MAX_DEG} deg; fully enclosed blades have no extent)` +
     (nonFinite.length ? `; non-finite distance at ${nonFinite.join(', ')}` : '');
   verdict.className = ok ? 'pass' : 'fail';
   window.__organCheck = result;

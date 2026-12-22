@@ -26,11 +26,15 @@ export const LEAF_TEXTURE_UNITS = Object.freeze({
   leafTextures: 4,
 });
 
-/** Transform feedback varyings of the capture program, interleaved: 5 floats per vertex. */
-export const LEAF_CAPTURE_VARYINGS = Object.freeze(['tf_position', 'tf_browning', 'tf_opacity']);
-export const LEAF_CAPTURE_FLOATS = 5;
+/** Transform feedback varyings of the capture program, interleaved: 11 floats per vertex. */
+export const LEAF_CAPTURE_VARYINGS = Object.freeze(['tf_position', 'tf_pivot', 'tf_axis', 'tf_browning', 'tf_opacity']);
+export const LEAF_CAPTURE_FLOATS = 11;
 
-const VERTEX_BODY = /* glsl */ `
+/**
+ * @param {boolean} capture whether to add the capture-only lines that the draw source does not carry
+ * @returns {string}
+ */
+const vertexBody = (capture) => /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -65,7 +69,7 @@ out float v_opacity;
 
 #ifdef CAPTURE
 out vec3 tf_position;
-out float tf_browning;
+${capture ? 'out vec3 tf_pivot;\nout vec3 tf_axis;\n' : ''}out float tf_browning;
 out float tf_opacity;
 #endif
 
@@ -184,7 +188,7 @@ void main() {
 
 #ifdef CAPTURE
   tf_position = dv.position;
-  tf_browning = dv.browning;
+${capture ? '  tf_pivot = dv.pivot;\n  tf_axis = dv.axis;\n' : ''}  tf_browning = dv.browning;
   tf_opacity = dv.opacity;
 #endif
 
@@ -212,7 +216,7 @@ ${GLSL_WIND}  v_uv = a_uv;
  * @returns {string}
  */
 export function leafVertexShader({ capture = false } = {}) {
-  return `#version 300 es\n${capture ? '#define CAPTURE\n' : ''}${VERTEX_BODY}`;
+  return `#version 300 es\n${capture ? '#define CAPTURE\n' : ''}${vertexBody(capture)}`;
 }
 
 export const LEAF_FRAGMENT_SHADER = /* glsl */ `#version 300 es

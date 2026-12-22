@@ -25,7 +25,7 @@
 // Leaf speed test (GE roadmap, Phase 1): the floor filled with the reference clump (dev/organ/clump.json), drawn leaf
 // by leaf (24 or 15 vertices) or by today's whole-clump grass renderer, both with the same plants and wind. Every frame
 // rewrites and uploads all leaf records and the plant table (the worst case, GE22). ?bench runs the sweep and reports a
-// table, also in window.__organBenchResult. window.__organBench = {params, hold(t), release()} freezes the wind at
+// table, also in window.__organBenchResult; a step during which the page was hidden is run again. window.__organBench = {params, hold(t), release()} freezes the wind at
 // time t for screenshots.
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { loadVat } from '../render/grass/vat.mjs';
@@ -177,7 +177,10 @@ async function start() {
     view.add(params, 'zoom', 1, 30, 0.1).listen();
   }
 
-  /** Writes and uploads this frame's data and draws; the GPU timer wraps the draw call alone. */
+  /**
+   * Writes and uploads this frame's data and draws; the GPU timer wraps the draw call alone.
+   * @returns {number} ms spent writing the plant table and leaf records (grass: the instances), without any GL call
+   */
   const render = () => {
     const zMaxMm = modelHeightM * params.mm_per_model_m * (1 + params.size_jitter) * LEAN_MARGIN;
     const viewProj = params.view === 'top'
@@ -188,6 +191,8 @@ async function start() {
     gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const leafRenderer = leafRenderers[params.renderer];
+    let writeMs;
+    const writeStart = performance.now();
     if (leafRenderer) {
       for (let i = 0; i < field.count; i++) {
         writePlacement(table.data, i * PLANT_FLOATS, field, i, params.mm_per_model_m);
@@ -198,6 +203,7 @@ async function start() {
           writeLeaf(records, index, leaves[j], i, variants[index], field.count, leafRenderer.variantCount);
         }
       }
+      writeMs = performance.now() - writeStart;
       leafRenderer.setPlants(table);
       leafRenderer.setLeaves(records, index);
       timer?.begin();
@@ -206,10 +212,12 @@ async function start() {
       for (let i = 0; i < field.count; i++) {
         writePlacement(instances, i * GRASS_INSTANCE_FLOATS, field, i, params.mm_per_model_m);
       }
+      writeMs = performance.now() - writeStart;
       timer?.begin();
       grassRenderer.draw(instances, field.count, uniforms);
     }
     timer?.end();
+    return writeMs;
   };
   const leavesDrawn = () => field.count * (params.renderer === 'grass' ? grassLeaves : clump.length);
 
@@ -229,11 +237,18 @@ async function start() {
   let phaseFrames = 0;
   /** @type {number[]} */ let intervals = [];
   /** @type {number[]} */ let cpuSamples = [];
+  /** @type {number[]} */ let writeSamples = [];
   /** @type {number[]} */ let gpuSamples = [];
   let benchDone = false;
   let benchCanvas = '';
-  const beginStep = (/** @type {number} */ now) => {
-    stepIndex++;
+  let hiddenInStep = false;
+  /** @type {Set<number>} steps run again because the page was hidden */
+  const restartedSteps = new Set();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && stepIndex >= 0 && !benchDone) hiddenInStep = true;
+  });
+  const beginStep = (/** @type {number} */ now, /** @type {number} */ index) => {
+    stepIndex = index;
     Object.assign(params, steps[stepIndex]);
     rebuild();
     time = 0;
@@ -242,6 +257,7 @@ async function start() {
     phaseFrames = 0;
     intervals = [];
     cpuSamples = [];
+    writeSamples = [];
     gpuSamples = [];
     benchEl.hidden = false;
     benchText.textContent = `bench ${stepIndex + 1}/${steps.length}: ${params.renderer}, ${params.count} plants, ` +
@@ -254,20 +270,27 @@ async function start() {
   const finishBench = () => {
     benchDone = true;
     const title = `canvas ${benchCanvas}, DPR ${devicePixelRatio}; MSAA ${gl.getContextAttributes()?.antialias} ` +
-      `(${gl.getParameter(gl.SAMPLES)} samples); ${gpuName()}`;
+      `(${gl.getParameter(gl.SAMPLES)} samples); ${gpuName()}; restarted steps ${restartedSteps.size}`;
     const header = ['renderer', 'health / vitality', 'vertices/leaf', 'plants', 'leaves drawn', 'median ms', 'p95 ms',
-      'late %', 'fps', 'CPU ms', 'GPU ms (draw)'];
+      'late %', 'fps', 'CPU write ms', 'CPU ms (with GL waits)', 'GPU ms (draw)'];
     const lines = rows.map((r) => [r.renderer, r.health === 1 ? 'full' : conditionLabel(r.renderer, r.health),
       String(r.vertices_per_leaf), String(r.plants), String(r.leaves), r.median_ms.toFixed(2), r.p95_ms.toFixed(2),
-      r.late_pct.toFixed(1), r.fps.toFixed(1), r.cpu_ms.toFixed(2), r.gpu_ms === null ? 'n/a' : r.gpu_ms.toFixed(2)]);
+      r.late_pct.toFixed(1), r.fps.toFixed(1), r.cpu_write_ms.toFixed(2), r.cpu_ms.toFixed(2), r.gpu_ms === null ? 'n/a' : r.gpu_ms.toFixed(2)]);
     const widths = header.map((h, i) => Math.max(h.length, ...lines.map((l) => l[i].length)));
     const aligned = (cells) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]) : c.padStart(widths[i]))).join('  ');
     benchText.textContent = [title, aligned(header), ...lines.map(aligned)].join('\n');
     const tsv = [title, header.join('\t'), ...lines.map((l) => l.join('\t'))].join('\n');
     window.__organBenchResult = { title, rows, tsv };
     copyButton.hidden = false;
-    copyButton.onclick = () => {
-      navigator.clipboard.writeText(tsv).then(() => { copyButton.textContent = 'copied'; }, showError);
+    // A refused or missing clipboard must not cover the table, which can still be selected by hand.
+    copyButton.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(tsv);
+        copyButton.textContent = 'copied';
+      } catch (err) {
+        console.warn(err);
+        copyButton.textContent = 'copy failed, select the text';
+      }
     };
   };
   /** @param {number} now @param {'warmup' | 'measure'} phase the phase this frame belonged to */
@@ -286,10 +309,10 @@ async function start() {
       renderer: params.renderer, health: params.health, vertices_per_leaf: vertices[params.renderer],
       plants: params.count, leaves: leavesDrawn(), median_ms: median(intervals), p95_ms: percentile(intervals, 0.95),
       late_pct: 100 * intervals.filter((interval) => interval > LATE_MS).length / intervals.length,
-      fps: 1000 * intervals.length / totalMs, cpu_ms: median(cpuSamples),
+      fps: 1000 * intervals.length / totalMs, cpu_write_ms: median(writeSamples), cpu_ms: median(cpuSamples),
       gpu_ms: gpuSamples.length ? median(gpuSamples) : null,
     });
-    if (stepIndex + 1 < steps.length) beginStep(now);
+    if (stepIndex + 1 < steps.length) beginStep(now, stepIndex + 1);
     else finishBench();
   };
 
@@ -313,6 +336,16 @@ async function start() {
   let cpuMs = 0;
   let gpuMs = null;
   const frame = (/** @type {number} */ now) => {
+    if (hiddenInStep && !benchDone) {
+      // Nothing is measured while hidden; the step starts over once the page is visible.
+      if (document.hidden) {
+        requestAnimationFrame(guarded);
+        return;
+      }
+      hiddenInStep = false;
+      restartedSteps.add(stepIndex);
+      beginStep(now, stepIndex);
+    }
     const rawMs = now - last;
     last = now;
     // The first frame's timestamp can lie before `last`, so an interval is not always positive.
@@ -321,7 +354,7 @@ async function start() {
     const phase = benchPhase;
     if (bench && !benchDone) {
       if (stepIndex < 0) {
-        beginStep(now);
+        beginStep(now, 0);
         benchCanvas = `${canvas.width}x${canvas.height}`;
       }
       if (phase === 'measure') intervals.push(rawMs);
@@ -332,7 +365,7 @@ async function start() {
       time += dt;
       stepWind(dt);
     }
-    render();
+    const writeMs = render();
     cpuMs = performance.now() - cpuStart;
     const sample = timer?.poll() ?? null;
     if (sample !== null) gpuMs = sample;
@@ -341,8 +374,9 @@ async function start() {
       hud.textContent = `${params.renderer} · ${field.count} plants · ${leavesDrawn()} leaves · ${fps.toFixed(0)} fps\n` +
         `CPU ${cpuMs.toFixed(1)} ms · GPU ${gpuMs === null ? 'n/a' : `${gpuMs.toFixed(1)} ms`}`;
     }
-    if (phase === 'measure') {
+    if (phase === 'measure' && !benchDone) {
       cpuSamples.push(cpuMs);
+      writeSamples.push(writeMs);
       if (sample !== null) gpuSamples.push(sample);
     }
     if (bench && !benchDone) advanceBench(now, phase);

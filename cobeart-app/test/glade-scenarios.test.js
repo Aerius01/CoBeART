@@ -55,10 +55,10 @@ test('no two plants are closer than min_spacing_mm at 100 and 175 mm with h 50',
   }
 });
 
-test('a still foot at 100 mm spacing holds the measured plant counts at 30 s', async () => {
-  // Foot at the arena centre at z = 0, seed 1. Ranges from the roadmap's "Measured before Phase 1" table.
-  for (const [preset, low, high] of [['walking', 340, 460], ['standing', 1900, 2400]]) {
-    const { count } = await runPreset(preset, { seed: 1, min_spacing_mm: 100 }, 30, still);
+test('a still foot holds the measured plant counts of the shipped presets at 30 s', async () => {
+  // Foot at the arena centre at z = 0, seed 1. Measured at the GG16 values: walking 533, standing 3,349.
+  for (const [preset, low, high] of [['walking', 460, 610], ['standing', 3000, 3700]]) {
+    const { count } = await runPreset(preset, { seed: 1 }, 30, still);
     assert.ok(count >= low && count <= high, `${preset}: ${count} plants, expected ${low} to ${high}`);
   }
 });

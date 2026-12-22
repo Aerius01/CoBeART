@@ -95,7 +95,7 @@ test('V_DEAD, spacing, size and wind hold the brief values; spacing beyond h is 
   const { PARAMS, V_DEAD, validateParams } = await loadParams();
   assert.equal(V_DEAD, 0.15);
   for (const [key, def, min, max, step] of [
-    ['min_spacing_mm', 100, 0, 400, 1],
+    ['min_spacing_mm', 75, 0, 400, 1],
     ['plant_scale', 1, 0.1, 5, 0.01],
     ['size_jitter', 0.2, 0, 0.9, 0.01],
     ['wind_speed_mps', 2, 0, 20, 0.1],

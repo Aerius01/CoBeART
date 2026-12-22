@@ -51,7 +51,8 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 - **GG12 Three wind sliders and a readout** (Phase 1 grill). `wind_speed_mps` 2, `wind_direction_deg` 30 and `gust_mps` 4 are parameters; the other wind values keep the demo page's settings as constants in one module. The readout (plant count, frames per second, GPU ms) shows and hides with `T`.
 - **GG13 Wind is shared by the presets** (Phase 1 grill). A preset switch keeps the live wind values, as it keeps `foot_role` and `seed`.
 - **GG14 Wind is off at start** (Phase 1 grill), so growth is first judged without motion; `W` turns it on.
-- **GG15 Spacing starts at 100 mm** in both presets, range 0 to 400 mm (Phase 1 grill).
+- **GG15 Spacing starts at 100 mm** in both presets, range 0 to 400 mm (Phase 1 grill). The start is superseded by GG16.
+- **GG16 Starting values tuned by eye** (user, with the mouse, 2026-12-22), because plants burst to full size in 0.5 s. Walking: `r` 0.5, `r_maintain` 1.5, `lambda_max` 400. Standing: `r` 0.25, `r_maintain` 0.15, `lambda_max` 150. Both: `min_spacing_mm` 75, a working value: the user will revisit spacing once the other plant models are in, so it needs no fine tuning before then.
 
 ## Measured before Phase 1
 
@@ -153,7 +154,7 @@ At the end of this phase Glade draws 3D grass from the live simulation, and the 
 ## Phase 2: Tune it to look full
 
 **Carry-over from Phase 1:**
-- The mouse sends z = 100 mm, so its power is 70% of a foot at z = 0 (`(1 - z²/R²)³`). Plants held under the mouse at the starting values, seed 1, button released after 30 s:
+- The mouse sends z = 100 mm, so its power is 70% of a foot at z = 0 (`(1 - z²/R²)³`). Plants held under the mouse before GG16, seed 1, button released after 30 s:
 
   | Preset | Foot | Spacing (mm) | 5 s | 15 s | 30 s | Empty after release |
   |---|---|---|---|---|---|---|
@@ -161,15 +162,25 @@ At the end of this phase Glade draws 3D grass from the live simulation, and the 
   | walking | moving | 60 / 100 / 150 | 294 / 228 / 132 | 280 / 265 / 247 | 267 / 278 / 272 | 3.4 / 5.8 / 10.7 s |
   | standing | still | 60 / 100 / 150 | 808 / 371 / 188 | 2,526 / 1,103 / 551 | 4,459 / 1,889 / 926 | 43 / 63 / over 70 s |
   | standing | moving | 60 / 100 / 150 | 1,103 / 530 / 273 | 3,853 / 1,653 / 822 | 5,417 / 2,185 / 1,055 | 41 / 61 / over 70 s |
-- GPU time on this machine's Intel GPU in headless Chromium, for orientation only: about 10 ms at 2,400 plants (1920 x 1080), so growth bands are likely needed unless Brave shows less. CPU: the simulation step takes about 4 ms per frame there, half of it in `spill`, which rescans the whole grid every substep; start there if CPU time ever matters.
+- The same at the GG16 values (75 mm):
+
+  | Preset | Foot | 5 s | 15 s | 30 s | Empty after release |
+  |---|---|---|---|---|---|
+  | walking | still | 254 | 367 | 370 | 5.0 s |
+  | walking | moving | 336 | 343 | 347 | 4.6 s |
+  | standing | still | 565 | 1,689 | 2,814 | 32 s |
+  | standing | moving | 772 | 2,579 | 3,441 | 30 s |
+
+  A moving walking foot leaves plants at about 75% of full size on average, because the ground behind it runs dry before they finish.
+- GPU time on this machine's Intel GPU in headless Chromium, for orientation only: about 10 ms at 2,400 plants (1920 x 1080), so growth bands are likely needed unless Brave shows less. At the GG16 values the standing preset with a moving mouse does not hold 60 fps there: 10.5 ms at 1,983 plants, 19.6 ms at 2,885, 23.3 ms and 13 fps at 3,428, 33 ms with wind at 3,498, with simulation time dropped. Walking stays at 4.4 ms (284 plants). CPU: the simulation step takes about 4 ms per frame there, half of it in `spill`, which rescans the whole grid every substep; start there if CPU time ever matters.
 - Structure ideas to take up only if `main.mjs` grows: move the preset session (`storedPresets`, `switchPreset`, `presetsJson`) into its own module; rename the `field` variable in `main.mjs` to `grass`.
 
 At the end of this phase both presets have starting values the user chose by eye, and the frame rate holds at them.
 
 **Open for the phase grill** (after the user has played with Phase 1):
-1. Which spacing looks full, and does it differ between presets?
+1. Spacing is settled for now at 75 mm (GG16); do not grill it again before other plant models exist.
 2. Should walking return to a short-lived trail, and should standing be a patch rather than the whole floor? If so, with which of `input_power`, `r_maintain`, `ground_half_life_s`?
-3. Are growth and wilting too fast? With `decline_rate` 2, a full clump starves from full to gone in 0.5 s, of which the final fade is 75 ms.
+3. Is wilting too fast? Growth was slowed in GG16. With `decline_rate` 2, a full clump starves from full to gone in 0.5 s, of which the final fade is 75 ms.
 4. Is repetition visible (GG8)?
 
 **Work**, sized at the grill:
@@ -193,7 +204,7 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 
 - **Commits** on `gg-1-grass-in-world` from `6b18318`: WPs `d81fd8c` (1.1), `cbfec5c` (1.2), `7d841c2` (1.3); review fixes `c6121d8`, `93fbd27`, `181e910`, `a1fc840`, `d0c1aa5`, `bf3a807`. All on Sonnet.
 - **Gate:** `npm test` 182, fitness 0 violations and 16 pass, Python 103 + 77 + 57, flake8 clean, `grass-check.html` 10/10 on the Intel GPU, host page walkthrough with the mouse in both presets.
-- **Decisions:** GG12 to GG15 (phase grill).
+- **Decisions:** GG12 to GG15 (phase grill), GG16 (user's tuning at the hand-over).
 - **Counts with GG7 in place** (z = 0, 100 mm) match "Measured before Phase 1" within 8%: walking still 399 at 30 s, standing still 2,135 at 30 s and 2,419 at 60 s.
 - **Review:** correctness round 1 found one defect (gusts jumped on a wind direction change) and leaf tips clipped at the floor; round 2 none; structure removed duplicated instance layout, wind values and GL helpers; optimization made compaction 8 to 10 times and the wind step 2 to 9 times faster; the final round found none.
 - **Fixer models:** my choice was Sonnet for all five fixes, because triage had pinned the change; `jev_fix_model.py` said Opus for the four it could score (reach 0.93 to 0.98, substance about 0). All five landed without rework.

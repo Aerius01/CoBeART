@@ -65,9 +65,9 @@ export const PARAMS = Object.freeze([
     kind: 'live', description: 'background diffusion coefficient' }),
   param({ key: 'D_spill', type: 'number', default: 100000, min: 10000, max: 1000000, step: 1000, unit: 'mm²/s',
     kind: 'live', description: 'spill (excess above E_cap) diffusion coefficient' }),
-  param({ key: 'r', type: 'number', default: 2, min: 0.02, max: 5, step: 0.01, unit: 'E/s',
+  param({ key: 'r', type: 'number', default: 0.5, min: 0.02, max: 5, step: 0.01, unit: 'E/s',
     kind: 'live', description: 'growth rate of a plant below full, stored 1:1; growth time 1/r' }),
-  param({ key: 'r_maintain', type: 'number', default: 2, min: 0.001, max: 5, step: 0.001, unit: 'E/s',
+  param({ key: 'r_maintain', type: 'number', default: 1.5, min: 0.001, max: 5, step: 0.001, unit: 'E/s',
     kind: 'live', description: 'upkeep every plant consumes, served before any growth' }),
   param({ key: 'decline_rate', type: 'number', default: 2, min: 0.05, max: 10, step: 0.01, unit: 'E/s',
     kind: 'live', description: 'energy loss of a plant whose needs go entirely unmet; wither time 1/decline_rate' }),
@@ -75,9 +75,9 @@ export const PARAMS = Object.freeze([
     kind: 'live', description: 'energy a new plant takes from the ground' }),
   param({ key: 'E_spawn_min', type: 'number', default: 40, min: 1, max: 4000, step: 1, unit: 'E/m²',
     kind: 'live', description: 'spawn threshold; below E_cap, and ground at it must pay seed_energy per cell' }),
-  param({ key: 'lambda_max', type: 'number', default: 200, min: 1, max: 5000, step: 1, unit: 'spawns/(m²·s)',
+  param({ key: 'lambda_max', type: 'number', default: 400, min: 1, max: 5000, step: 1, unit: 'spawns/(m²·s)',
     kind: 'live', description: 'spawn rate at E_cap' }),
-  param({ key: 'min_spacing_mm', type: 'number', default: 100, min: 0, max: 400, step: 1, unit: 'mm',
+  param({ key: 'min_spacing_mm', type: 'number', default: 75, min: 0, max: 400, step: 1, unit: 'mm',
     kind: 'live', description: 'minimum distance at which a new plant can take root' }),
   param({ key: 'plant_scale', type: 'number', default: 1, min: 0.1, max: 5, step: 0.01, unit: 'x real size',
     kind: 'live', description: 'plant size, 1 is real size' }),
@@ -127,7 +127,9 @@ const WALKING = Object.freeze(/** @type {GladeParams} */ (Object.fromEntries(PAR
  */
 export const PRESETS = Object.freeze({
   walking: WALKING,
-  standing: Object.freeze({ ...WALKING, input_power: 3000, r_maintain: 0.05, decline_rate: 1, ground_half_life_s: 15 }),
+  standing: Object.freeze({
+    ...WALKING, input_power: 3000, r: 0.25, r_maintain: 0.15, decline_rate: 1, ground_half_life_s: 15, lambda_max: 150,
+  }),
 });
 
 /** @returns {Readonly<GladeParams>} the walking preset, every parameter at its default */

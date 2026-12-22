@@ -112,7 +112,7 @@ The simulation state is `energy` and `peak`. What is drawn follows from them (GG
 - Energy is clamped to `[0, 1]`; energy lost to decline counts as consumed.
 - **Dead** (GG7): at `energy <= V_DEAD * peak` (`V_DEAD` = 0.15, fixed by the grass bake) every leaf is dead. The plant then takes nothing from the ground and loses `decline_rate * dt` per step, counted as consumed, until it is removed at 0. No flag is stored: energy can only fall from there. It still blocks seeds until it is removed.
 
-What the rates mean: a fed seed grows to full in about `1/r` seconds; a grown plant costs `r_maintain` per second; on empty ground a plant withers from full to dead in about `1/decline_rate` seconds. With `r_maintain = r` (walking) the plant count settles at about `input_power * lift / r`; cheap upkeep (standing) lets the glade keep widening, because grown plants leave energy for spill to carry outward.
+What the rates mean: a fed seed grows to full in about `1/r` seconds; a grown plant costs `r_maintain` per second; on empty ground a plant withers from full to dead in about `1/decline_rate` seconds. With dear upkeep (walking) the plant count settles at about `input_power * lift / r_maintain`; cheap upkeep (standing) lets the glade keep widening, because grown plants leave energy for spill to carry outward.
 
 **Allocation** (G38): two passes over the pool, oldest first (ascending `id`). Pass 1 serves every plant's upkeep, pass 2 every plant's growth; decline is applied once per plant after both. Survival comes before growth, so a drying patch thins out from the young fringe while an older, sparser stand holds on. Pass 2 serves a declined mature plant's regrowth before a younger plant's growth, even though the young plant declines without it; this is intended (G48), revisit only if a drying glade's fringe dies back too hard. The result is deterministic and independent of update order.
 
@@ -135,7 +135,7 @@ Spawning runs after the plant exchange, so a new plant is first fed on the next 
 ### Emergent behaviour (expected, to be verified by tuning)
 
 - A walking foot never saturates cells, so it leaves a trail and the glade does not expand.
-- A planted foot saturates the ground beneath it, and the spill pushes growth outward. With walking values (`r_maintain = r`) the plant count tends to `input_power * (1 - z²/R²)³ / r_maintain` and the glade settles. With standing values (cheap upkeep, a ground half-life) it keeps widening, slowing as it grows (measured at the live-tuned standing values, `input_power` 3000, `r_maintain` 0.05, `ground_half_life_s` 15, z = 100 mm on the 6 x 6 m arena: 90% radius 610 mm at 1 s, 1,587 mm at 15 s, 1,794 mm at 30 s, about 1.85 m from 60 s with about 29,000 plants; empty 13 s after the lift. The grill's slower start point, `input_power` 200 and `r_maintain` 0.01, still widened at 120 s: 841 mm, empty 36 s after the lift). A lower `lambda_max` lets spill carry energy further before plants eat it, giving a wider bloom.
+- A planted foot saturates the ground beneath it, and the spill pushes growth outward. With walking values (dear upkeep) the plant count tends to `input_power * (1 - z²/R²)³ / r_maintain` and the glade settles. With standing values (cheap upkeep, a ground half-life) it keeps widening, slowing as it grows (measured with the sprites, before GG16, at `input_power` 3000, `r_maintain` 0.05, `ground_half_life_s` 15, z = 100 mm on the 6 x 6 m arena: 90% radius 610 mm at 1 s, 1,587 mm at 15 s, 1,794 mm at 30 s, about 1.85 m from 60 s with about 29,000 plants; empty 13 s after the lift. The grill's slower start point, `input_power` 200 and `r_maintain` 0.01, still widened at 120 s: 841 mm, empty 36 s after the lift). A lower `lambda_max` lets spill carry energy further before plants eat it, giving a wider bloom.
 - Spill reaching the reflecting edge backs up along it and fills inward, giving asymmetric growth near walls and corners.
 - After the foot leaves, plants live on the leftover ground, which upkeep and the half-life drain, then wither over `1/decline_rate`. Dense patches run dry sooner than sparse ones and thin out youngest first.
 
@@ -196,7 +196,7 @@ Spawning runs after the plant exchange, so a new plant is first fed on the next 
 
 ## Parameters
 
-All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `input_power` 3000, `r_maintain` 0.05, `decline_rate` 1, `ground_half_life_s` 15 (GL 5 live tuning).
+All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `input_power` 3000, `r` 0.25, `r_maintain` 0.15, `decline_rate` 1, `ground_half_life_s` 15, `lambda_max` 150 (GG16).
 
 | Parameter | Role | Start |
 |---|---|---|
@@ -209,14 +209,14 @@ All values are starting guesses, tuned live through the panel (see Runtime). The
 | `E_cap` | soft ground cap (E/m², plants per m²) | 400 |
 | `D` | background diffusion (mm²/s) | 2,500 |
 | `D_spill` | excess (spill) diffusion (mm²/s) | 100,000 |
-| `r` | growth rate below full, stored 1:1 (E/s); growth time `1/r` | 2 |
-| `r_maintain` | upkeep every plant consumes (E/s) | 2 |
+| `r` | growth rate below full, stored 1:1 (E/s); growth time `1/r` | 0.5 |
+| `r_maintain` | upkeep every plant consumes (E/s) | 1.5 |
 | `decline_rate` | energy loss of a plant whose needs go entirely unmet (E/s); wither time `1/decline_rate` | 2 |
 | `plant_max` | plant full energy (the unit, fixed) | 1 |
 | `seed_energy` | energy a new plant takes from the ground (E) | 0.02 |
 | `E_spawn_min` | spawn threshold (E/m²) | 40 |
-| `lambda_max` | spawn rate at `E_cap` (spawns per m² per second) | 200 |
-| `min_spacing_mm` | minimum distance at which a new plant can take root (mm) | 100 |
+| `lambda_max` | spawn rate at `E_cap` (spawns per m² per second) | 400 |
+| `min_spacing_mm` | minimum distance at which a new plant can take root (mm) | 75 |
 | `plant_scale` | plant size, 1 is real size | 1 |
 | `size_jitter` | per-plant size variation (fraction) | 0.2 |
 | `wind_speed_mps` | wind speed (m/s) | 2 |
@@ -303,4 +303,4 @@ All sessions are done. Next: an implementation plan.
 - GL 4 live tuning: `input_power` 800, `r` 2, `lambda_max` 200. No setting gives a slowly widening glade (G29); a growth-model change is proposed as GL Phase 5.
 - GL 5 grill: upkeep `r_maintain` and growth `r` split; young and mature plants with `decline_rate`, two allocation passes (upkeep before growth); ground half-life; `walking` and `standing` presets switched with `1`/`2` and the panel, no reset, each preset remembering its edits for the session; `D` dumps both; standing starts at `input_power` 200, `r_maintain` 0.01, `decline_rate` 1, `ground_half_life_s` 15; no `r_maintain <= r` rule.
 - GL 5 live tuning: walking unchanged; standing `input_power` 3000, `r_maintain` 0.05 (with `decline_rate` 1, `ground_half_life_s` 15).
-- GG grill (GG1 to GG15, `ROADMAP.md`): 3D grass replaces the sprites, so session 5's atlas, halos and frame hysteresis (sessions 3 and 5) are gone; growth follows `peak`, health is `energy / peak`, no return below `V_DEAD`; spacing is a seeding rule only, at 100 mm to start.
+- GG grill and live tuning (GG1 to GG16, `ROADMAP.md`): 3D grass replaces the sprites, so session 5's atlas, halos and frame hysteresis (sessions 3 and 5) are gone; growth follows `peak`, health is `energy / peak`, no return below `V_DEAD`; spacing is a seeding rule only, at 100 mm to start.

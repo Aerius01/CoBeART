@@ -82,7 +82,7 @@ At the end of this phase a dev page draws thousands of separate leaves arranged 
 - The baked UVs are not uploaded today, and their `v` counts mesh rows, not length, so a texture would be stretched unevenly along the leaf.
 - Cut-out transparency is drawn with `discard`, which can cost speed, so the test must use the textures.
 
-**Measured on the seed 1 clump at 12 P:** 29 live leaves; 11 have more than 5% of the blade enclosed, 7 more than 25%, 4 all of it. 10 are past the start of senescence.
+**Measured on the seed 1 clump at 12 P:** 29 live leaves; 11 have more than 5% of the blade enclosed, 7 more than 25%, 4 all of it. 14 have started to senesce, 10 of them are more than half withered.
 
 ### Interface between 1.1 and 1.2
 
@@ -109,7 +109,12 @@ At the end of this phase a dev page draws thousands of separate leaves arranged 
 ### 1.2 Organ renderer and speed page (Sonnet, wave 2)
 
 - **Owns:** new `render/organ/`, new `render/glsl.mjs`, `render/gl.mjs`, `render/grass/shader.mjs` and `render/grass/renderer.mjs` (only to share code, below), new `dev/organ-bench.html`, new `dev/organ-check.html`, new `cobeart-app/test/glade-organ-*.test.js`
-- **Uses:** everything in the interface above, from 1.1.
+- **Uses:** everything in the interface above, from 1.1:
+  - `dev/organ/placement.py` `place_vertex`: the ordered steps the shader follows for a healthy leaf.
+  - `dev/organ/clump.json`: `{"leaves": [record, ...]}`, 29 records with the field names of `LeafRecord`.
+  - Variants in `variants.json` order: `pointed`, `split_tip`, `frayed`, `torn`.
+  - A leaf older than 7 P uses the last stage.
+  - The angle offset turns the blade rigidly, without today's ramp over the first 15% of the blade (at most 2.7 mm at 0.3 rad); accepted.
 - **Scope:**
   - Shared code moves instead of being copied: `createGpuTimer` to `render/gl.mjs`; the GLSL the leaf needs (`rotateAbout`, the look and chord functions of the decline port, `octDecode`) to `render/glsl.mjs`, imported by both shaders.
   - One instanced draw per organ type; an instance is one living leaf with 16 floats: base xyz and scale; shoot axis x, y (z >= 0 follows), azimuth, age; health, fade, enclosed length, wind phase; plant index, variant, angle offset, sheath offset. Packing and the plant table layout are pure, tested modules.
@@ -164,6 +169,7 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 ### 3.2 Remove the old chain (Sonnet, wave 2)
 
 - **Owns:** `dev/`, `render/grass/`, `assets/` and their tests
+- **Carried over from 1.1:** `dev/organ/` uses `leaf_rows`, `_Builder.grid` and `_leaf_draws` of `dev/plant/grass_geometry.py`, `vertex_normals` and `triangulate` of `bake_grass_vat.py`, and `dev/lpy/decline.py`; move them before deleting. Its curve constants and decline values are held equal to `grass.lpy` by tests that go with L-Py.
 - **Scope:** delete the L-Py model, exporter, whole-clump bake, its renderer, demo and check pages (GE21). Shared parts still in use (VAT loader and writer, wind, leaf shape) move to where they belong.
 - **Must pass:** all gate commands; nothing left refers to a deleted file.
 

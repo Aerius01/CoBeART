@@ -81,7 +81,7 @@ async function start() {
     // Built first, so a throw leaves everything as it was.
     sim = resetState(nextParams, arena);
     params = nextParams;
-    field = createGrassField();
+    field = createGrassField(wind ? 1 : 0);
     owedS = 0;
     loggedCapacity = sim.a.capacity;
     console.info(`glade: reset, seed ${params.seed}`);

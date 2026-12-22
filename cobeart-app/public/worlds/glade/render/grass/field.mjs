@@ -24,6 +24,14 @@ export const GRASS_WIND = Object.freeze({
 /** Longest wind step in s, so a stalled frame cannot throw the springs. */
 export const WIND_MAX_DT_S = 1 / 30;
 
+/**
+ * Time in s for the wind to fade fully in or out. The shader poses the leaves directly from the current wind, without a
+ * spring, so a wind switched in one step would snap every leaf.
+ */
+export const WIND_FADE_S = 1;
+/** Rounding residue of the summed fade steps that still counts as having arrived. */
+const WIND_GAIN_EPSILON = 1e-9;
+
 const INITIAL_CAPACITY = 1024;
 const FREQ_MIN = 0.85;
 const FREQ_RANGE = 0.3;
@@ -38,9 +46,11 @@ const MM_PER_M = 1000;
  *   rotation: Float32Array,
  *   sizeUnit: Float32Array,
  *   instances: Float32Array,
+ *   windGain: number,
  *   wind: import('./wind.mjs').WindParams
  * }} GrassField
- *   `sizeUnit` is in [-1, 1]; `instances` holds GRASS_INSTANCE_FLOATS floats per slot
+ *   `sizeUnit` is in [-1, 1]; `instances` holds GRASS_INSTANCE_FLOATS floats per slot; `windGain`
+ *   in [0, 1] is the share of the parameters' wind speed and gusts that currently blows
  */
 
 /** Per-plant Float32 arrays that move with their plant when slots compact. `x`, `y`, `scale` are rewritten per sync. */
@@ -59,15 +69,17 @@ function allocate(capacity) {
 
 /**
  * An empty field. A simulation reset restarts plant ids, so it needs a new one.
+ * @param {number} [windGain] starting `windGain`; 1 keeps a blowing wind from fading in again after a reset
  * @returns {GrassField}
  */
-export function createGrassField() {
+export function createGrassField(windGain = 0) {
   return {
     ...allocate(INITIAL_CAPACITY),
     capacity: INITIAL_CAPACITY,
     count: 0,
     gustX: 0,
     gustY: 0,
+    windGain,
     wind: { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 },
   };
 }
@@ -119,7 +131,8 @@ export function syncGrassField(field, plants, count, sizeJitter) {
 }
 
 /**
- * Steps every plant's lean spring by `dt`. With the wind off the speed and gusts are zero, so plants settle upright.
+ * Steps every plant's lean spring by `dt`. Switching the wind fades the speed and gusts over WIND_FADE_S; once off
+ * they are zero, so plants settle upright.
  * Mutates `field`.
  * @param {GrassField} field
  * @param {Pick<import('../../params.mjs').GladeParams, 'wind_speed_mps' | 'wind_direction_deg' | 'gust_mps'>} params
@@ -127,9 +140,13 @@ export function syncGrassField(field, plants, count, sizeJitter) {
  * @param {number} dt s
  */
 export function stepGrassWind(field, params, on, dt) {
-  field.wind.speed_mps = on ? params.wind_speed_mps : 0;
+  const target = on ? 1 : 0;
+  const step = dt / WIND_FADE_S;
+  const gain = field.windGain + Math.max(-step, Math.min(step, target - field.windGain));
+  field.windGain = Math.abs(target - gain) < WIND_GAIN_EPSILON ? target : gain;
+  field.wind.speed_mps = field.windGain * params.wind_speed_mps;
   field.wind.direction_deg = params.wind_direction_deg;
-  field.wind.gust_mps = on ? params.gust_mps : 0;
+  field.wind.gust_mps = field.windGain * params.gust_mps;
   stepPlants(field, field.wind, dt);
 }
 

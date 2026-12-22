@@ -25,6 +25,18 @@ const blow = (field, stepGrassWind, frames) => {
   for (let k = 0; k < frames; k++) stepGrassWind(field, WIND, true, 1 / 60);
 };
 
+/** A field of 200 plants, spread over about 20 m so that several gust patches cover them, with the wind fully in. */
+const meadow = ({ createGrassField, syncGrassField }) => {
+  const rows = Array.from({ length: 200 }, (_, id) => [id]);
+  const field = createGrassField(1);
+  syncGrassField(field, pool(rows), rows.length, 0.2);
+  return field;
+};
+
+const windOf = (field) => Array.from({ length: field.count }, (_, i) => [field.windX[i], field.windY[i]]);
+
+const changes = (before, after) => before.map(([x, y], i) => Math.hypot(after[i][0] - x, after[i][1] - y));
+
 test('a plant keeps its rotation, size and lean when an older plant is removed', async () => {
   const { createGrassField, syncGrassField, stepGrassWind } = await load();
   const field = createGrassField();
@@ -97,6 +109,69 @@ test('a reset field carries nothing over', async () => {
   }
 });
 
+test('the gust pattern travels downwind at gust_travel_mps', async () => {
+  const { createGrassField, stepGrassWind, GRASS_WIND } = await load();
+  const field = createGrassField();
+  const dt = 1 / 60;
+  const travel = GRASS_WIND.gust_travel_mps * 1000 * dt;
+  const near = (got, want) => assert.ok(Math.abs(got - want) < 1e-9, `${got} != ${want}`);
+  stepGrassWind(field, { ...WIND, wind_direction_deg: 0 }, true, dt);
+  near(field.gustX, travel);
+  near(field.gustY, 0);
+  stepGrassWind(field, { ...WIND, wind_direction_deg: 90 }, true, dt);
+  near(field.gustX, travel);
+  near(field.gustY, travel);
+});
+
+test('a larger plant leans further than a smaller one in the same steady wind', async () => {
+  const { createGrassField, syncGrassField, stepGrassWind } = await load();
+  const field = createGrassField(1);
+  syncGrassField(field, pool([[0], [1]]), 2, 0);
+  field.scale.set([0.7, 1.3]);
+  // Without gusts both plants see the same wind, wherever they stand.
+  for (let k = 0; k < 900; k++) stepGrassWind(field, { ...WIND, gust_mps: 0 }, true, 1 / 60);
+  const [small, large] = [0, 1].map((i) => Math.hypot(field.leanX[i], field.leanY[i]));
+  assert.ok(large > small + 0.05, `lean of the large plant ${large} rad, of the small one ${small} rad`);
+});
+
+test('switching the wind off fades it out over WIND_FADE_S', async () => {
+  const api = await load();
+  const { stepGrassWind, WIND_FADE_S } = api;
+  const field = meadow(api);
+  const dt = 1 / 60;
+  stepGrassWind(field, WIND, true, dt);
+  let before = windOf(field);
+  let normal = 0;
+  for (let k = 0; k < 60; k++) {
+    stepGrassWind(field, WIND, true, dt);
+    const after = windOf(field);
+    normal = Math.max(normal, ...changes(before, after));
+    before = after;
+  }
+  const full = before.map((w) => Math.hypot(...w));
+  const frames = Math.round(WIND_FADE_S / dt);
+  for (let k = 0; k < frames; k++) {
+    stepGrassWind(field, WIND, false, dt);
+    const after = windOf(field);
+    // Gusts keep travelling during the fade, so a plant's full wind may be up to the largest gusty speed.
+    const limit = (dt / WIND_FADE_S) * Math.max(...full, WIND.wind_speed_mps + WIND.gust_mps) + normal;
+    changes(before, after).forEach((change, i) => {
+      assert.ok(change <= limit, `plant ${i} changes by ${change} m/s in frame ${k}, limit ${limit}`);
+    });
+    before = after;
+  }
+  assert.equal(field.windGain, 0);
+  assert.ok(before.every(([x, y]) => x === 0 && y === 0));
+});
+
+test('a field created with the wind on blows fully from its first step', async () => {
+  const { createGrassField, syncGrassField, stepGrassWind } = await load();
+  const field = createGrassField(1);
+  syncGrassField(field, pool([[0]]), 1, 0);
+  stepGrassWind(field, { ...WIND, gust_mps: 0 }, true, 1 / 60);
+  assert.ok(Math.abs(Math.hypot(field.windX[0], field.windY[0]) - WIND.wind_speed_mps) < 1e-5);
+});
+
 test('wind off settles the plants upright', async () => {
   const { createGrassField, syncGrassField, stepGrassWind } = await load();
   const field = createGrassField();
@@ -107,18 +182,6 @@ test('wind off settles the plants upright', async () => {
   assert.ok(Math.hypot(field.leanX[0], field.leanY[0]) < 1e-4);
   assert.deepEqual([field.windX[0], field.windY[0]], [0, 0]);
 });
-
-/** A field of 200 plants, spread over about 20 m so that several gust patches cover them. */
-const meadow = ({ createGrassField, syncGrassField }) => {
-  const rows = Array.from({ length: 200 }, (_, id) => [id]);
-  const field = createGrassField();
-  syncGrassField(field, pool(rows), rows.length, 0.2);
-  return field;
-};
-
-const windOf = (field) => Array.from({ length: field.count }, (_, i) => [field.windX[i], field.windY[i]]);
-
-const changes = (before, after) => before.map(([x, y], i) => Math.hypot(after[i][0] - x, after[i][1] - y));
 
 test('after a long run a small direction change does not make the gusts jump', async () => {
   const api = await load();

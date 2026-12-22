@@ -69,7 +69,7 @@ export const PARAMS = Object.freeze([
     kind: 'live', description: 'growth rate of a plant below full, stored 1:1; growth time 1/r' }),
   param({ key: 'r_maintain', type: 'number', default: 1.5, min: 0.001, max: 5, step: 0.001, unit: 'E/s',
     kind: 'live', description: 'upkeep every plant consumes, served before any growth' }),
-  param({ key: 'decline_rate', type: 'number', default: 2, min: 0.05, max: 10, step: 0.01, unit: 'E/s',
+  param({ key: 'decline_rate', type: 'number', default: 0.5, min: 0.05, max: 10, step: 0.01, unit: 'E/s',
     kind: 'live', description: 'energy loss of a plant whose needs go entirely unmet; wither time 1/decline_rate' }),
   param({ key: 'seed_energy', type: 'number', default: 0.02, min: 0.001, max: 0.5, step: 0.001, unit: 'E',
     kind: 'live', description: 'energy a new plant takes from the ground' }),
@@ -128,7 +128,7 @@ const WALKING = Object.freeze(/** @type {GladeParams} */ (Object.fromEntries(PAR
 export const PRESETS = Object.freeze({
   walking: WALKING,
   standing: Object.freeze({
-    ...WALKING, input_power: 3000, r: 0.25, r_maintain: 0.15, decline_rate: 1, ground_half_life_s: 15, lambda_max: 150,
+    ...WALKING, input_power: 3000, r: 0.25, r_maintain: 0.15, ground_half_life_s: 15, lambda_max: 150,
   }),
 });
 

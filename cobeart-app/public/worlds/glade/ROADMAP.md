@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GG`. Scope: draw Glade's plants as the 3D grass built by the plants roadmap, driven by the existing energy simulation, so the user can judge the look and find by eye how many clumps look full. Decisions are numbered `GG1`, `GG2` and so on.
 
-**Status (2026-12-22):** Phase 1 done, tried by the user and merged to `main`. **Next: Phase 2**, from the tip of `main`.
+**Status (2026-12-22):** both phases done; the roadmap is complete. What is left is under "Deferred".
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. When it and this file disagree, fix the brief first. It still describes sprites; Phase 1 updates it before its WPs start.
@@ -53,6 +53,10 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 - **GG14 Wind is off at start** (Phase 1 grill), so growth is first judged without motion; `W` turns it on.
 - **GG15 Spacing starts at 100 mm** in both presets, range 0 to 400 mm (Phase 1 grill). The start is superseded by GG16.
 - **GG16 Starting values tuned by eye** (user, with the mouse, 2026-12-22), because plants burst to full size in 0.5 s. Walking: `r` 0.5, `r_maintain` 1.5, `lambda_max` 400. Standing: `r` 0.25, `r_maintain` 0.15, `lambda_max` 150. Both: `min_spacing_mm` 75, a working value: the user will revisit spacing once the other plant models are in, so it needs no fine tuning before then.
+- **GG17 Wilting takes about 2 s** (Phase 2 grill): `decline_rate` 0.5 in both presets, so the drying and drooping can be followed by eye.
+- **GG18 Standing fills the floor** (Phase 2 grill); it is not kept to a patch.
+- **GG19 One clump shape stays** until other species or shapes are made (Phase 2 grill).
+- **GG20 Growth bands wait** (Phase 2 grill). Take up skipping hidden leaves (GP G70) when the show machine or a second species drops below 60 fps.
 
 ## Measured before Phase 1
 
@@ -177,22 +181,16 @@ At the end of this phase Glade draws 3D grass from the live simulation, and the 
 
 At the end of this phase both presets have starting values the user chose by eye, and the frame rate holds at them.
 
-**Open for the phase grill** (after the user has played with Phase 1):
-1. Spacing is settled for now at 75 mm (GG16); do not grill it again before other plant models exist.
-2. Should walking return to a short-lived trail, and should standing be a patch rather than the whole floor? If so, with which of `input_power`, `r_maintain`, `ground_half_life_s`?
-3. Is wilting too fast? Growth was slowed in GG16. With `decline_rate` 2, a full clump starves from full to gone in 0.5 s, of which the final fade is 75 ms.
-4. Is repetition visible (GG8)?
-
-**Work**, sized at the grill:
-- Record the user's `D` dump as the new preset values, with a table like the one above.
-- **Only if the readout shows more than 8 ms GPU at the chosen values:** skip hidden leaves by drawing in growth bands (GP G70), which should draw about 36% of the leaves.
-- **Only if repetition is visible:** two or three more seeds of the bake, one draw each.
+**Settled at the phase grill:** GG17 to GG20. The only change was `decline_rate`.
 
 ## Deferred (not in this roadmap)
 
 - **Wind:** gust tuning, then hand-driven wind from OptiTrack.
 - **On site, long runs:** the shader's wind clock is a 32-bit float that never wraps, so leaf flutter gets coarser with page time (about 0.8 degrees of error after 8 h, 4 after 24 h, calculated). A daily reload clears it; the full fix is to quantise the leaf phase so the clock can wrap.
 - **On site:** size and spacing at projector scale, `foot_role`, `R` and `input_power` against the marker mount, and the site machine's GPU.
+- **Spacing:** revisit 75 mm once the other plant models exist (GG16).
+- **Growth bands** (GG20): should draw about 36% of the leaves.
+- **More clump shapes** (GG19): two or three more seeds of the bake, one draw each.
 - **Forb (second species):** GP G71 to G75, G78 and G79.
 - **From the GL roadmap:** both feet, audio, an ellipsoid foot field, automatic switching between the presets, per-plant brightness variation (dropped with the sprites; it needs a free instance slot).
 
@@ -209,3 +207,16 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **Review:** correctness round 1 found one defect (gusts jumped on a wind direction change) and leaf tips clipped at the floor; round 2 none; structure removed duplicated instance layout, wind values and GL helpers; optimization made compaction 8 to 10 times and the wind step 2 to 9 times faster; the final round found none.
 - **Fixer models:** my choice was Sonnet for all five fixes, because triage had pinned the change; `jev_fix_model.py` said Opus for the four it could score (reach 0.93 to 0.98, substance about 0). All five landed without rework.
 - **Lessons:** an agent's worktree starts from the HEAD of the folder the orchestrator's shell is in, not from the main checkout; Step 0 caught one wrong base. Pixel comparisons need the GPU, since software rendering differs between two runs of the same code.
+
+### Phase 2: Tune it to look full (2026-12-22)
+
+- **Decisions:** GG16 (tuned at the Phase 1 hand-over) and GG17 to GG20 (phase grill). `decline_rate` was the only change, made without agents or staged reviews.
+- **Gate:** `npm test` 182, fitness 0 violations, both presets grown with the mouse in a browser with a clean console.
+- **Final values**, mouse at z = 100 mm, seed 1, released after 30 s:
+
+  | Preset | Foot | 5 s | 15 s | 30 s | Empty after release |
+  |---|---|---|---|---|---|
+  | walking | still | 249 | 382 | 379 | 6.4 s |
+  | walking | moving | 396 | 508 | 504 | 5.9 s |
+  | standing | still | 565 | 1,689 | 2,814 | 33.5 s |
+  | standing | moving | 772 | 2,597 | 3,437 | 31.4 s |

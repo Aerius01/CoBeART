@@ -196,7 +196,7 @@ Spawning runs after the plant exchange, so a new plant is first fed on the next 
 
 ## Parameters
 
-All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `input_power` 3000, `r` 0.25, `r_maintain` 0.15, `decline_rate` 1, `ground_half_life_s` 15, `lambda_max` 150 (GG16).
+All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `input_power` 3000, `r` 0.25, `r_maintain` 0.15, `ground_half_life_s` 15, `lambda_max` 150 (GG16, GG17).
 
 | Parameter | Role | Start |
 |---|---|---|
@@ -211,7 +211,7 @@ All values are starting guesses, tuned live through the panel (see Runtime). The
 | `D_spill` | excess (spill) diffusion (mm²/s) | 100,000 |
 | `r` | growth rate below full, stored 1:1 (E/s); growth time `1/r` | 0.5 |
 | `r_maintain` | upkeep every plant consumes (E/s) | 1.5 |
-| `decline_rate` | energy loss of a plant whose needs go entirely unmet (E/s); wither time `1/decline_rate` | 2 |
+| `decline_rate` | energy loss of a plant whose needs go entirely unmet (E/s); wither time `1/decline_rate` | 0.5 |
 | `plant_max` | plant full energy (the unit, fixed) | 1 |
 | `seed_energy` | energy a new plant takes from the ground (E) | 0.02 |
 | `E_spawn_min` | spawn threshold (E/m²) | 40 |
@@ -303,4 +303,4 @@ All sessions are done. Next: an implementation plan.
 - GL 4 live tuning: `input_power` 800, `r` 2, `lambda_max` 200. No setting gives a slowly widening glade (G29); a growth-model change is proposed as GL Phase 5.
 - GL 5 grill: upkeep `r_maintain` and growth `r` split; young and mature plants with `decline_rate`, two allocation passes (upkeep before growth); ground half-life; `walking` and `standing` presets switched with `1`/`2` and the panel, no reset, each preset remembering its edits for the session; `D` dumps both; standing starts at `input_power` 200, `r_maintain` 0.01, `decline_rate` 1, `ground_half_life_s` 15; no `r_maintain <= r` rule.
 - GL 5 live tuning: walking unchanged; standing `input_power` 3000, `r_maintain` 0.05 (with `decline_rate` 1, `ground_half_life_s` 15).
-- GG grill and live tuning (GG1 to GG16, `ROADMAP.md`): 3D grass replaces the sprites, so session 5's atlas, halos and frame hysteresis (sessions 3 and 5) are gone; growth follows `peak`, health is `energy / peak`, no return below `V_DEAD`; spacing is a seeding rule only, at 100 mm to start.
+- GG grill and live tuning (GG1 to GG20, `ROADMAP.md`): 3D grass replaces the sprites, so session 5's atlas, halos and frame hysteresis (sessions 3 and 5) are gone; growth follows `peak`, health is `energy / peak`, no return below `V_DEAD`; spacing is a seeding rule only, at 100 mm to start.

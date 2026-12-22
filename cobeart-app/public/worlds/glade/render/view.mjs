@@ -32,8 +32,8 @@ export function topDownMatrix(arena, zoom, zMaxMm) {
   m[12] = 2 * cx / sx;
   m[5] = -2 / sy;
   m[13] = 2 * cy / sy;
-  m[10] = -2 / zMaxMm;
-  m[14] = 1;
+  // Depth spans -zMaxMm to zMaxMm because drooping leaves reach below the floor.
+  m[10] = -1 / zMaxMm;
   m[15] = 1;
   return m;
 }

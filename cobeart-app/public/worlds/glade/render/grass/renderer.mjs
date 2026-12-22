@@ -219,9 +219,16 @@ export function createGrassRenderer(gl, vat) {
   const drawU = locations(drawProgram);
   setBakeUniforms(drawProgram, drawU);
   gl.useProgram(null);
-  /** @type {{program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>} | null} */
+  /**
+   * @typedef {object} CaptureStage
+   * @property {WebGLProgram} program
+   * @property {Record<string, WebGLUniformLocation | null>} u
+   * @property {WebGLBuffer} feedbackBuffer
+   * @property {WebGLTransformFeedback} feedback
+   */
+  /** @type {CaptureStage | null} */
   let captureStage = null;
-  /** The capture program, compiled on first use: only the check page needs it. */
+  /** The capture program and its feedback objects, created on first use: only the check page needs them. */
   const captureProgram = () => {
     if (!captureStage) {
       const program = linkProgram(gl, {
@@ -230,7 +237,12 @@ export function createGrassRenderer(gl, vat) {
       });
       const u = locations(program);
       setBakeUniforms(program, u);
-      captureStage = { program, u };
+      const feedbackBuffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
+      gl.bindBuffer(gl.COPY_READ_BUFFER, feedbackBuffer);
+      gl.bufferData(gl.COPY_READ_BUFFER, vertexCount * CAPTURE_FLOATS * 4, gl.STREAM_READ);
+      gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+      const feedback = /** @type {WebGLTransformFeedback} */ (gl.createTransformFeedback());
+      captureStage = { program, u, feedbackBuffer, feedback };
     }
     return captureStage;
   };
@@ -271,13 +283,6 @@ export function createGrassRenderer(gl, vat) {
   gl.bindVertexArray(null);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
-  const feedbackBuffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
-  buffers.push(feedbackBuffer);
-  gl.bindBuffer(gl.COPY_READ_BUFFER, feedbackBuffer);
-  gl.bufferData(gl.COPY_READ_BUFFER, vertexCount * CAPTURE_FLOATS * 4, gl.STREAM_READ);
-  gl.bindBuffer(gl.COPY_READ_BUFFER, null);
-  const feedback = gl.createTransformFeedback();
-
   const gpuTimer = createGpuTimer(gl);
 
   return {
@@ -311,7 +316,7 @@ export function createGrassRenderer(gl, vat) {
       const instance = new Float32Array(GRASS_INSTANCE_FLOATS);
       writePlacement(instance, 0, UNIT_PLANT, 0, 1);
       writeGrowth(instance, 0, vat.stageTimes, t, v);
-      const { program, u } = captureProgram();
+      const { program, u, feedbackBuffer, feedback } = captureProgram();
       gl.useProgram(program);
       bindTextures();
       gl.uniformMatrix4fv(u.viewProj, false, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
@@ -358,10 +363,13 @@ export function createGrassRenderer(gl, vat) {
     dispose() {
       for (const tex of textures) gl.deleteTexture(tex);
       for (const buffer of buffers) gl.deleteBuffer(buffer);
-      gl.deleteTransformFeedback(feedback);
       gl.deleteVertexArray(vao);
       gl.deleteProgram(drawProgram);
-      if (captureStage) gl.deleteProgram(captureStage.program);
+      if (captureStage) {
+        gl.deleteTransformFeedback(captureStage.feedback);
+        gl.deleteBuffer(captureStage.feedbackBuffer);
+        gl.deleteProgram(captureStage.program);
+      }
     },
   };
 }

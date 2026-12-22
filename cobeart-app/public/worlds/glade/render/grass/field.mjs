@@ -35,9 +35,12 @@ const MM_PER_M = 1000;
  *   in [0, 1] is the share of the parameters' wind speed and gusts that currently blows
  */
 
-/** Per-plant Float32 arrays that move with their plant when slots compact. `x`, `y`, `scale` are rewritten per sync. */
-const KEPT = /** @type {const} */ (['rotation', 'sizeUnit', 'freq', 'leanX', 'leanY', 'velX', 'velY', 'windX', 'windY']);
-const ARRAYS = /** @type {const} */ ([...KEPT, 'x', 'y', 'scale']);
+/**
+ * Per-plant Float32 arrays that move with their plant when slots compact. The rest are rewritten before packing:
+ * `x`, `y`, `scale` per sync and `windX`, `windY` per wind step.
+ */
+const KEPT = /** @type {const} */ (['rotation', 'sizeUnit', 'freq', 'leanX', 'leanY', 'velX', 'velY']);
+const ARRAYS = /** @type {const} */ ([...KEPT, 'windX', 'windY', 'x', 'y', 'scale']);
 
 /**
  * @param {number} capacity
@@ -75,6 +78,14 @@ export function clearGrassField(field) {
 }
 
 /**
+ * The KEPT arrays of `field`, looked up once per sync because field[key] with a changing key is slow inside the plant
+ * loop. A function of its own: a closure over `field` inside syncGrassField would slow that loop too.
+ * @param {GrassField} field
+ * @returns {Float32Array[]}
+ */
+const keptArrays = (field) => KEPT.map((key) => field[key]);
+
+/**
  * Makes `field` mirror the pool: survivors keep their rotation, size, sway frequency, lean and lean velocity, new
  * plants start at rest and dead ones are dropped. Both lists are in ascending id, so one forward merge pass matches
  * them in place (a survivor only moves to a lower slot). Mutates `field`.
@@ -92,12 +103,13 @@ export function syncGrassField(field, plants, count, sizeJitter) {
     next.id.set(field.id);
     Object.assign(field, next, { capacity });
   }
+  const kept = keptArrays(field);
   let old = 0;
   for (let i = 0; i < count; i++) {
     const id = plants.id[i];
     while (old < field.count && field.id[old] < id) old++;
     if (old < field.count && field.id[old] === id) {
-      if (old !== i) for (const key of KEPT) field[key][i] = field[key][old];
+      if (old !== i) for (const array of kept) array[i] = array[old];
       old++;
     } else {
       // Ids only grow, so a new plant follows every survivor and overwrites no slot still to be read.

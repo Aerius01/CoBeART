@@ -2,7 +2,7 @@
 // (../../dev/plant/grass_vat_profile.md), the parameters the shader needs, the stage pair around a model time, and the
 // texture packing of the organ blocks. Pure module: no DOM, no WebGL, testable in node.
 
-import { decodeBlock } from './vat.mjs';
+import { f16ToNumber } from './vat.mjs';
 
 /** @typedef {import('./vat.mjs').Vat} Vat */
 /** @typedef {import('./vat.mjs').VatBlock} VatBlock */
@@ -134,7 +134,7 @@ export function grassParams(vat) {
 
 /**
  * The two stages around model time `t`, blended linearly (G52). Clamps to the first and last stage. At an exact
- * stage time `i0` is that stage and `w` is 0. The shader runs the same binary search.
+ * stage time `i0` is that stage and `w` is 0.
  * @param {ArrayLike<number>} stageTimes strictly increasing
  * @param {number} t
  * @returns {StagePair}
@@ -189,9 +189,12 @@ export function aliveOrganCount(vat, t) {
 export function maxModelZ(vat) {
   const block = vat.blocks.get('position');
   if (!block) throw new Error(`grass vat: block 'position' is missing; ${REBAKE}`);
-  const positions = decodeBlock(block);
+  const { raw, storage } = block;
   let max = 0;
-  for (let k = 2; k < positions.length; k += 3) if (positions[k] > max) max = positions[k];
+  for (let k = 2; k < raw.length; k += 3) {
+    const z = storage === 'f16' ? f16ToNumber(raw[k]) : raw[k];
+    if (z > max) max = z;
+  }
   return max;
 }
 

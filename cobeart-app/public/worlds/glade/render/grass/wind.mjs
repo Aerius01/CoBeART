@@ -95,26 +95,20 @@ export function valueNoise(x, y) {
 }
 
 /**
- * Wind vector (m/s) at arena (x, y) mm, written into out[0..1].
- * Gusts are noise patches offset by how far they have travelled, shaped so calm stretches separate the gusts.
+ * Speed (m/s) the gusts add along the wind at arena (x, y) mm. Gusts are noise patches offset by how far they have
+ * travelled, shaped so calm stretches separate the gusts.
  * @param {WindParams} p
  * @param {number} x
  * @param {number} y
  * @param {number} gustX how far the gust pattern has travelled, arena mm
  * @param {number} gustY
- * @param {Float64Array} out
+ * @returns {number}
  */
-export function windAt(p, x, y, gustX, gustY, out) {
-  const a = p.direction_deg * Math.PI / 180;
-  const dx = Math.cos(a);
-  const dy = Math.sin(a);
+export function gustAt(p, x, y, gustX, gustY) {
   const u = (x - gustX) / p.gust_scale_mm;
   const v = (y - gustY) / p.gust_scale_mm;
   const n = 0.65 * valueNoise(u, v) + 0.35 * valueNoise(2.1 * u + 17.3, 2.1 * v - 5.7);
-  const gust = p.gust_mps * Math.max(0, (n - 0.4) / 0.6) ** 2;
-  const speed = p.speed_mps + gust;
-  out[0] = dx * speed;
-  out[1] = dy * speed;
+  return p.gust_mps * Math.max(0, (n - 0.4) / 0.6) ** 2;
 }
 
 /**
@@ -146,26 +140,28 @@ export function stepPlants(field, p, dt) {
   // Accumulated step by step, so a new direction bends the path from here on instead of rotating the travel so far.
   const direction = p.direction_deg * Math.PI / 180;
   const travel = p.gust_travel_mps * 1000 * dt;
-  field.gustX += Math.cos(direction) * travel;
-  field.gustY += Math.sin(direction) * travel;
-  const w = new Float64Array(2);
+  const dx = Math.cos(direction);
+  const dy = Math.sin(direction);
+  field.gustX += dx * travel;
+  field.gustY += dy * travel;
   const maxLean = p.max_lean_deg * Math.PI / 180;
   const limit = 1.25 * maxLean;
   for (let i = 0; i < field.count; i++) {
-    windAt(p, field.x[i], field.y[i], field.gustX, field.gustY, w);
-    field.windX[i] = w[0];
-    field.windY[i] = w[1];
-    const speed = Math.hypot(w[0], w[1]);
+    const speed = p.speed_mps + (p.gust_mps > 0 ? gustAt(p, field.x[i], field.y[i], field.gustX, field.gustY) : 0);
+    const windX = dx * speed;
+    const windY = dy * speed;
+    field.windX[i] = windX;
+    field.windY[i] = windY;
     const s = field.scale[i];
     const target = speed > 1e-6 ? maxLean * Math.tanh(speed * s / p.speed_ref_mps) / speed : 0;
     const omega = 2 * Math.PI * p.spring_hz * field.freq[i] / Math.sqrt(s);
     const k = omega * omega;
     const c = 2 * p.damping * omega;
-    field.velX[i] += (k * (w[0] * target - field.leanX[i]) - c * field.velX[i]) * dt;
-    field.velY[i] += (k * (w[1] * target - field.leanY[i]) - c * field.velY[i]) * dt;
+    field.velX[i] += (k * (windX * target - field.leanX[i]) - c * field.velX[i]) * dt;
+    field.velY[i] += (k * (windY * target - field.leanY[i]) - c * field.velY[i]) * dt;
     let lx = field.leanX[i] + field.velX[i] * dt;
     let ly = field.leanY[i] + field.velY[i] * dt;
-    const lean = Math.hypot(lx, ly);
+    const lean = Math.sqrt(lx * lx + ly * ly);
     if (lean > limit) {
       lx *= limit / lean;
       ly *= limit / lean;

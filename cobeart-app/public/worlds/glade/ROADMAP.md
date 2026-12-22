@@ -72,6 +72,20 @@ Phase 1 grill (2026-12-22):
 - **GE28 The 24-vertex leaf at 4x MSAA is used** (gate, 2026-12-23): on the NVIDIA GPU the lighter mesh and 2x MSAA gain nothing that is needed.
 - **GE26 Two leaf meshes are measured:** 24 vertices (blade segments 6, cross 2, sheath rows 1) and 15 (blade segments 3).
 
+Phase 2 grill (2026-12-23), backed by a throwaway simulation of the plant economy:
+
+- **GE29 Draw first, then save up** (amends GE9). The weighted draw runs over all legal places, not only the affordable ones; the plant then saves until it can pay for the drawn build. It draws again if that place disappears. With GE9's order the cheapest build was always the first affordable one, so weights from 0.03 to 1 all gave 14 to 16 shoots. **This is a stand-in** (user): the economy will handle it through costs and yields, by discounting each project's future yield to a present value, as `Economy/Actions/` of the economy simulator does. The decision step therefore stays behind one function.
+- **GE30 Starvation takes the oldest leaf of each shoot first** (sharpens GE12). Upkeep is paid youngest first over the whole plant; in a shoot with unpaid leaves only the oldest living leaf wilts, the others wait unharmed. With all unpaid leaves wilting, half the plant died within 1.3 s of a cut; one per shoot takes 3 to 5 s.
+- **GE31 A partly wilted leaf keeps its damage** when its plant is fed again. It stops wilting and does not turn green.
+- **GE32 No old age for grass** (narrows GE4). Leaves die only from shortage. A full plant is nearly still: it replaces a leaf now and then, when a surplus pays for one more than it can keep. A lifespan can become a species value later.
+- **GE33 A leaf is paid for when it starts,** and then extends fully unless it starves. There is no half-built state.
+- **GE34 Cost and upkeep follow leaf length.** A full-size leaf costs 1/20 E, giving about 30 leaves on a full plant of 1 E. Full size is `absorb_max / upkeep`, in E.
+- **GE35 A fixed reserve of about two full leaves** (0.1 E). A plant with a full reserve takes only its upkeep. A reserve below the dearest organ is a faulty species, since that organ could never be built.
+- **GE36 Any shoot can grow side shoots,** with half the weight per generation (a species value).
+- **GE37 A dying leaf's share is prepaid upkeep** (details GE13): the next younger living leaf on the shoot holds it and spends it on its own upkeep first. With no younger leaf it goes to the reserve.
+- **GE38 The engine writes the renderer's 16 floats per leaf** into a `Float32Array` (GE3), without objects per frame. A test holds the layout equal to `writeLeaf`.
+- **GE39 The page starts with standing rates,** with a button for walking. In the simulation 90% of full size took about 15 s standing and 4 s walking.
+
 ## Phase 1: Leaves drawn one by one (speed test)
 
 At the end of this phase a dev page draws thousands of separate leaves arranged as grass clumps, and the user knows whether the approach is fast enough. **It decides whether the roadmap continues (GE20).** Nothing in the world changes.
@@ -134,28 +148,75 @@ At the end of this phase a dev page draws thousands of separate leaves arranged 
 
 At the end of this phase the user can watch one grass plant grow, starve and recover on a page with sliders. The world still shows today's grass.
 
+### Interface between 2.1 and 2.2
+
+**Modules:** `engine/species.mjs` (types, `SpeciesError`, `validateSpecies`), `engine/plant.mjs` (`createPlant`, `demand`, `stepPlant`, `plantEnergy`, `plantString`, `leafCount`), `engine/decision.mjs` (`chooseBuild`), `engine/pose.mjs` (`poseLeaves`, `emergenceHeight`). They import nothing outside `engine/` except `sim/rng.mjs`.
+
+**Species definition:** a plain object. Amounts are arrays with one number per entry of `resources`.
+
+```
+{ name, resources: ['energy'],
+  absorb_max: [E/s], reserve_max: [E], phyllochron_s, shoot_lean_deg,
+  organs: { leaf: { cost: [E], upkeep: [E/s], wilt_s, fade_s, transfer_share, variants,
+                    reference: { sheath_m, blade_m, elongation_age } } },
+  axiom(draw) -> Build,
+  rules: { <kind>: (symbol, ctx) -> Build | null } }
+```
+
+- `cost` and `upkeep` are for a leaf of size 1; a leaf symbol's own are these times its `size` (at most 1).
+- `Build` is `{ action, weight, cost, produce(draw) -> Symbol[] }`. `draw()` gives the plant's next number in [0, 1). A paid build replaces its symbol by the produced ones: that is the rewriting step.
+- `ctx` is `{ species, time, shoot, newestRank, newestBirth }`: plant time in s, and the symbol's shoot with the rank and birth time of its newest leaf.
+
+**Symbols** (`kind` and parameters). The engine knows `S`, `L`, `[` and `]`; every other kind belongs to the species and must have a rule.
+- `S` shoot: `order` (0 is the main shoot), `base` [x, y, z] m, `azimuth`, `splay` (rad from vertical).
+- `L` leaf: `rank`, `size`, `azimuth`, `angle_offset`, `scale`, `sheath_m` (own full sheath length), `phase`, `variant`. The engine adds `birth`, `health`, `credit`, `death` and a sequence number.
+- A shoot's symbols run from its `S` to the end of its bracket; a side shoot sits in brackets inside its parent's part.
+
+**Step:** `stepPlant(plant, species, taken, dt)` changes the plant in place and returns `{ consumed, births, deaths }` (`consumed` per resource). In order:
+1. Add `taken` to the reserve and `dt` to the plant's time.
+2. Pay upkeep for `dt`, youngest leaf first over the whole plant (GE12), each from its own credit, then from the reserve. A leaf's missed fraction is the unpaid part of its upkeep.
+3. In each shoot, the oldest living leaf loses `dt / wilt_s` times the largest missed fraction among the shoot's living leaves (GE30). Health never rises (GE31).
+4. A leaf at health 0 dies: `transfer_share` of its cost and its remaining credit go on as in GE37, the rest is consumed. It stays in the string, fading over `fade_s`, and is then removed.
+5. A shoot without living leaves loses its species symbols (apex, buds) and never grows again; its side shoots live on. A plant without living leaves is dead: what it still holds is consumed, it demands nothing, and it is `gone` once its last leaf has faded.
+6. Build (GE29): `chooseBuild` until nothing is legal or the chosen build cannot be paid. The choice is kept between steps.
+
+- `demand(plant, species, dt)` is, per resource, `min(absorb_max * dt, max(0, reserve_max - reserve) + upkeep of the living leaves * dt)`; the caller passes what the ground gave.
+- `createPlant(species, seed, energy)` pays and builds the axiom at once, so a plant always starts with a leaf; it throws if `energy` cannot pay.
+- **Energy:** `plantEnergy` = reserve + credits + costs of the living leaves. For every step `taken = change of plantEnergy + consumed`.
+
+**Pose:** `poseLeaves(plant, species, alpha, plantIndex, out, index)` writes every leaf of the string from record `index` on and returns the next index. `alpha` in [0, 1] runs from the state before the last step to the state after it, so nothing jumps when a step lands: ages, health and fade are interpolated, and a leaf not yet born at that moment is not written.
+- `age` is seconds since birth / `phyllochron_s`. Extension `e = smoothstep(age / elongation_age)`. Own sheath `sheath_m * e`; `sheath_offset = own sheath - scale * reference.sheath_m * e`.
+- `enclosed = h - own sheath`, with `h` the emergence height of `emergence_heights` in `dev/plant/grass_geometry.py`, over the older leaves of the shoot, dead ones weighted by 1 - fade.
+- A shoot leans outward along its azimuth by `shoot_lean_deg` times 1 minus the average health of its leaves, each weighted by `e * (1 - fade)` so births and removals do not make it jump (GE14). The axis never points below horizontal.
+- Side shoots are rooted at their own base and do not lean with their parent.
+
 ### 2.1 Engine (Sonnet, wave 1)
 
 - **Owns:** new `engine/`, new `cobeart-app/test/glade-engine-*.test.js`
-- **Scope:**
-  - A plant's string of symbols with parameters and branches, rewritten by the species' rule functions (GE5).
-  - The decision step: collect legal places, filter by what the plant can afford, draw by weight (GE9). It sits behind its own function, so the economy can replace it.
-  - Upkeep youngest first, starvation, energy transfer, leaf death and plant death (GE12, GE13, GE16).
-  - A pass that turns the string into anchors, directions and shoot lean for the organ renderer (GE14).
-  - Species validation (GE6).
-- **Must pass:** tests for: the same seed gives the same plant; energy is conserved, counting upkeep and transfer; the size settles under constant supply and grows with a higher absorption limit; under starvation the oldest leaf dies first and a dead leaf never recovers; a fed plant grows new leaves after losing some; different seeds give different structures; each kind of faulty definition is rejected with the species and field named. A timing of 3,500 plants is in the report.
+- **Scope:** the interface above, with a small test species inside the tests. `validateSpecies` throws `SpeciesError` naming the species and the field (GE6), for missing, unknown, non-finite and out-of-range fields, arrays of the wrong length, missing or non-function rules, and `reserve_max` below the leaf's `cost`. A rule that returns a bad build (no positive cost, a cost above `reserve_max`, a negative weight, a produced symbol without a rule or with a non-finite parameter) throws `SpeciesError` too.
+- **Must pass**, as tests over at least 10 seeds where randomness matters:
+  - The same seed and feeding give the same string and records; different seeds give different strings.
+  - The energy equation holds for every step to 1e-9 through growth, starvation, recovery and death, with varying `dt` and partly served demand.
+  - Under constant supply the living size settles within 10% of `absorb_max / upkeep`, and doubles when `absorb_max` doubles.
+  - Weights matter: the average number of shoots is clearly higher with a side-shoot weight of 1 than with 0.03. A chosen build is kept until paid, and drawn again after its place is gone.
+  - Starvation: in every shoot leaves die in birth order; at any moment at most one living leaf per shoot has health below 1; damage stays after feeding resumes; a dead leaf never recovers; a plant that lost leaves grows new ones once fed.
+  - Transfer: exact amounts in a case computed by hand, with and without a younger leaf.
+  - The string stays bounded over 10 minutes of alternating feeding and shortage.
+  - Pose: records equal those of `writeLeaf` for the same values; `emergenceHeight` reproduces `enclosed_m` of every leaf in `dev/organ/clump.json` (1e-6); sampled at 60 Hz with steps at 6 Hz, through births, deaths and removals, no value of a leaf jumps.
+  - Each kind of faulty species and faulty build is rejected with the species and field named.
+  - `npm test` and fitness. The report gives step and pose times for 3,500 full plants of about 30 leaves.
 
 ### 2.2 Grass species and single-plant page (Sonnet, wave 2)
 
-- **Owns:** new `species/grass.mjs`, new `dev/plant.html`
-- **Scope:** the grass definition, starting from the values in `dev/lpy/grass.lpy` (angles, sizes, tiller positions, jitters). The page grows one plant or a row of seeds, with sliders for the species values, energy supply, speed, seed and wind, and shows the string and the plant's reserve.
-- **Must pass:** clean console; screenshots of growth, full size, starvation and recovery for several seeds, next to today's grass at similar sizes.
+- **Owns:** new `species/grass.mjs`, new `dev/plant.html`, new `cobeart-app/test/glade-species-*.test.js`
+- **Scope, species:** `GRASS_VALUES` (metadata like `PARAMS`: key, default, range, step, unit, description), `GRASS_RATES` (`standing`: `absorb_max` 0.15, `upkeep` 0.15 per E of leaf, `phyllochron_s` 0.33; `walking`: 1.5, 1.5, 0.17) and `createGrass(values)`, which returns a validated species.
+  - Angles, sizes, rank progression, shoot positions and jitters come from `dev/lpy/grass.lpy`. A leaf's `size` is its unjittered blade length over 0.20 m; the jitter changes its look, not its cost.
+  - Kinds `A` (apex: offers the next leaf once the newest is one phyllochron old; produces leaf, bud, apex) and `B` (bud in a leaf's axil: offers a side shoot once the shoot has `TILLER_DELAY` = 3 younger leaves; dies with its leaf).
+  - A side shoot's base is its parent's base moved by the crown radius along its azimuth. Weights: leaf 1, side shoot 0.1, times 0.5 per generation.
+- **Scope, page:** one plant or a row of seeds; sliders for the species values, supply (0 to 1 of demand), speed, seed and wind; buttons for standing, walking and restart; top and oblique view with zoom; the string, reserve, leaf and shoot counts and energy of the selected plant; a switch that shows today's grass beside it. Species sliders act on the living plant.
+- **Must pass:** species tests (valid definition, about 30 leaves at the default rates, every slider's ends valid or rejected with a clear message); clean console; screenshots of growth, full size, starvation and recovery for several seeds, next to today's grass at similar sizes.
 
 **Phase gate:** the user judges the plant and its variety on the page.
-
-**Open for the grill:** reserve size and what a seed starts with; how leaf cost, upkeep and the absorption limit relate to today's unit (1 E is one grown plant); weights for leaves against shoots; what a half-built organ does when energy runs out; how the engine hands leaves to the renderer (one reused `LeafRecord` passed to `writeLeaf`, or typed-array columns packed by an adapter, given GE3).
-
-**From Phase 1:** `writeLeaf(out, index, leaf, plant, variant, limits)` in `render/organ/leaf-layout.mjs` is the entry point for the anchor pass of 2.1. It rejects undefined and non-finite values with the field name, but writes `null` as 0. `dev/organ-bench.html` is an example of feeding the renderer.
 
 ## Phase 3: Engine-grown grass in Glade
 
@@ -178,12 +239,14 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 
 **Phase gate:** the user plays both presets, still and moving, and tunes them. The orchestrator updates the Glade paragraph of `CLAUDE.md`.
 
+**From Phase 2:** `stepPlant` changes a plant in place, while the simulation's step copies `prev` into `next`; decide how engine plants fit the double buffer.
+
 **Open for the grill:** how the presets' rates (`r`, `r_maintain`, `decline_rate`) map to species values and what still differs between walking and standing.
 
 ## Deferred (not in this roadmap)
 
 - **Next roadmap: a flowering species,** the first with competing organ types and with an organ that changes shape as it opens and withers.
-- **Later: the economy** as the decision rule, more resources (leaf sugar, others in the ground), dormancy.
+- **Later: the economy** as the decision rule, replacing the draw and the saving of GE29 with discounted project values, more resources (leaf sugar, others in the ground), dormancy.
 - **Painted textures** from the user (GE19).
 - **Carried over from GG:** wind gust tuning and hand-driven wind; the wind clock's loss of precision over long runs; on-site size, spacing, `foot_role`, `R` and `input_power`; spacing once more species exist; both feet, audio, an ellipsoid foot field, automatic preset switching.
 

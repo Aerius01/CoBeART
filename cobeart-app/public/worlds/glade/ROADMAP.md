@@ -18,7 +18,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 - **Worktree base:** `.claude/settings.local.json` sets `worktree.baseRef: "head"` (verified 2026-12-22).
 - **Ports:** `3000 + 100 * phase + wp` (GG 1.3 uses 3103); 3000 is the orchestrator's. Start a hub with `PORT=<port> node server.js` from `cobeart-app/` (there is no `electron/server.js`) and stop it by PID.
 - **Worktrees:** run `npm ci` in the worktree's `cobeart-app/` before tests or a hub. `dev/out/` is gitignored, so bakes and references there exist only in the main checkout.
-- **Playwright:** screenshots go under the repo's `.playwright-mcp/`. It renders WebGL in software and can stop delivering animation frames under load; its frame rates mean nothing. Frame time is measured by the user in Brave.
+- **Browser checks:** the Playwright MCP browser does not start on this machine (its browser is not installed). Use `playwright-core` from the npx cache with headless Chromium and `--use-angle=gl-egl --ignore-gpu-blocklist`, which renders on the Intel GPU. Software rendering (SwiftShader) fails `grass-check.html` at 3e-4 against its 1e-5 tolerance, on old and new code alike. Screenshots go under the repo's `.playwright-mcp/`. Frame time that counts is measured by the user in Brave.
 - **Browser target:** Chromium only (GP G67).
 - **Files no WP edits:** `ROADMAP.md`, `BRIEF.md`, `CLAUDE.md`.
 - **Gate commands**, from the repo root unless noted, each capped with `timeout`:

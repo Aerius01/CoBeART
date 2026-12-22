@@ -156,7 +156,7 @@ Spawning runs after the plant exchange, so a new plant is first fed on the next 
 - rotation: 0 to 360 degrees
 - sway frequency
 
-**Wind** (GG9): a global wind with travelling gusts bends each clump through a damped spring; lean and lean velocity belong to the plant, not to its pool slot. `wind_speed_mps`, `wind_direction_deg` and `gust_mps` are parameters shared by both presets (GG13); the other values are constants. `W` switches the wind on and off; off means zero wind, so clumps settle upright. It is off at start (GG14).
+**Wind** (GG9): a global wind with travelling gusts bends each clump through a damped spring; lean and lean velocity belong to the plant, not to its pool slot. `wind_speed_mps`, `wind_direction_deg` and `gust_mps` are parameters shared by both presets (GG13); the other values are constants. `W` switches the wind on and off, faded over 1 s, because the leaves follow the current wind directly and would otherwise snap; off means zero wind, so clumps settle upright. It is off at start (GG14). The wind blows on through a reset.
 
 **Debug view:** `E` toggles the energy field under the plants. The cell grid is uploaded as an `R32F` texture and drawn on a colour ramp from 0 to `E_cap`, with a separate tint for the soft-cap overshoot.
 
@@ -238,8 +238,8 @@ public/worlds/glade/
   assets/           the grass bake
   vendor/           lil-gui (ES module)
   sim/              field, plants, state, rng and one simulation step (pure)
-  render/           WebGL2 renderer: context, heatmap, view matrices
-  render/grass/     grass renderer and shader, VAT loader, wind, per-plant instance values
+  render/           WebGL2 renderer: context, heatmap, view matrices, program linking
+  render/grass/     grass renderer and shader, VAT loader, wind, per-plant wind state, instance layout
   dev/              how the bake is made and checked, and the demo pages; runtime code never imports it
 test/glade-*.test.js   node --test on the pure modules
 ```

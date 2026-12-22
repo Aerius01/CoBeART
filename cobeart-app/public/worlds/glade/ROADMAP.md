@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GG`. Scope: draw Glade's plants as the 3D grass built by the plants roadmap, driven by the existing energy simulation, so the user can judge the look and find by eye how many clumps look full. Decisions are numbered `GG1`, `GG2` and so on.
 
-**Status (2026-12-22):** Phase 1 in progress on `gg-1-grass-in-world`, from `6b18318`.
+**Status (2026-12-22):** Phase 1 built, reviewed and green on `gg-1-grass-in-world`; waiting for the user to play with it before the merge to `main`. **Next: Phase 2**, from the merged tip of `main`.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. When it and this file disagree, fix the brief first. It still describes sprites; Phase 1 updates it before its WPs start.
@@ -22,7 +22,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 - **Browser target:** Chromium only (GP G67).
 - **Files no WP edits:** `ROADMAP.md`, `BRIEF.md`, `CLAUDE.md`.
 - **Gate commands**, from the repo root unless noted, each capped with `timeout`:
-  - `cd cobeart-app && npm test` (161 pass on 2026-12-22, about 10 s)
+  - `cd cobeart-app && npm test` (182 pass after Phase 1, about 10 s)
   - `node scripts/fitness.mjs` and `node --test scripts/fitness.test.mjs` (0 violations, 16 pass)
   - `~/miniconda3/envs/lpy/bin/python -m pytest` on `dev/lpy/tests`, `dev/plant/tests` and `dev/vat/tests`, when a phase touches the shader, the VAT loader or the paths they use
   - `~/miniconda3/envs/splat-env/bin/python -m flake8` on `dev/lpy`, `dev/vat` and `dev/plant`, when Python changes
@@ -152,6 +152,18 @@ At the end of this phase Glade draws 3D grass from the live simulation, and the 
 
 ## Phase 2: Tune it to look full
 
+**Carry-over from Phase 1:**
+- The mouse sends z = 100 mm, so its power is 70% of a foot at z = 0 (`(1 - z²/R²)³`). Plants held under the mouse at the starting values, seed 1, button released after 30 s:
+
+  | Preset | Foot | Spacing (mm) | 5 s | 15 s | 30 s | Empty after release |
+  |---|---|---|---|---|---|---|
+  | walking | still | 60 / 100 / 150 | 260 / 154 / 96 | 281 / 268 / 217 | 280 / 280 / 270 | 2.7 / 6.3 / 14.3 s |
+  | walking | moving | 60 / 100 / 150 | 294 / 228 / 132 | 280 / 265 / 247 | 267 / 278 / 272 | 3.4 / 5.8 / 10.7 s |
+  | standing | still | 60 / 100 / 150 | 808 / 371 / 188 | 2,526 / 1,103 / 551 | 4,459 / 1,889 / 926 | 43 / 63 / over 70 s |
+  | standing | moving | 60 / 100 / 150 | 1,103 / 530 / 273 | 3,853 / 1,653 / 822 | 5,417 / 2,185 / 1,055 | 41 / 61 / over 70 s |
+- GPU time on this machine's Intel GPU in headless Chromium, for orientation only: about 10 ms at 2,400 plants (1920 x 1080), so growth bands are likely needed unless Brave shows less. CPU: the simulation step takes about 4 ms per frame there, half of it in `spill`, which rescans the whole grid every substep; start there if CPU time ever matters.
+- Structure ideas to take up only if `main.mjs` grows: move the preset session (`storedPresets`, `switchPreset`, `presetsJson`) into its own module; rename the `field` variable in `main.mjs` to `grass`.
+
 At the end of this phase both presets have starting values the user chose by eye, and the frame rate holds at them.
 
 **Open for the phase grill** (after the user has played with Phase 1):
@@ -168,6 +180,7 @@ At the end of this phase both presets have starting values the user chose by eye
 ## Deferred (not in this roadmap)
 
 - **Wind:** gust tuning, then hand-driven wind from OptiTrack.
+- **On site, long runs:** the shader's wind clock is a 32-bit float that never wraps, so leaf flutter gets coarser with page time (about 0.8 degrees of error after 8 h, 4 after 24 h, calculated). A daily reload clears it; the full fix is to quantise the leaf phase so the clock can wrap.
 - **On site:** size and spacing at projector scale, `foot_role`, `R` and `input_power` against the marker mount, and the site machine's GPU.
 - **Forb (second species):** GP G71 to G75, G78 and G79.
 - **From the GL roadmap:** both feet, audio, an ellipsoid foot field, automatic switching between the presets, per-plant brightness variation (dropped with the sprites; it needs a free instance slot).
@@ -175,3 +188,13 @@ At the end of this phase both presets have starting values the user chose by eye
 ## Outcomes
 
 One subsection per phase: commit ids, test results, decisions, lessons, and the next phase's base commit.
+
+### Phase 1: Grass in the world (2026-12-22)
+
+- **Commits** on `gg-1-grass-in-world` from `6b18318`: WPs `d81fd8c` (1.1), `cbfec5c` (1.2), `7d841c2` (1.3); review fixes `c6121d8`, `93fbd27`, `181e910`, `a1fc840`, `d0c1aa5`, `bf3a807`. All on Sonnet.
+- **Gate:** `npm test` 182, fitness 0 violations and 16 pass, Python 103 + 77 + 57, flake8 clean, `grass-check.html` 10/10 on the Intel GPU, host page walkthrough with the mouse in both presets.
+- **Decisions:** GG12 to GG15 (phase grill).
+- **Counts with GG7 in place** (z = 0, 100 mm) match "Measured before Phase 1" within 8%: walking still 399 at 30 s, standing still 2,135 at 30 s and 2,419 at 60 s.
+- **Review:** correctness round 1 found one defect (gusts jumped on a wind direction change) and leaf tips clipped at the floor; round 2 none; structure removed duplicated instance layout, wind values and GL helpers; optimization made compaction 8 to 10 times and the wind step 2 to 9 times faster; the final round found none.
+- **Fixer models:** my choice was Sonnet for all five fixes, because triage had pinned the change; `jev_fix_model.py` said Opus for the four it could score (reach 0.93 to 0.98, substance about 0). All five landed without rework.
+- **Lessons:** an agent's worktree starts from the HEAD of the folder the orchestrator's shell is in, not from the main checkout; Step 0 caught one wrong base. Pixel comparisons need the GPU, since software rendering differs between two runs of the same code.

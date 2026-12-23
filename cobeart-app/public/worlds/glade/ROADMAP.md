@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GE`. Scope: replace Glade's shared grass recording with plants that grow live, organ by organ, from rules that belong to their species. Ends when engine-grown grass replaces today's grass. Decisions are numbered `GE1`, `GE2` and so on.
 
-**Status (2026-12-23):** Phases 1 and 2 done and merged. Phase 3 is in progress on `ge-3-glade`, from `04c6586`.
+**Status (2026-12-23):** complete. All three phases are merged; engine-grown grass has replaced the old grass. The next roadmap (see "Deferred") starts from `main` at the commit that adds the Phase 3 outcomes.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It describes the engine grass since the start of Phase 3.
@@ -20,14 +20,13 @@ A plant is an economy, an organ is a project it can build, and a species limits 
 - **Worktree base:** `.claude/settings.local.json` sets `worktree.baseRef: "head"`. An agent's worktree starts from the HEAD of the folder the orchestrator's shell is in.
 - **Ports:** `3000 + 100 * phase + wp`; 3000 is the orchestrator's. Start a hub with `PORT=<port> node server.js` from `cobeart-app/` and stop it by PID.
 - **Worktrees:** run `npm ci` in the worktree's `cobeart-app/` before tests or a hub. `dev/out/` is gitignored.
-- **Browser checks:** the Playwright MCP browser is not installed here. Use `playwright-core` from the npx cache with headless Chromium and `--use-angle=gl-egl --ignore-gpu-blocklist`. This laptop gives every program the Intel GPU unless it asks for the NVIDIA RTX 4070, so set `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` for speed figures and check the GPU name. Software rendering fails `grass-check.html`. Screenshots go under the repo's `.playwright-mcp/`. The frame time that counts is measured by the user in Electron on the NVIDIA GPU (`npm start` asks for it); the Brave Snap could not be shown to use that GPU. A window hidden with `show: false` draws no frames.
+- **Browser checks:** the Playwright MCP browser is not installed here. Use `playwright-core` from the npx cache with headless Chromium and `--use-angle=gl-egl --ignore-gpu-blocklist`. This laptop gives every program the Intel GPU unless it asks for the NVIDIA RTX 4070, so set `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` for speed figures and check the GPU name. Screenshots go under the repo's `.playwright-mcp/`. The frame time that counts is measured by the user in Electron on the NVIDIA GPU (`npm start` asks for it); the Brave Snap could not be shown to use that GPU. A window hidden with `show: false` draws no frames.
 - **Browser target:** Chromium only (GP G67).
 - **Files no WP edits:** `ROADMAP.md`, `BRIEF.md`, `CLAUDE.md`.
 - **Gate commands**, from the repo root unless noted, each capped with `timeout`:
   - `cd cobeart-app && npm test`
   - `node scripts/fitness.mjs` and `node --test scripts/fitness.test.mjs`
-  - `~/miniconda3/envs/lpy/bin/python -m pytest` on `dev/lpy/tests`, `dev/plant/tests` and `dev/vat/tests` when Python tools change
-  - `~/miniconda3/envs/splat-env/bin/python -m flake8` on `dev/lpy`, `dev/vat` and `dev/plant` when Python changes
+  - `~/miniconda3/envs/splat-env/bin/python -m pytest` on `dev/organ/tests` and `dev/vat/tests`, and `-m flake8` on `dev/organ` and `dev/vat`, when Python tools change
 
 ### Constraints every agent follows
 
@@ -314,12 +313,9 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 
 **Phase gate:** the user plays both presets, still and moving, and tunes them. The orchestrator updates the Glade paragraph of `CLAUDE.md`.
 
-**From Phase 2, still open:**
-- Measure step and pose with plants grown together, not one after the other: interleaved memory doubled the cost.
+**Still open after Phase 3:**
 - New leaves come at whole engine steps, so changing the step length changes growth rates in jumps of `phyllochron_s`.
-- Posing and uploading can be skipped for plants whose leaves are all mature and unchanged (GE22). Only if 3.1's figures ask for it.
 - At `leaf_rise_mm` 20 with few side shoots, long older sheaths can hide whole blades (up to 11% of mature leaves); the defaults show none.
-- The 40-vertex leaf (GE43) cost 2.7 ms GPU at 3,500 plants against 1.65 for 24 vertices (RTX 4070, headless Chromium, 2100x2100, 4x MSAA, wind on, timer patched to drain).
 
 ## Deferred (not in this roadmap)
 
@@ -328,6 +324,9 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 - **Later: the economy** as the decision rule, replacing the draw and the saving of GE29 with discounted project values, more resources (leaf sugar, others in the ground), dormancy.
 - **Painted textures** from the user (GE19).
 - **Carried over from GG:** wind gust tuning and hand-driven wind; the wind clock's loss of precision over long runs; on-site size, spacing, `foot_role`, `R` and `input_power`; spacing once more species exist; both feet, audio, an ellipsoid foot field, automatic preset switching.
+
+- **From the Phase 3 reviews, for the flowering species:** turn `GLSL_WIND` into a function once a second organ shader exists; put the seed energy on `Species` (`spawn` reads it from `params.grass`).
+- **On-site tuning of both presets** in the arena (the user, 2026-12-23).
 
 ## Outcomes
 
@@ -383,3 +382,26 @@ At 5,000 clumps the 24-vertex leaf took 2.25 ms at 185 fps. Rewriting all record
 - Jev flagged both first WPs `opus`; Sonnet with stronger checks did them well. Fixer check: fix 1 `opus` (substance 0.00, reach 0.98, hidden 0.08), fix 2 `opus` (0.01, 0.91, 0.06), fix 5 `judge` (0.00, 0.61, 0.15); my prior choice was Sonnet each time, and all went well. Fixes 3, 4 and 6 and WPs 2.3 and 2.4 were not checked with it.
 
 **Phase 3 starts** from `main` at the commit that adds this section.
+
+### Phase 3 (2026-12-23): merged, roadmap complete
+
+**Commits:** `9f284a9` decisions and brief; `5bfffe8` 3.1; `1c6407d` 3.2; `16a4c9a` and `aee9e44` docs; fixes `c3a2eb8`, `f3e7f6d`, `9b2dde6`, `fb5d347`.
+
+**Checks on `fb5d347`:** npm 222, fitness 0 violations and its 16 tests, root pytest 243, Glade dev pytest 83, flake8 clean; `organ-check.html` passes.
+
+**The user's verdict:** looks great in both presets. The starting values (GE44) stay; tuning follows in the arena.
+
+**Behaviour:** standing 30 s gives 3,030 plants with r90 2.83 m. A walked trail is mostly sprouts about 10 s after the foot leaves and bare by 30 s.
+
+**Speed** (headless Chromium, RTX 4070, 2100x2100, wind on, 3,580 plants, 112,500 leaves, before the last two speedups): 60 fps, CPU 8.8 ms mean and 11.4 p95, GPU 4.0 ms. No readout from Electron was recorded.
+
+**Reviews:** stages A and D found no defect.
+- Fixed: two tests that did not check their claim; duplicated pool, step-rate and variant code; the multi-row texture layout; a burst of slow steps when the first leaf went hungry (V8 replaced the leaves' memory layout, now fixed by `LAYOUT_LEAF`); shoot sine and cosine stored in the snapshot.
+- Measured and rejected: skipping plants that no longer change (GE22). It gave no measurable gain in Chromium.
+- Left as is: `absorb_max`, `upkeep` and `leaf_cost` have valid settings that slow the page badly, since GE8 allows no size limit (walking with `upkeep` 0.02: 33 ms per step).
+
+**Lessons:**
+- Let reviewers try each proposal on a scratch copy and measure it: applying the result was then mechanical.
+- Rounding in a tested value can hide a wrong formula: choose inputs that make every term exceed the rounding step.
+- Check with `ss -ltnp` that an agent's hub is stopped; one report said so wrongly.
+- Jev flagged 3.1 and 3.2 `opus` (hidden bug 0.78, 0.83); Sonnet with stronger checks did both well. Fixers, all Sonnet and all fine: fix 1 `judge` (substance 0.13, reach 0.58, hidden 0.12), fix 2 `opus` (0.02, 0.98, 0.50), fix 3 `opus` (0.00, 0.82, 0.28).

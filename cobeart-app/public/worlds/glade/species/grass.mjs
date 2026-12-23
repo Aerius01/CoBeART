@@ -48,7 +48,7 @@ export const GRASS_VALUES = Object.freeze([
 /** The values that differ between the two presets; `standing` equals the defaults (GE39). */
 export const GRASS_RATES = Object.freeze({
   standing: Object.freeze({ absorb_max: 0.15, upkeep: 0.15, phyllochron_s: 0.33 }),
-  walking: Object.freeze({ absorb_max: 1.5, upkeep: 1.5, phyllochron_s: 0.17 }),
+  walking: Object.freeze({ absorb_max: 1.5, upkeep: 1.5, phyllochron_s: 0.16 }),
 });
 
 /** What the grass's own symbols build, for readouts. */

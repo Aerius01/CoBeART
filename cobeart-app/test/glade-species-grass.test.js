@@ -138,9 +138,9 @@ test('a full plant at the default rates has about 30 leaves', async () => {
   for (const plant of plants) assert.ok(Math.abs(sizeE(plant, values) - 1) < 0.1);
 });
 
-test('90% of full size takes 10 to 20 s standing and 2.5 to 6 s walking', async () => {
+test('90% of full size takes 10 to 20 s standing and 2 to 6 s walking', async () => {
   const m = await load();
-  for (const [preset, least, most] of [['standing', 10, 20], ['walking', 2.5, 6]]) {
+  for (const [preset, least, most] of [['standing', 10, 20], ['walking', 2, 6]]) {
     const values = { ...m.grassDefaults(), ...m.GRASS_RATES[preset] };
     const species = m.createGrass(values);
     const times = ten.map((seed) => {
@@ -155,6 +155,27 @@ test('90% of full size takes 10 to 20 s standing and 2.5 to 6 s walking', async 
     console.log(`${preset}: 90% of full size after ${Math.min(...times).toFixed(2)} to ` +
       `${Math.max(...times).toFixed(2)} s, mean ${mean(times).toFixed(2)} s`);
     for (const time of times) assert.ok(time >= least && time <= most, `${preset}: ${time} s`);
+  }
+});
+
+test('walking with a full reserve starts a new leaf on every shoot at every step', async () => {
+  const m = await load();
+  const values = { ...m.grassDefaults(), ...m.GRASS_RATES.walking };
+  const species = m.createGrass(values);
+  for (const seed of ten) {
+    const plant = m.createPlant(species, seed, [values.seed_energy]);
+    for (let step = 0; step < 12; step++) {
+      const before = new Map(plant.shoots.map((shoot) => [shoot.symbol, shoot.leaves.length]));
+      // More than the real reserve holds, so that no shoot ever waits for energy.
+      plant.reserve[0] = 100;
+      m.stepPlant(plant, species, [0], DT);
+      for (const shoot of plant.shoots) {
+        const had = before.get(shoot.symbol);
+        if (had === undefined) continue;
+        assert.equal(shoot.leaves.length, had + 1, `seed ${seed} step ${step} order ${shoot.symbol.order}`);
+      }
+    }
+    assert.ok(plant.shoots.length > 1, `seed ${seed}`);
   }
 });
 

@@ -73,6 +73,8 @@ const ROUND_RANKS_SIDE = 2;
 /** A round stands this many crown spacings further out than the one before, so that its stems stay clear. */
 const ROUND_STEP = 0.5;
 const M_PER_MM = 0.001;
+/** Keeps the weight of a very old shoot's leaf from rounding to 0, which would end its growth. */
+const MIN_LEAF_WEIGHT = 1e-300;
 const rad = (deg) => (deg * Math.PI) / 180;
 const SPLAY_RAD = rad(12);
 const SPLAY_JITTER_RAD = rad(4);
@@ -209,7 +211,7 @@ export function createGrass(values) {
     rules: {
       A: ({ rank }, ctx) => (ctx.newestAge < 1 - AGE_TOLERANCE ? null : {
         // A weight, not a limit (GE8): an old shoot that is alone in offering still grows.
-        action: 'leaf', weight: v.leaf_weight * v.ageing_factor ** ranksPastPlateau(rank),
+        action: 'leaf', weight: Math.max(MIN_LEAF_WEIGHT, v.leaf_weight * v.ageing_factor ** ranksPastPlateau(rank)),
         cost: cost(rank, ctx.shoot.order),
         produce: (draw) => leafWithBud(draw, rank, ctx.shoot, leafRise_m),
       }),

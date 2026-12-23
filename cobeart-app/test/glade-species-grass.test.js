@@ -163,6 +163,8 @@ test('an apex past rank 5 offers its leaf with less weight', async () => {
   for (const [rank, weight] of [[2, 1], [5, 1], [6, 0.6], [8, 0.216]]) {
     close(species.rules.A({ kind: 'A', rank }, ctx).weight, weight, `weight of the leaf of rank ${rank}`);
   }
+  const fast = m.createGrass({ ...m.grassDefaults(), ageing_factor: 0.1 });
+  assert.ok(fast.rules.A({ kind: 'A', rank: 1000 }, ctx).weight > 0, 'a very old shoot still offers');
 });
 
 /** The side shoot of the bud of rank `rank` at azimuth 0.2, built with every draw equal to `u`. */

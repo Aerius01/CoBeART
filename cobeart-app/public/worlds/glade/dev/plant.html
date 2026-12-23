@@ -240,7 +240,9 @@ async function start() {
   byId('goneRestart').onclick = () => restart();
 
   // Drag to turn and, in the oblique view, to raise or lower the camera; wheel to zoom.
-  canvas.addEventListener('pointerdown', (e) => canvas.setPointerCapture(e.pointerId));
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button === 0) canvas.setPointerCapture(e.pointerId);
+  });
   canvas.addEventListener('pointermove', (e) => {
     if (!canvas.hasPointerCapture(e.pointerId)) return;
     const turn = params.turn_deg + e.movementX * DRAG_DEG_PER_PX;

@@ -17,7 +17,6 @@ from decline import cross, rotate, smoothstep, to_tiller_frame, unit
 Vec3 = tuple[float, float, float]
 UV = tuple[float, float]
 Quad = tuple[int, int, int, int]
-Triangle = tuple[int, int, int]
 Row = list[Vec3]
 UP: Vec3 = (0.0, 0.0, 1.0)  # normal of a vertex with no face area (zero-width leaves); oct16 needs one
 
@@ -86,7 +85,6 @@ class GeometryParams:
 class Leaf:
     """The values of one leaf that shape its surface."""
     attach: Vec3     # the collar on the shoot axis
-    direction: Vec3  # unit initial blade direction
     azimuth_rad: float
     angle_from_axis_rad: float
     sheath_length_m: float
@@ -186,7 +184,7 @@ def wrap_angle(radius: float, blade_width: float, p: GeometryParams) -> float:
     return closed if radius * closed <= cap else cap / radius
 
 
-def leaf_rows(leaf: Leaf, tiller: Tiller, collar_radius: float, twist: float, p: GeometryParams,
+def leaf_rows(leaf: Leaf, tiller: Tiller, collar_radius: float, p: GeometryParams,
               emergence_m: float | None = None) -> LeafRows:
     """The continuous surface of one leaf from its values, its shoot and its collar wrap radius.
 
@@ -200,9 +198,9 @@ def leaf_rows(leaf: Leaf, tiller: Tiller, collar_radius: float, twist: float, p:
     - the blade runs straight up the axis, wrapped at collar_radius, from the collar to the emergence point (the band
       from the last sheath row to blade row 0, at most the blade's length), then over its free length: blade row i
       sits at free fraction s_i (blade_row_fractions), the midrib follows midrib_direction(s) from the outer wall
-      (midpoint rule between rows), the cross-section is twisted by twist * s and opens from the wrap to the curl and
-      outline by collar_open_blend b: arc angle lerp(wrap, curl, b), radius lerp(collar_radius, curl radius, b^2) (the
-      margins first slide around the stem), the arc no wider than lerp(wrap width, blade width, b).
+      (midpoint rule between rows), the cross-section opens from the wrap to the curl and outline by collar_open_blend
+      b: arc angle lerp(wrap, curl, b), radius lerp(collar_radius, curl radius, b^2) (the margins first slide around
+      the stem), the arc no wider than lerp(wrap width, blade width, b).
     """
     axis = unit(tiller.direction)
     side = leaf_side(leaf, tiller)
@@ -226,7 +224,6 @@ def leaf_rows(leaf: Leaf, tiller: Tiller, collar_radius: float, twist: float, p:
     blade = []
     for i, s in enumerate(fractions):
         d = midrib_direction(axis, side, leaf.angle_from_axis_rad, leaf.arch_rad, s, p)
-        wside = rotate(inward, d, twist * s)
         blend = collar_open_blend(s, leaf.unroll, p)
         theta = lerp(wrap, curl_angle(s, p), blend)
         blade_width = leaf_width(width, s, p)
@@ -235,7 +232,7 @@ def leaf_rows(leaf: Leaf, tiller: Tiller, collar_radius: float, twist: float, p:
         radius = lerp(collar_radius, blade_width / curl_angle(s, p), blend * blend)
         if theta > 0.0:  # a zero-width (collapsed) leaf has no arc to bound
             radius = min(radius, lerp(wrap * collar_radius, blade_width, blend) / theta)
-        blade.append(_arc_row(path, d, wside, theta, radius, p))
+        blade.append(_arc_row(path, d, inward, theta, radius, p))
         if i < p.blade_segments:
             s_mid = 0.5 * (s + fractions[i + 1])  # midpoint rule between rows
             path = _add(path, midrib_direction(axis, side, leaf.angle_from_axis_rad, leaf.arch_rad, s_mid, p),

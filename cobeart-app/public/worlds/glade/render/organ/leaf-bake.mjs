@@ -1,5 +1,5 @@
 // Consumer side of the single-leaf bake and its textures: the checks, the parameters the leaf shader needs, the
-// stage lookup and the texture layouts. Pure module: no DOM, no WebGL, testable in node.
+// stage lookup and the stage texture. Pure module: no DOM, no WebGL, testable in node.
 
 /** @typedef {import('../vat.mjs').Vat} Vat */
 /** @typedef {import('../vat.mjs').VatBlock} VatBlock */
@@ -136,51 +136,6 @@ export function leafStagePair(lookup, age) {
   const at = Math.min(Math.max((age - lookup.first) * lookup.perStage, 0), lookup.last);
   const i0 = Math.floor(at);
   return { i0, i1: Math.min(i0 + 1, lookup.last), w: at - i0 };
-}
-
-/**
- * @typedef {object} VertexTextureLayout
- * @property {number} width texels per row
- * @property {number} rowsPerStage rows one stage spans (1 when vertexCount fits in a row)
- */
-
-/**
- * Layout of a vertex-stage texture under a texture size limit: vertex i of stage k sits at
- * (i % width, k * rowsPerStage + floor(i / width)). Throws a named Error when no layout fits.
- * @param {number} vertexCount
- * @param {number} stageCount
- * @param {number} maxSize MAX_TEXTURE_SIZE
- * @returns {VertexTextureLayout}
- */
-export function vertexTextureLayout(vertexCount, stageCount, maxSize) {
-  const rowsPerStage = Math.ceil(vertexCount / maxSize);
-  const width = Math.ceil(vertexCount / rowsPerStage);
-  if (rowsPerStage * stageCount > maxSize) {
-    throw new Error(`leaf bake: ${vertexCount} vertices x ${stageCount} stages need ${rowsPerStage * stageCount} ` +
-      `texture rows, above MAX_TEXTURE_SIZE ${maxSize}; bake a leaf with fewer vertices or stages`);
-  }
-  return { width, rowsPerStage };
-}
-
-/**
- * A stage-major vertex block (`perVertex` values per vertex) padded to `layout`: each stage's run is followed by
- * `width * rowsPerStage - vertexCount` zero texels. Returns `raw` itself when no padding is needed.
- * @template {Uint16Array | Int16Array | Float32Array} T
- * @param {T} raw
- * @param {number} vertexCount
- * @param {number} stageCount
- * @param {number} perVertex
- * @param {VertexTextureLayout} layout
- * @returns {T}
- */
-export function padVertexStages(raw, vertexCount, stageCount, perVertex, layout) {
-  const texels = layout.width * layout.rowsPerStage;
-  if (texels === vertexCount) return raw;
-  const out = /** @type {T} */ (new /** @type {any} */ (raw.constructor)(texels * stageCount * perVertex));
-  for (let k = 0; k < stageCount; k++) {
-    out.set(raw.subarray(k * vertexCount * perVertex, (k + 1) * vertexCount * perVertex), k * texels * perVertex);
-  }
-  return out;
 }
 
 /**

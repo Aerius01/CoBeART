@@ -2,7 +2,7 @@
 // WebGL, so node --test can import it. The functions that take a field mutate only that field.
 import { leafCount } from '../engine/plant.mjs';
 import { poseLeaves } from '../engine/pose.mjs';
-import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from './organ/leaf-layout.mjs';
+import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, leafTop, writePlacement } from './organ/leaf-layout.mjs';
 import { GRASS_WIND, mulberry32, stepPlants } from './wind.mjs';
 
 /** Longest wind step in s, so a stalled frame cannot throw the springs. */
@@ -191,6 +191,7 @@ export function packLeaves(field, plants, species, interval, plantScale) {
   }
   const { records } = field;
   const { sheath_m: sheath, blade_m: blade } = species.organs.leaf.reference;
+  const reach = sheath + blade;
   let next = 0;
   let height = 0;
   for (let i = 0; i < count; i++) {
@@ -199,8 +200,7 @@ export function packLeaves(field, plants, species, interval, plantScale) {
     const end = poseLeaves(plant[i], species, Math.min(1, owed[i] / interval), i, records, next);
     let top = 0;
     for (let o = next * LEAF_FLOATS; o < end * LEAF_FLOATS; o += LEAF_FLOATS) {
-      // Base height, then sheath (at most its offset plus the reference's), enclosed length and blade.
-      top = Math.max(top, records[o + 2] + records[o + 15] + records[o + 3] * (sheath + blade) + records[o + 10]);
+      top = Math.max(top, leafTop(records, o, reach));
     }
     height = Math.max(height, top * mmPerModelMetre);
     next = end;

@@ -123,7 +123,7 @@ vec2 chordChange(float angle, float arch, float extraAngle, float extraArch, flo
 }
 `;
 
-/** octDecode and vertexTexel. Needs SNORM16 and the u_vertexRowWidth, u_vertexRowsPerStage uniforms. */
+/** octDecode. Needs SNORM16. */
 export const GLSL_VAT_FETCH = /* glsl */ `vec3 octDecode(ivec2 e) {
   vec2 f = max(vec2(e) / SNORM16, vec2(-1.0));
   float z = 1.0 - abs(f.x) - abs(f.y);
@@ -131,11 +131,6 @@ export const GLSL_VAT_FETCH = /* glsl */ `vec3 octDecode(ivec2 e) {
     f = (1.0 - abs(f.yx)) * vec2(f.x >= 0.0 ? 1.0 : -1.0, f.y >= 0.0 ? 1.0 : -1.0);
   }
   return normalize(vec3(f, z));
-}
-
-// Texel of vertex vid at a stage (organ/leaf-bake.mjs vertexTextureLayout).
-ivec2 vertexTexel(int vid, int stage) {
-  return ivec2(vid % u_vertexRowWidth, stage * u_vertexRowsPerStage + vid / u_vertexRowWidth);
 }
 `;
 

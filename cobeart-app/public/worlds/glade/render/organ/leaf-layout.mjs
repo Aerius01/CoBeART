@@ -11,6 +11,17 @@
 export const LEAF_FLOATS = 16;
 
 /**
+ * How far above its plant's base the leaf of the record at `o` can reach, in clump m: the base height, then the sheath
+ * (at most its offset plus the reference's), the enclosed length and the blade.
+ * @param {Float32Array} records leaf records
+ * @param {number} o offset of the record in `records`
+ * @param {number} reach m, the reference leaf's sheath plus blade
+ * @returns {number}
+ */
+export const leafTop = (records, o, reach) =>
+  records[o + 2] + records[o + 15] + records[o + 3] * reach + records[o + 10];
+
+/**
  * Floats per plant in the plant table, two RGBA32F texels: x, y (arena mm), rotation (rad), mm per model metre, then
  * lean x, lean y (arena axes, rad), wind x, wind y (arena axes, m/s).
  */

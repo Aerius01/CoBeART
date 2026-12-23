@@ -9,8 +9,7 @@ import {
 } from '../gl.mjs';
 import { decodeBlock } from '../vat.mjs';
 import {
-  LEAF_STAGE_ROWS, LOOK_PARAM_NAMES, checkLeafVat, leafParams, packLeafStages, padVertexStages, stageLookup,
-  vertexTextureLayout,
+  LEAF_STAGE_ROWS, LOOK_PARAM_NAMES, checkLeafVat, leafParams, packLeafStages, stageLookup,
 } from './leaf-bake.mjs';
 import { LEAF_FLOATS } from './leaf-layout.mjs';
 import {
@@ -47,8 +46,8 @@ import {
  */
 
 const UNIFORMS = Object.freeze([
-  'position', 'normal', 'stages', 'plants', 'leafTextures', 'vertexRowWidth', 'vertexRowsPerStage', 'stageFirst',
-  'stagesPerP', 'stageLast', 'plantsPerRow', 'collarBend', 'stemHeight', 'lightDir', 'vCollar', ...VIEW_WIND_UNIFORMS,
+  'position', 'normal', 'stages', 'plants', 'leafTextures', 'stageFirst', 'stagesPerP', 'stageLast', 'plantsPerRow',
+  'collarBend', 'stemHeight', 'lightDir', 'vCollar', ...VIEW_WIND_UNIFORMS,
 ]);
 
 /**
@@ -65,7 +64,10 @@ export function createLeafRenderer(gl, vat, textures) {
   const { vertexCount } = vat;
   const variantCount = textures.variants.length;
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-  const layout = vertexTextureLayout(vertexCount, stageCount, maxSize);
+  if (Math.max(vertexCount, stageCount) > maxSize) {
+    throw new Error(`leaf renderer: ${vertexCount} vertices x ${stageCount} stages do not fit MAX_TEXTURE_SIZE ` +
+      `${maxSize}; bake a leaf with fewer vertices or stages`);
+  }
   const layers = 2 * variantCount;
   const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS);
   if (layers > maxLayers) {
@@ -89,11 +91,8 @@ export function createLeafRenderer(gl, vat, textures) {
   };
   const unpackAlignment = gl.getParameter(gl.UNPACK_ALIGNMENT);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  const rows = layout.rowsPerStage * stageCount;
-  tex2d(LEAF_TEXTURE_UNITS.position, gl.RGB16F, layout.width, rows, gl.RGB, gl.HALF_FLOAT,
-    padVertexStages(block('position').raw, vertexCount, stageCount, 3, layout));
-  tex2d(LEAF_TEXTURE_UNITS.normal, gl.RG16I, layout.width, rows, gl.RG_INTEGER, gl.SHORT,
-    padVertexStages(block('normal').raw, vertexCount, stageCount, 2, layout));
+  tex2d(LEAF_TEXTURE_UNITS.position, gl.RGB16F, vertexCount, stageCount, gl.RGB, gl.HALF_FLOAT, block('position').raw);
+  tex2d(LEAF_TEXTURE_UNITS.normal, gl.RG16I, vertexCount, stageCount, gl.RG_INTEGER, gl.SHORT, block('normal').raw);
   tex2d(LEAF_TEXTURE_UNITS.stages, gl.RGBA32F, stageCount, LEAF_STAGE_ROWS.length, gl.RGBA, gl.FLOAT,
     packLeafStages(vat));
   const plantTexture = texture(LEAF_TEXTURE_UNITS.plants, gl.TEXTURE_2D);
@@ -128,8 +127,6 @@ export function createLeafRenderer(gl, vat, textures) {
     const u = uniformLocations(gl, program, UNIFORMS);
     gl.useProgram(program);
     for (const [name, unit] of Object.entries(LEAF_TEXTURE_UNITS)) gl.uniform1i(u[name], unit);
-    gl.uniform1i(u.vertexRowWidth, layout.width);
-    gl.uniform1i(u.vertexRowsPerStage, layout.rowsPerStage);
     gl.uniform1f(u.stageFirst, lookup.first);
     gl.uniform1f(u.stagesPerP, lookup.perStage);
     gl.uniform1i(u.stageLast, lookup.last);

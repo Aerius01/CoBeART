@@ -35,6 +35,7 @@
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
 import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
+import { checkVariants } from '../render/organ/leaf-bake.mjs';
 import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../render/organ/leaf-layout.mjs';
 import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
 import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
@@ -78,11 +79,7 @@ async function start() {
   const values = grassDefaults();
   let active = { ...values };
   let species = createGrass(active);
-  const expected = JSON.stringify(species.organs.leaf.variants);
-  if (JSON.stringify(assets.textures.variants) !== expected) {
-    throw new Error(`the species' texture variants ${expected} are not those of variants.json ` +
-      `${JSON.stringify(assets.textures.variants)}; make species/grass.mjs and the manifest equal`);
-  }
+  checkVariants(species.organs.leaf.variants, assets.textures.variants);
 
   const canvas = /** @type {HTMLCanvasElement} */ (byId('view'));
   const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: true }));

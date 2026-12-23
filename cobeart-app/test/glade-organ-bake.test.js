@@ -92,18 +92,6 @@ test('the committed manifest passes and faulty ones are named', async () => {
   assert.throws(() => checkImageSize('a.png', { width: 64, height: 1024 }, good.size), /a.png is 64 x 1024/);
 });
 
-test('vertex texture layout keeps one row per stage when it fits and wraps otherwise', async () => {
-  const { vertexTextureLayout, padVertexStages } = await load();
-  assert.deepEqual(vertexTextureLayout(8280, 49, 16384), { width: 8280, rowsPerStage: 1 });
-  assert.deepEqual(vertexTextureLayout(8280, 49, 8192), { width: 4140, rowsPerStage: 2 });
-  assert.deepEqual(vertexTextureLayout(5, 2, 4), { width: 3, rowsPerStage: 2 });
-  assert.throws(() => vertexTextureLayout(5, 3, 4), /MAX_TEXTURE_SIZE 4/);
-  const raw = new Uint16Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]); // 5 vertices x 2 stages, 1 value each
-  assert.equal(padVertexStages(raw, 5, 2, 1, { width: 5, rowsPerStage: 1 }), raw);
-  assert.deepEqual(Array.from(padVertexStages(raw, 5, 2, 1, { width: 3, rowsPerStage: 2 })),
-    [1, 2, 3, 4, 5, 0, 6, 7, 8, 9, 10, 0]);
-});
-
 test('checkVariants accepts the same list and names both files and lists otherwise', async () => {
   const { checkVariants } = await load();
   checkVariants(['a', 'b'], ['a', 'b']);

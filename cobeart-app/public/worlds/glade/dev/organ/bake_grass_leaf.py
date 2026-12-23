@@ -18,7 +18,7 @@ the leaf's ages in phyllochrons (P). Blocks:
 | sheath_length | organ, stage | f32 | collar height along the shoot axis, m |
 | blade_length | organ, stage | f32 | m |
 
-species_params holds `params` (decline.DeclineParams), `geometry` (leaf_mesh.GeometryParams; its collar_bend is a
+species_params holds `params` (recorded_params), `geometry` (leaf_mesh.GeometryParams; its collar_bend is a
 shader uniform) and `v_collar`.
 
 Regenerate the committed file (../../assets/organs/grass_leaf.vat.glb), from dev/:
@@ -44,10 +44,17 @@ SPECIES = "grass_leaf"
 SPECIES_VERSION = 1
 STAGE_AGES: tuple[float, ...] = tuple(i * 0.25 for i in range(29))  # at 7 P the sheath radius has stopped growing
 FRAME = Frame("+Z", "m")
-DECLINE = DeclineParams(V_DEAD=0.15, DECLINE_AGE_SPREAD=0.4, DECLINE_AGE_REF=3.0, DECLINE_JITTER=0.1,
-                        DECLINE_RESIDUAL=0.7, SHRIVEL_FRACTION=1.0, ANGLE_SENESCENT_DEG=12.0, SHRIVEL_ANGLE_DEG=25.0,
-                        SHRIVEL_ARCH_RAD=0.8, DECLINE_SPLAY_DEG=25.0)
+DECLINE = DeclineParams(DECLINE_RESIDUAL=0.7, SHRIVEL_FRACTION=1.0, ANGLE_SENESCENT_DEG=12.0, SHRIVEL_ANGLE_DEG=25.0,
+                        SHRIVEL_ARCH_RAD=0.8)
 OUTPUT = "grass_leaf.vat.glb"
+
+
+def recorded_params() -> dict[str, float]:
+    """species_params.params: DECLINE, and five values of a whole plant's vitality that are recorded only (nothing
+    reads them). The order of the keys is part of the file's bytes."""
+    d = dataclasses.asdict(DECLINE)
+    return {"V_DEAD": 0.15, "DECLINE_AGE_SPREAD": 0.4, "DECLINE_AGE_REF": 3.0, "DECLINE_JITTER": 0.1, **d,
+            "DECLINE_SPLAY_DEG": 25.0}
 
 
 def leaf_faces(p: lm.GeometryParams) -> tuple[lm.Quad, ...]:
@@ -94,7 +101,7 @@ def bake(p: lm.GeometryParams) -> VatPlant:
               "m"),
     )
     return VatPlant(species=SPECIES, species_version=SPECIES_VERSION, frame=FRAME, organ_ids=("leaf",),
-                    species_params={"params": dataclasses.asdict(DECLINE), "geometry": dataclasses.asdict(p),
+                    species_params={"params": recorded_params(), "geometry": dataclasses.asdict(p),
                                     "v_collar": lc.V_COLLAR},
                     stage_times=STAGE_AGES, triangles=lm.triangulate(faces), preview_stage=len(STAGE_AGES) - 1,
                     blocks=blocks)

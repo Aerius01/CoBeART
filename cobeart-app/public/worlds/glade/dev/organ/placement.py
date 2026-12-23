@@ -21,11 +21,7 @@ class LeafRecord:
     angle_offset_rad: float
     scale: float           # blade length over the reference leaf's at this age
     sheath_offset_m: float  # own sheath length minus scale times the reference's at this age
-    age: float
     enclosed_m: float      # emergence height minus own sheath length, not capped: clamp to the blade length
-    health: float
-    fade: float
-    phase: float
 
 
 @dataclass(frozen=True)
@@ -38,8 +34,8 @@ class BladeStart:
 def place_vertex(position: Vec3, kind: int, s: float, start: BladeStart, leaf: LeafRecord) -> Vec3:
     """One vertex of the healthy reference leaf placed as `leaf`; the reference for the leaf shader.
 
-    Inputs, in order: the vertex's position in the reference leaf frame (unscaled, at leaf.age), its kind (0 sheath,
-    1 blade), its s (sheath height fraction or blade free-length fraction), the reference blade start at leaf.age,
+    Inputs, in order: the vertex's position in the reference leaf frame (unscaled, at its age), its kind (0 sheath,
+    1 blade), its s (sheath height fraction or blade free-length fraction), the reference blade start at that age,
     and the leaf record. Steps, in order:
 
     1. scale about the shoot base;

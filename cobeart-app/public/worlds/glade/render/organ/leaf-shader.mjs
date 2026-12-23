@@ -43,10 +43,8 @@ layout(location = ${LEAF_LOCATIONS.record0 + 1}) in vec4 i_axis;  // shoot axis 
 layout(location = ${LEAF_LOCATIONS.record0 + 2}) in vec4 i_state; // health, fade, enclosed length, phase
 layout(location = ${LEAF_LOCATIONS.record0 + 3}) in vec4 i_shape; // plant, variant, angle offset, sheath offset
 
-uniform sampler2D u_position;        // RGB16F, vertexTexel(): reference position (m)
-uniform isampler2D u_normal;         // RG16I, vertexTexel(): oct16 underside normal
-uniform int u_vertexRowWidth;
-uniform int u_vertexRowsPerStage;
+uniform sampler2D u_position;        // RGB16F, x vertex, y stage: reference position (m)
+uniform isampler2D u_normal;         // RG16I, x vertex, y stage: oct16 underside normal
 uniform sampler2D u_stages;          // RGBA32F, x stage, y row (leaf-bake.mjs LEAF_STAGE_ROWS)
 uniform float u_stageFirst;          // P
 uniform float u_stagesPerP;
@@ -116,8 +114,8 @@ void main() {
   int i0 = int(at);
   int i1 = min(i0 + 1, u_stageLast);
   float w = at - float(i0);
-  ivec2 at0 = vertexTexel(gl_VertexID, i0);
-  ivec2 at1 = vertexTexel(gl_VertexID, i1);
+  ivec2 at0 = ivec2(gl_VertexID, i0);
+  ivec2 at1 = ivec2(gl_VertexID, i1);
   vec3 position = mix(texelFetch(u_position, at0, 0).xyz, texelFetch(u_position, at1, 0).xyz, w);
   vec3 n0 = octDecode(texelFetch(u_normal, at0, 0).xy);
   vec3 nb = mix(n0, octDecode(texelFetch(u_normal, at1, 0).xy), w);

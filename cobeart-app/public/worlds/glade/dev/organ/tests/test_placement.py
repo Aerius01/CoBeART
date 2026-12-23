@@ -48,7 +48,7 @@ class Made:
 
 
 def made_leaf(p: lm.GeometryParams, enclosed_fraction: float = 0.0) -> Made:
-    """Azimuth, tilted axis, angle offset, scale and sheath offset all non-zero; no twist."""
+    """Azimuth, tilted axis, angle offset, scale and sheath offset all non-zero."""
     age, k, offset, delta, azimuth = 3.3, 0.7, 0.012, 0.3, 2.1
     base, axis = (0.05, -0.03, 0.01), dir_from(-0.8, 0.35)
     step = replace(p, collar_bend=STEP_BEND)
@@ -61,9 +61,9 @@ def made_leaf(p: lm.GeometryParams, enclosed_fraction: float = 0.0) -> Made:
                    blade_length_m=k * shape.blade_length_m, blade_width_m=k * shape.blade_width_m)
     enclosed = enclosed_fraction * leaf.blade_length_m
     record = LeafRecord(id="made", base=base, axis=axis, azimuth_rad=azimuth, angle_offset_rad=delta, scale=k,
-                        sheath_offset_m=offset, age=age, enclosed_m=enclosed, health=1.0, fade=0.0, phase=0.0)
+                        sheath_offset_m=offset, enclosed_m=enclosed)
     tiller = replace(ref.SHOOT, base=base, direction=axis)
-    truth = flat(lm.leaf_rows(leaf, tiller, k * lm.sheath_radius(age, 2.0, p), 0.0,
+    truth = flat(lm.leaf_rows(leaf, tiller, k * lm.sheath_radius(age, 2.0, p),
                               replace(step, min_width_m=k * p.min_width_m), emergence_m=sheath + enclosed))
     side = to_tiller_frame((-math.sin(azimuth), math.cos(azimuth), 0.0), axis)
     return Made(record, reference, truth, step, side)

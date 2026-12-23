@@ -2,8 +2,7 @@
 
 Each leaf has a health h (1 healthy, 0 dead) and one look maps h onto the leaf's healthy shape. The leaf shader
 mirrors `look` in GLSL (../../render/glsl.mjs leafLook; tests/test_shader_mirror.py holds the two together). The
-parameters are recorded in the bake (species_params.params), from which the renderer reads them; the fields about a
-whole plant's vitality are not read by anything, and stay because the committed bake records them.
+parameters are recorded in the bake (species_params.params), from which the renderer reads them.
 """
 from __future__ import annotations
 
@@ -20,16 +19,11 @@ KIND_SHEATH, KIND_BLADE = 0, 1
 
 @dataclass(frozen=True)
 class DeclineParams:
-    V_DEAD: float               # vitality at which a whole plant was dead
-    DECLINE_AGE_SPREAD: float   # how much earlier (in v) the oldest leaves died than the youngest
-    DECLINE_AGE_REF: float      # leaf age (P) at which the age spread was full
-    DECLINE_JITTER: float       # scale of a leaf's draw on its death point
     DECLINE_RESIDUAL: float     # size of a dead leaf relative to its healthy size
     SHRIVEL_FRACTION: float     # final fraction of health over which a leaf shrivels to the residual size
     ANGLE_SENESCENT_DEG: float  # extra angle from the shoot axis at health 0
     SHRIVEL_ANGLE_DEG: float    # further extra angle reached at the end of the shrivel
     SHRIVEL_ARCH_RAD: float     # extra arch reached at the end of the shrivel
-    DECLINE_SPLAY_DEG: float    # outward lean a shoot reached at V_DEAD
 
     def __post_init__(self) -> None:
         for f in fields(self):

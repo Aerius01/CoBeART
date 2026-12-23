@@ -1,8 +1,8 @@
 """The reference leaf as a mesh: leaf_mesh.leaf_rows at the plateau sizes, per age.
 
-Leaf frame: metres, shoot base at the origin, shoot axis +Z, azimuth 0 (the blade leans toward +X), no twist, no
-enclosing sheath. Vertex order: the sheath rows from the shoot base up, then the blade rows from the collar to the
-tip, cross_segments + 1 vertices per row.
+Leaf frame: metres, shoot base at the origin, shoot axis +Z, azimuth 0 (the blade leans toward +X), no enclosing
+sheath. Vertex order: the sheath rows from the shoot base up, then the blade rows from the collar to the tip,
+cross_segments + 1 vertices per row.
 """
 from __future__ import annotations
 
@@ -38,10 +38,10 @@ def vertex_s(p: lm.GeometryParams) -> tuple[float, ...]:
 def reference_record(age: float, curves: lc.CurveParams = lc.CurveParams()) -> lm.Leaf:
     """The reference leaf at `age` as the values leaf_rows reads."""
     shape = lc.leaf_shape(age, curves)
-    return lm.Leaf(attach=(0.0, 0.0, shape.sheath_length_m), direction=dir_from(0.0, shape.angle_from_axis_rad),
-                   azimuth_rad=0.0, angle_from_axis_rad=shape.angle_from_axis_rad,
-                   sheath_length_m=shape.sheath_length_m, blade_length_m=shape.blade_length_m,
-                   blade_width_m=shape.blade_width_m, unroll=shape.unroll, arch_rad=shape.arch_rad)
+    return lm.Leaf(attach=(0.0, 0.0, shape.sheath_length_m), azimuth_rad=0.0,
+                   angle_from_axis_rad=shape.angle_from_axis_rad, sheath_length_m=shape.sheath_length_m,
+                   blade_length_m=shape.blade_length_m, blade_width_m=shape.blade_width_m, unroll=shape.unroll,
+                   arch_rad=shape.arch_rad)
 
 
 SHOOT = lm.Tiller(base=(0.0, 0.0, 0.0), direction=(0.0, 0.0, 1.0))
@@ -49,7 +49,8 @@ SHOOT = lm.Tiller(base=(0.0, 0.0, 0.0), direction=(0.0, 0.0, 1.0))
 
 def reference_leaf(age: float, p: lm.GeometryParams, curves: lc.CurveParams = lc.CurveParams()) -> ReferenceLeaf:
     leaf = reference_record(age, curves)
-    rows = lm.leaf_rows(leaf, SHOOT, lm.sheath_radius(age, curves.elongation_age, p), 0.0, p)
+    rows = lm.leaf_rows(leaf, SHOOT, lm.sheath_radius(age, curves.elongation_age, p), p)
     positions = tuple(q for row in (*rows.sheath, *rows.blade) for q in row)
-    return ReferenceLeaf(positions=positions, shape=lc.leaf_shape(age, curves), direction=leaf.direction,
+    return ReferenceLeaf(positions=positions, shape=lc.leaf_shape(age, curves),
+                         direction=dir_from(0.0, leaf.angle_from_axis_rad),
                          start=BladeStart(rows.blade[0][p.cross_segments // 2], leaf.blade_length_m))

@@ -1,22 +1,15 @@
-"""The grass leaf's age curves (leaf_o of ../lpy/grass.lpy without jitter) at the plateau sizes, stdlib only."""
+"""The grass leaf's age curves (size, unroll, angle and arch against age) at the plateau sizes, stdlib only."""
 from __future__ import annotations
 
 import math
-import sys
 from dataclasses import dataclass
-from pathlib import Path
 
-_DEV_DIR = Path(__file__).resolve().parent.parent
-for _dir in (_DEV_DIR / "lpy", _DEV_DIR / "plant"):
-    if str(_dir) not in sys.path:
-        sys.path.insert(0, str(_dir))
-
-from decline import smoothstep  # noqa: E402
+from decline import smoothstep
 
 
 @dataclass(frozen=True)
 class CurveParams:
-    """The reference leaf's plateau sizes and the externs of grass.lpy that leaf_o reads."""
+    """The reference leaf's plateau sizes and the constants of its age curves; ages are in phyllochrons."""
     sheath_m: float = 0.08
     blade_m: float = 0.20
     width_m: float = 0.013

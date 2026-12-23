@@ -9,25 +9,23 @@ const load = () => import('../public/worlds/glade/render/organ/leaf-bake.mjs');
 
 /** @param {string} name */
 async function bake(name) {
-  const { parseVat } = await import('../public/worlds/glade/render/grass/vat.mjs');
+  const { parseVat } = await import('../public/worlds/glade/render/vat.mjs');
   const bytes = readFileSync(path.join(GLADE, 'assets/organs', name));
   return parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
 }
 
 const manifest = () => JSON.parse(readFileSync(path.join(GLADE, 'assets/organs/grass_leaf/variants.json'), 'utf8'));
 
-test('both committed bakes pass the check and give the shader parameters', async () => {
+test('the committed bake passes the check and gives the shader parameters', async () => {
   const { checkLeafVat, leafParams } = await load();
-  for (const [name, vertices] of [['grass_leaf.vat.glb', 40], ['grass_leaf_light.vat.glb', 15]]) {
-    const vat = await bake(name);
-    checkLeafVat(vat);
-    assert.equal(vat.vertexCount, vertices);
-    const params = leafParams(vat);
-    assert.equal(params.collarBend, 0.15);
-    assert.ok(Math.abs(params.stemHeight - 0.08) < 1e-6);
-    assert.ok(Math.abs(params.vCollar - 0.08 / 0.28) < 1e-9);
-    assert.equal(params.decline.DECLINE_RESIDUAL, 0.7);
-  }
+  const vat = await bake('grass_leaf.vat.glb');
+  checkLeafVat(vat);
+  assert.equal(vat.vertexCount, 40);
+  const params = leafParams(vat);
+  assert.equal(params.collarBend, 0.15);
+  assert.ok(Math.abs(params.stemHeight - 0.08) < 1e-6);
+  assert.ok(Math.abs(params.vCollar - 0.08 / 0.28) < 1e-9);
+  assert.equal(params.decline.DECLINE_RESIDUAL, 0.7);
 });
 
 test('a wrong species, version, block or parameter is named', async () => {
@@ -46,17 +44,17 @@ test('a wrong species, version, block or parameter is named', async () => {
     /DECLINE_RESIDUAL/);
 });
 
-test('leafStagePair, the JavaScript reference of the shader lookup, picks the same pair as stagePair', async () => {
+test('leafStagePair, the JavaScript reference of the shader lookup, blends the two stages around an age', async () => {
   const { leafStagePair, stageLookup } = await load();
-  const { stagePair } = await import('../public/worlds/glade/render/grass/vat-textures.mjs');
   const vat = await bake('grass_leaf.vat.glb');
   const lookup = stageLookup(vat.stageTimes);
   assert.deepEqual(lookup, { first: 0, perStage: 4, last: 28 });
   for (let age = -0.5; age <= 8; age += 0.0625) {
-    const got = leafStagePair(lookup, age);
-    const want = stagePair(vat.stageTimes, age);
-    assert.equal(got.i0, want.i0, `age ${age}`);
-    assert.ok(Math.abs(got.w - want.w) < 1e-9, `age ${age}`);
+    const { i0, i1, w } = leafStagePair(lookup, age);
+    assert.equal(i1, Math.min(i0 + 1, 28), `age ${age}`);
+    assert.ok(w >= 0 && w < 1, `age ${age}`);
+    const blended = vat.stageTimes[i0] + w * (vat.stageTimes[i1] - vat.stageTimes[i0]);
+    assert.ok(Math.abs(blended - Math.min(Math.max(age, 0), 7)) < 1e-9, `age ${age}`);
   }
   assert.deepEqual(leafStagePair(lookup, 100), { i0: 28, i1: 28, w: 0 });
 });
@@ -92,4 +90,16 @@ test('the committed manifest passes and faulty ones are named', async () => {
   assert.throws(() => checkManifest({ ...good, v_collar: 0.5 }, vCollar), /v_collar is 0.5/);
   checkImageSize('a.png', { width: 128, height: 1024 }, good.size);
   assert.throws(() => checkImageSize('a.png', { width: 64, height: 1024 }, good.size), /a.png is 64 x 1024/);
+});
+
+test('vertex texture layout keeps one row per stage when it fits and wraps otherwise', async () => {
+  const { vertexTextureLayout, padVertexStages } = await load();
+  assert.deepEqual(vertexTextureLayout(8280, 49, 16384), { width: 8280, rowsPerStage: 1 });
+  assert.deepEqual(vertexTextureLayout(8280, 49, 8192), { width: 4140, rowsPerStage: 2 });
+  assert.deepEqual(vertexTextureLayout(5, 2, 4), { width: 3, rowsPerStage: 2 });
+  assert.throws(() => vertexTextureLayout(5, 3, 4), /MAX_TEXTURE_SIZE 4/);
+  const raw = new Uint16Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]); // 5 vertices x 2 stages, 1 value each
+  assert.equal(padVertexStages(raw, 5, 2, 1, { width: 5, rowsPerStage: 1 }), raw);
+  assert.deepEqual(Array.from(padVertexStages(raw, 5, 2, 1, { width: 3, rowsPerStage: 2 })),
+    [1, 2, 3, 4, 5, 0, 6, 7, 8, 9, 10, 0]);
 });

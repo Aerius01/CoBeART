@@ -9,12 +9,13 @@ import pytest
 
 from organ_support import ASSETS_DIR, DEV_DIR, TIMEOUT_S
 
-import bake_grass_leaf as bk  # noqa: E402
-import reference as ref  # noqa: E402
-from decline import KIND_SHEATH  # noqa: E402
-import leaf_curves as lc  # noqa: E402
-from leaf_curves import V_COLLAR  # noqa: E402
-from vat_writer import decode_vat, encode_vat  # noqa: E402
+import bake_grass_leaf as bk
+import leaf_curves as lc
+import leaf_mesh as lm
+import reference as ref
+from decline import KIND_SHEATH
+from leaf_curves import V_COLLAR
+from vat_writer import decode_vat, encode_vat
 
 NODE_SCRIPT = """
 import { readFileSync } from 'node:fs';
@@ -27,21 +28,20 @@ console.log(JSON.stringify({ species: vat.species, version: vat.speciesVersion, 
 """
 
 
-@pytest.mark.parametrize("name,geometry", bk.OUTPUTS)
-def test_committed_bake_is_reproduced_byte_for_byte(name: str, geometry: object) -> None:
-    first = encode_vat(bk.bake(geometry))
-    assert first == encode_vat(bk.bake(geometry))
-    assert first == (ASSETS_DIR / name).read_bytes()
+def test_committed_bake_is_reproduced_byte_for_byte() -> None:
+    first = encode_vat(bk.bake(ref.MESH))
+    assert first == encode_vat(bk.bake(ref.MESH))
+    assert first == (ASSETS_DIR / bk.OUTPUT).read_bytes()
 
 
-@pytest.mark.parametrize("name,vertices", [("grass_leaf.vat.glb", 40), ("grass_leaf_light.vat.glb", 15)])
-def test_javascript_loader_parses_the_bake(name: str, vertices: int) -> None:
-    loader = DEV_DIR.parent / "render" / "grass" / "vat.mjs"
-    result = subprocess.run(["node", "--input-type=module", "-e", NODE_SCRIPT, str(loader), str(ASSETS_DIR / name)],
+def test_javascript_loader_parses_the_bake() -> None:
+    loader = DEV_DIR.parent / "render" / "vat.mjs"
+    result = subprocess.run(["node", "--input-type=module", "-e", NODE_SCRIPT, str(loader),
+                             str(ASSETS_DIR / bk.OUTPUT)],
                             capture_output=True, text=True, timeout=TIMEOUT_S)
     assert result.returncode == 0, result.stderr
     vat = json.loads(result.stdout)
-    assert (vat["species"], vat["version"], vat["vertices"], vat["organs"]) == ("grass_leaf", 1, vertices, 1)
+    assert (vat["species"], vat["version"], vat["vertices"], vat["organs"]) == ("grass_leaf", 1, 40, 1)
     assert vat["stages"] == [i * 0.25 for i in range(29)]
     assert set(vat["blocks"]) == {"position", "normal", "organ", "kind", "s", "uv", "collar", "direction", "arch",
                                   "sheath_length", "blade_length"}
@@ -53,14 +53,14 @@ def test_javascript_loader_parses_the_bake(name: str, vertices: int) -> None:
 def test_mature_sheath_is_round() -> None:
     """The sheath's cross-section halfway up the committed full bake: it encloses an area and is as deep as wide."""
     plant = decode_vat((ASSETS_DIR / "grass_leaf.vat.glb").read_bytes())
-    geometry = ref.gg.GeometryParams(**plant.species_params["geometry"])
+    geometry = lm.GeometryParams(**plant.species_params["geometry"])
     positions = next(b.values for b in plant.blocks if b.name == "position")
     mature = positions[-3 * geometry.leaf_vertex_count:]
     n = geometry.cross_segments + 1
     assert geometry.sheath_rows == 1  # the sheath is then the band from row 0 to the collar row
     ring = [((mature[3 * j] + mature[3 * (j + n)]) / 2, (mature[3 * j + 1] + mature[3 * (j + n) + 1]) / 2)
             for j in range(n)]
-    collar_radius = ref.gg.sheath_radius(bk.STAGE_AGES[-1], lc.CurveParams().elongation_age, geometry)
+    collar_radius = lm.sheath_radius(bk.STAGE_AGES[-1], lc.CurveParams().elongation_age, geometry)
     radius = collar_radius * (geometry.sheath_taper + 1.0) / 2
     area = abs(math.fsum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]))) / 2
     assert area >= 1.5 * radius ** 2
@@ -68,8 +68,8 @@ def test_mature_sheath_is_round() -> None:
     assert depth / width == pytest.approx(1.0, abs=0.2)
 
 
-@pytest.mark.parametrize("geometry", [ref.MESH, ref.LIGHT_MESH, ref.gg.GeometryParams()])
-def test_v_follows_the_length_and_is_continuous_at_the_collar(geometry: ref.gg.GeometryParams) -> None:
+@pytest.mark.parametrize("geometry", [ref.MESH, lm.GeometryParams()])
+def test_v_follows_the_length_and_is_continuous_at_the_collar(geometry: lm.GeometryParams) -> None:
     uvs = bk.leaf_uvs(geometry)
     for (u, v), kind, s in zip(uvs, ref.vertex_kinds(geometry), ref.vertex_s(geometry)):
         assert 0.0 <= u <= 1.0

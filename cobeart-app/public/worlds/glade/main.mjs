@@ -6,7 +6,7 @@ import { resetState, resolveFoot, step } from './sim/step.mjs';
 import { createGrass } from './species/grass.mjs';
 import {
   WIND_MAX_DT_S, clearGrassField, createGrassField, packLeaves, stepGrassWind, syncGrassField,
-} from './render/grass/field.mjs';
+} from './render/field.mjs';
 import { loadLeafAssets } from './render/organ/leaf-assets.mjs';
 import { createRenderer } from './render/renderer.mjs';
 import { createPanel } from './panel.mjs';

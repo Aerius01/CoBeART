@@ -29,17 +29,13 @@
 <div id="controls"></div>
 <div id="error" hidden></div>
 <script type="module">
-// Single-plant page of the growth engine (GE roadmap, Phase 2): a row of grass plants that grow, starve and recover,
+// Single-plant page of the growth engine: a row of grass plants that grow, starve and recover,
 // with sliders that act on the living plants. window.__plantPage = {advance(seconds), setSupply(x), set(key, value),
 // restart(seed), state()} drives it from a script; advance runs the animation loop's steps without real time.
 import GUI from '../vendor/lil-gui.esm.min.js';
-import { loadVat } from '../render/grass/vat.mjs';
-import { grassParams } from '../render/grass/vat-textures.mjs';
-import { GRASS_INSTANCE_FLOATS, writeGrowth, writePlacement } from '../render/grass/instance.mjs';
-import { createGrassRenderer } from '../render/grass/renderer.mjs';
-import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/grass/wind.mjs';
+import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
 import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
-import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable } from '../render/organ/leaf-layout.mjs';
+import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../render/organ/leaf-layout.mjs';
 import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
 import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
 import { advanceRow, createRow, poseRow, readout, rowLeafCount } from './plant-row.mjs';
@@ -78,10 +74,7 @@ function windField(places) {
 }
 
 async function start() {
-  const [assets, grassVat] = await Promise.all([
-    loadLeafAssets(new URL('../assets/organs/', import.meta.url)),
-    loadVat(new URL('../assets/grass.vat.glb', import.meta.url).href),
-  ]);
+  const assets = await loadLeafAssets(new URL('../assets/organs/', import.meta.url));
   const values = grassDefaults();
   let active = { ...values };
   let species = createGrass(active);
@@ -95,16 +88,11 @@ async function start() {
   const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: true }));
   if (!gl) throw new Error('WebGL2 is not available in this browser');
   const leaves = createLeafRenderer(gl, assets.vat, assets.textures);
-  const grass = createGrassRenderer(gl, grassVat);
-  const { tEnd } = grassParams(grassVat);
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-  const grassInstance = new Float32Array(GRASS_INSTANCE_FLOATS);
-  writeGrowth(grassInstance, 0, grassVat.stageTimes, tEnd, 1);
-
   const params = {
     supply: 1, cut: false, speed: 1, seed: 1, plants: 1, shown: 1, autoRestart: false,
     wind: false, speed_mps: 2, direction_deg: 30, gust_mps: 4,
-    view: 'oblique', zoom: 1, turn_deg: 0, elevation_deg: OBLIQUE_ELEVATION_DEG, todaysGrass: false,
+    view: 'oblique', zoom: 1, turn_deg: 0, elevation_deg: OBLIQUE_ELEVATION_DEG,
   };
   const windParams = { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
 
@@ -115,10 +103,9 @@ async function start() {
   let records = new Float32Array(64 * LEAF_FLOATS);
   let windTime = 0;
 
-  const places = () => params.plants + (params.todaysGrass ? 1 : 0);
   const layOut = () => {
-    field = windField(places());
-    table = createPlantTable(places(), maxSize);
+    field = windField(params.plants);
+    table = createPlantTable(params.plants, maxSize);
   };
   const restart = (seed = params.seed) => {
     params.seed = seed;
@@ -144,7 +131,7 @@ async function start() {
     leaves.setPlants(table);
     leaves.setLeaves(records, count);
     const uniforms = {
-      viewProj: viewMatrix(params.view, places(), canvas.width / canvas.height, params.zoom, params.turn_deg,
+      viewProj: viewMatrix(params.view, params.plants, canvas.width / canvas.height, params.zoom, params.turn_deg,
         params.elevation_deg),
       time: windTime, ...windUniforms(windParams),
     };
@@ -153,10 +140,6 @@ async function start() {
     gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     leaves.draw(uniforms);
-    if (params.todaysGrass) {
-      writePlacement(grassInstance, 0, field, params.plants, MM_PER_MODEL_M);
-      grass.draw(grassInstance, 1, uniforms);
-    }
   };
 
   const format = (r) => [
@@ -202,7 +185,6 @@ async function start() {
       shownControl.max(params.plants).updateDisplay();
       restart();
     },
-    todaysGrass: layOut,
   };
 
   const gui = new GUI({ title: 'Grass plant', container: byId('controls'), width: 280 });
@@ -236,7 +218,6 @@ async function start() {
   view.add(params, 'zoom', ...ZOOM_RANGE, 0.05).name('zoom (wheel)').listen();
   view.add(params, 'turn_deg', -180, 180, 1).name('turn (drag, deg)').listen();
   view.add(params, 'elevation_deg', 0, 90, 1).name('elevation (drag, deg)').listen();
-  view.add(params, 'todaysGrass').name("today's grass beside").listen().onChange(effects.todaysGrass);
   byId('goneRestart').onclick = () => restart();
 
   // Drag to turn and, in the oblique view, to raise or lower the camera; wheel to zoom.

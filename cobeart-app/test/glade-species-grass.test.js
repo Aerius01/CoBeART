@@ -40,7 +40,7 @@ test('the defaults give a valid species and the standing rates', async () => {
 
 test('the reference leaf and the variants are those of the committed assets', async () => {
   const m = await load();
-  const { parseVat } = await import('../public/worlds/glade/render/grass/vat.mjs');
+  const { parseVat } = await import('../public/worlds/glade/render/vat.mjs');
   const { variants, reference } = m.createGrass(m.grassDefaults()).organs.leaf;
   const bytes = readFileSync(path.join(ORGANS, 'grass_leaf.vat.glb'));
   const vat = parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));

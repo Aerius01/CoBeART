@@ -50,7 +50,7 @@ function reserveScratch(count) {
 
 /**
  * Height along the shoot axis at which a blade leaves the enclosing sheaths: `own`, raised toward each older leaf's
- * sheath length by 1 - fade (emergence_heights of dev/plant/grass_geometry.py).
+ * sheath length by 1 - fade.
  * @param {number} own the leaf's sheath length
  * @param {ArrayLike<number>} olderSheaths sheath lengths of the older leaves of the shoot
  * @param {ArrayLike<number>} olderFades their fades

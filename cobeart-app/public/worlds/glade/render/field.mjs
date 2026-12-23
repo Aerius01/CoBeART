@@ -1,9 +1,8 @@
 // Per-plant wind state, plant table and leaf records of the live grass (BRIEF.md "Rendering"). Pure module: no DOM or
 // WebGL, so node --test can import it. The functions that take a field mutate only that field.
-import { leafCount } from '../../engine/plant.mjs';
-import { poseLeaves } from '../../engine/pose.mjs';
-import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable } from '../organ/leaf-layout.mjs';
-import { writePlacement } from './instance.mjs';
+import { leafCount } from '../engine/plant.mjs';
+import { poseLeaves } from '../engine/pose.mjs';
+import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from './organ/leaf-layout.mjs';
 import { GRASS_WIND, mulberry32, stepPlants } from './wind.mjs';
 
 /** Longest wind step in s, so a stalled frame cannot throw the springs. */
@@ -34,7 +33,7 @@ const MM_PER_M = 1000;
  *   rotation: Float32Array,
  *   sizeUnit: Float32Array,
  *   maxTextureSize: number,
- *   table: import('../organ/leaf-layout.mjs').PlantTable,
+ *   table: import('./organ/leaf-layout.mjs').PlantTable,
  *   records: Float32Array,
  *   leafCount: number,
  *   heightMm: number,
@@ -108,7 +107,7 @@ const keptArrays = (field) => KEPT.map((key) => field[key]);
  * plants start at rest and dead ones are dropped. Both lists are in ascending id, so one forward merge pass matches
  * them in place (a survivor only moves to a lower slot). Mutates `field`.
  * @param {GrassField} field
- * @param {import('../../sim/state.mjs').PlantPool} plants
+ * @param {import('../sim/state.mjs').PlantPool} plants
  * @param {number} count live plants in `plants`
  * @param {number} sizeJitter `size_jitter`, applied every call because it is live
  */
@@ -155,7 +154,7 @@ export function syncGrassField(field, plants, count, sizeJitter) {
  * they are zero, so plants settle upright.
  * Mutates `field`.
  * @param {GrassField} field
- * @param {Pick<import('../../params.mjs').GladeParams, 'wind_speed_mps' | 'wind_direction_deg' | 'gust_mps'>} params
+ * @param {Pick<import('../params.mjs').GladeParams, 'wind_speed_mps' | 'wind_direction_deg' | 'gust_mps'>} params
  * @param {boolean} on whether the wind blows
  * @param {number} dt s
  */
@@ -175,8 +174,8 @@ export function stepGrassWind(field, params, on, dt) {
  * each plant's last two engine steps, so `field` must have been synced with `plants`. Also bounds the leaves' height,
  * which has no limit of its own (GE40). Grows the record array by doubling. Mutates `field`.
  * @param {GrassField} field
- * @param {import('../../sim/state.mjs').PlantPool} plants
- * @param {import('../../engine/species.mjs').Species} species
+ * @param {import('../sim/state.mjs').PlantPool} plants
+ * @param {import('../engine/species.mjs').Species} species
  * @param {number} interval s between two engine steps of a plant
  * @param {number} plantScale `plant_scale`, 1 is real size
  */

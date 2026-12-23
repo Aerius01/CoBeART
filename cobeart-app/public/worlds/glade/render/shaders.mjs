@@ -1,4 +1,4 @@
-// GLSL ES 3.00 sources of the energy heatmap (BRIEF.md "Rendering"); the grass shaders are in grass/shader.mjs.
+// GLSL ES 3.00 sources of the energy heatmap (BRIEF.md "Rendering"); the leaf shaders are in organ/leaf-shader.mjs.
 //
 // Arena to clip space (D18, stretch to fill): ndc = 1 - 2 * (p - arenaMin) / arenaSpan on both axes, so
 // x_max lands on the left edge, x_min on the right, y_min at the top and y_max at the bottom.

@@ -1,5 +1,5 @@
-// Leaf organ renderer (GE roadmap, Phase 1): one instanced draw of a single-leaf bake, one instance per living leaf
-// (leaf-layout.mjs), with the plants' places and wind in a float texture (GE22). `capture` reads the clump-frame
+// Leaf organ renderer: one instanced draw of a single-leaf bake, one instance per living leaf
+// (leaf-layout.mjs), with the plants' places and wind in a float texture. `capture` reads the clump-frame
 // vertices before wind back by transform feedback. The page owns the context, the canvas size, the viewport and the
 // clear.
 
@@ -7,10 +7,10 @@ import {
   LIGHT_DIR, VIEW_WIND_UNIFORMS, captureVertices, createDataTexture, createStaticAttribute, linkProgram,
   setViewAndWindUniforms, uniformLocations,
 } from '../gl.mjs';
-import { decodeBlock } from '../grass/vat.mjs';
-import { padVertexStages, vertexTextureLayout } from '../grass/vat-textures.mjs';
+import { decodeBlock } from '../vat.mjs';
 import {
-  LEAF_STAGE_ROWS, LOOK_PARAM_NAMES, checkLeafVat, leafParams, packLeafStages, stageLookup,
+  LEAF_STAGE_ROWS, LOOK_PARAM_NAMES, checkLeafVat, leafParams, packLeafStages, padVertexStages, stageLookup,
+  vertexTextureLayout,
 } from './leaf-bake.mjs';
 import { LEAF_FLOATS } from './leaf-layout.mjs';
 import {
@@ -18,8 +18,8 @@ import {
   leafVertexShader,
 } from './leaf-shader.mjs';
 
-/** @typedef {import('../grass/vat.mjs').Vat} Vat */
-/** @typedef {import('../grass/vat.mjs').VatBlock} VatBlock */
+/** @typedef {import('../vat.mjs').Vat} Vat */
+/** @typedef {import('../vat.mjs').VatBlock} VatBlock */
 /** @typedef {import('./leaf-assets.mjs').LeafTextures} LeafTextures */
 /** @typedef {import('./leaf-layout.mjs').PlantTable} PlantTable */
 /** @typedef {import('../gl.mjs').ViewWindUniforms} ViewWindUniforms */

@@ -1,11 +1,11 @@
-"""Stand-in leaf textures (GE17, GE19, GE24): per variant a healthy and a withered 128 x 1024 RGBA8 PNG.
+"""Stand-in leaf textures: per variant a healthy and a withered 128 x 1024 RGBA8 PNG.
 
 Row 0 is v = 0 (the sheath base); the sheath is the rows above v_collar, the blade the rest. Alpha is plain (not
 premultiplied) and colour continues under transparent pixels. Only tips, tears and frays are cut out: the leaf's
 outline is the mesh. Painted files with the same names and variants.json replace these without code changes.
 
 Regenerate the committed files (../../assets/organs/grass_leaf/), from dev/:
-    ~/miniconda3/envs/lpy/bin/python organ/textures.py ../assets/organs/grass_leaf
+    ~/miniconda3/envs/splat-env/bin/python organ/textures.py ../assets/organs/grass_leaf
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from leaf_curves import V_COLLAR
 Floats = NDArray[np.float64]
 Mask = NDArray[np.bool_]
 
-# The colours of render/grass/shader.mjs.
+# The colours of the grass: green blade and sheath, and their withered browns.
 LEAF_TOP = (0.16, 0.42, 0.10)
 STEM = (0.42, 0.52, 0.20)
 BROWN_TOP = (0.55, 0.42, 0.22)

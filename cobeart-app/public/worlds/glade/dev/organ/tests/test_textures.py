@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 import struct
 import zlib
 from pathlib import Path
@@ -11,9 +10,9 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from organ_support import DEV_DIR, TEXTURE_DIR
+from organ_support import TEXTURE_DIR
 
-import textures as tx  # noqa: E402
+import textures as tx
 
 
 def decode_png(path: Path) -> NDArray[np.uint8]:
@@ -63,14 +62,6 @@ def test_rows_run_from_the_sheath_base_to_the_tip() -> None:
     np.testing.assert_allclose(image[10:200, :, :3].mean(axis=(0, 1)) / 255, tx.STEM, atol=0.04)
     np.testing.assert_allclose(image[400:800, :, :3].mean(axis=(0, 1)) / 255, tx.LEAF_TOP, atol=0.04)
     assert image[-1, :, 3].min() == 0
-
-
-def test_colours_are_the_shaders() -> None:
-    source = (DEV_DIR.parent / "render" / "grass" / "shader.mjs").read_text(encoding="utf-8")
-    for name in ("LEAF_TOP", "STEM", "BROWN_TOP", "BROWN_STEM"):
-        found = re.search(rf"const vec3 {name} = vec3\(([^)]*)\);", source)
-        assert found, name
-        assert tuple(float(c) for c in found.group(1).split(",")) == getattr(tx, name)
 
 
 def test_committed_files_are_reproduced_byte_for_byte(tmp_path: Path) -> None:

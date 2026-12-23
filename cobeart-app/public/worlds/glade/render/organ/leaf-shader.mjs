@@ -1,8 +1,7 @@
-// Leaf organ shaders (GE roadmap, Phase 1). One instance is one living leaf. The vertex shader blends the two stages
-// of the single-leaf bake around the leaf's age, places the reference leaf as dev/organ/placement.py place_vertex does,
-// wilts it by its health as decline.py does, turns it onto its shoot and adds the grass wind (grass/shader.mjs shares
-// that code through glsl.mjs). With CAPTURE defined it also writes the clump-frame vertices before wind for transform
-// feedback (dev/organ-check.html).
+// Leaf organ shaders. One instance is one living leaf. The vertex shader blends the two stages of the single-leaf
+// bake around the leaf's age, places the reference leaf as dev/organ/placement.py place_vertex does, wilts it by its
+// health as dev/organ/decline.py look does, turns it onto its shoot and adds the grass wind (glsl.mjs). With CAPTURE
+// defined it also writes the clump-frame vertices before wind for transform feedback (dev/organ-check.html).
 
 import {
   GLSL_ANGLE_CONSTANTS, GLSL_CHORD_CHANGE, GLSL_DECLINE_BASE, GLSL_IGN, GLSL_LEAF_LOOK, GLSL_ROTATE_ABOUT,
@@ -144,7 +143,7 @@ void main() {
     normal = rotateAbout(normal, SIDE, angleOffset);
   }
 
-  // Wilting in the leaf frame (decline.py declined_vertex): the whole leaf shrinks about the shoot base, the blade
+  // Wilting in the leaf frame: the whole leaf shrinks about the shoot base, the blade
   // turns about SIDE at its start by the chord change of the grown bend.
   Look lk = leafLook(health);
   float angle = atan(length(directionSheath.xy), directionSheath.z) + angleOffset;
@@ -191,10 +190,10 @@ void main() {
 #endif
 
   // The wind's stem height of this vertex, from the leaf's own sheath and enclosed length. The stem bends up to
-  // u_stemHeight and is straight above it, so that a taller one (GE40) does not bend past the plant's lean.
+  // u_stemHeight and is straight above it, so that a taller one does not bend past the plant's lean.
   float stemT = min(1.0, (blade ? ownSheath + enclosed : ownSheath * s) / u_stemHeight);
 
-  // The plant's table entry, named as the grass instance attributes GLSL_WIND reads.
+  // The plant's table entry, under the names GLSL_WIND reads.
   int plant = int(i_shape.x + 0.5);
   ivec2 cell = ivec2((plant % u_plantsPerRow) * 2, plant / u_plantsPerRow);
   vec4 i_place = texelFetch(u_plants, cell, 0);

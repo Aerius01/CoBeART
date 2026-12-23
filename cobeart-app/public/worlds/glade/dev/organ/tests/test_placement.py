@@ -1,65 +1,31 @@
-"""The placement function against leaf_rows (../../plant/grass_geometry.py), on the clump and on a made-up leaf."""
+"""The placement function against leaf_mesh.leaf_rows, on a made-up leaf."""
 from __future__ import annotations
 
 import math
-import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from pathlib import Path
 
 import pytest
 
-from organ_support import ASSETS_DIR, export_grass
+import leaf_mesh as lm
+import reference as ref
+from decline import KIND_BLADE, dir_from, rotate, to_tiller_frame
+from placement import BladeStart, LeafRecord, place_vertex
 
-import reference as ref  # noqa: E402
-import grass_geometry as gg  # noqa: E402
-from bake_grass_leaf import STAGE_AGES  # noqa: E402
-from clump import CLUMP_TIME, clump_records  # noqa: E402
-from decline import KIND_BLADE, dir_from, rotate, to_tiller_frame  # noqa: E402
-from placement import BladeStart, LeafRecord, place_vertex  # noqa: E402
-from vat_writer import decode_vat  # noqa: E402
-
-MESHES = {"40": (ref.MESH, "grass_leaf.vat.glb"), "15": (ref.LIGHT_MESH, "grass_leaf_light.vat.glb")}
-UNENCLOSED_MEDIAN_M, UNENCLOSED_MAX_M = 0.002, 0.008
 STEP_BEND = 1e-9  # collar_bend this small turns leaf_rows' blade rigidly to its angle above row 0
 
 
-@pytest.fixture(scope="module")
-def table(tmp_path_factory: pytest.TempPathFactory) -> gg.OrganTable:
-    return gg.load_table(export_grass(tmp_path_factory.mktemp("organs") / "grass.json"))
-
-
-def flat(rows: gg.LeafRows) -> list[gg.Vec3]:
+def flat(rows: lm.LeafRows) -> list[lm.Vec3]:
     return [q for row in (*rows.sheath, *rows.blade) for q in row]
 
 
-def place_all(positions: Sequence[gg.Vec3], p: gg.GeometryParams, start: BladeStart,
-              record: LeafRecord) -> list[gg.Vec3]:
+def place_all(positions: Sequence[lm.Vec3], p: lm.GeometryParams, start: BladeStart,
+              record: LeafRecord) -> list[lm.Vec3]:
     return [place_vertex(q, k, s, start, record)
             for q, k, s in zip(positions, ref.vertex_kinds(p), ref.vertex_s(p))]
 
 
-def baked_leaf(path: Path, age: float) -> tuple[list[gg.Vec3], BladeStart]:
-    """The committed bake at `age`, blended between its two stages as the shader will."""
-    plant = decode_vat(path.read_bytes())
-    blocks = {b.name: b.values for b in plant.blocks}
-    age = min(age, STAGE_AGES[-1])
-    i = min(int(age / 0.25), len(STAGE_AGES) - 2)
-    w = (age - STAGE_AGES[i]) / 0.25
-
-    def at(name: str) -> list[float]:
-        values = blocks[name]
-        n = len(values) // len(STAGE_AGES)
-        return [(1 - w) * a + w * b for a, b in zip(values[i * n:(i + 1) * n], values[(i + 1) * n:(i + 2) * n])]
-
-    flat_positions = at("position")
-    positions = [(flat_positions[k], flat_positions[k + 1], flat_positions[k + 2])
-                 for k in range(0, len(flat_positions), 3)]
-    x, y, z = at("collar")
-    return positions, BladeStart((x, y, z), at("blade_length")[0])
-
-
-def blade_area(vertices: Sequence[gg.Vec3], p: gg.GeometryParams) -> float:
+def blade_area(vertices: Sequence[lm.Vec3], p: lm.GeometryParams) -> float:
     n = p.cross_segments + 1
     blade = vertices[p.sheath_vertex_count:]
     area = 0.0
@@ -71,48 +37,17 @@ def blade_area(vertices: Sequence[gg.Vec3], p: gg.GeometryParams) -> float:
     return area
 
 
-@pytest.mark.parametrize("source", ["exact", "baked"])
-@pytest.mark.parametrize("mesh", MESHES)
-def test_clump_matches_leaf_rows(table: gg.OrganTable, mesh: str, source: str) -> None:
-    p, bake_name = MESHES[mesh]
-    sample = gg.sample_at(table, CLUMP_TIME)
-    emergence = gg.emergence_heights(sample)
-    distances: dict[str, list[float]] = {"unenclosed": [], "partly": [], "full": []}
-    for record in clump_records(table):
-        leaf = sample.leaves[record.id]
-        twist, _ = gg._leaf_draws(table.seed, leaf.id, p)
-        truth = flat(gg.leaf_rows(leaf, sample.tillers[leaf.tiller], gg.sheath_radius(leaf.age, 2.0, p), twist, p,
-                                  emergence_m=emergence[leaf.id]))
-        if source == "exact":
-            reference = ref.reference_leaf(min(leaf.age, STAGE_AGES[-1]), p)
-            positions, start = list(reference.positions), reference.start
-        else:
-            positions, start = baked_leaf(ASSETS_DIR / bake_name, leaf.age)
-        placed = place_all(positions, p, start, record)
-        group = ("unenclosed" if record.enclosed_m <= 0.0 else
-                 "full" if record.enclosed_m >= leaf.blade_length_m else "partly")
-        if group == "full":
-            assert blade_area(placed, p) == pytest.approx(0.0, abs=1e-12), leaf.id
-        distances[group].extend(math.dist(a, b) for a, b in zip(placed, truth))
-    for group, values in distances.items():
-        assert values, group
-        print(f"{mesh} {source} {group}: n={len(values)} median {1000 * statistics.median(values):.2f} mm, "
-              f"max {1000 * max(values):.2f} mm")
-    assert statistics.median(distances["unenclosed"]) <= UNENCLOSED_MEDIAN_M
-    assert max(distances["unenclosed"]) <= UNENCLOSED_MAX_M
-
-
 @dataclass(frozen=True)
 class Made:
     """A made-up leaf as a record and as the leaf_rows positions it must equal."""
     record: LeafRecord
     reference: ref.ReferenceLeaf
-    truth: list[gg.Vec3]
-    params: gg.GeometryParams
-    side: gg.Vec3
+    truth: list[lm.Vec3]
+    params: lm.GeometryParams
+    side: lm.Vec3
 
 
-def made_leaf(p: gg.GeometryParams, enclosed_fraction: float = 0.0) -> Made:
+def made_leaf(p: lm.GeometryParams, enclosed_fraction: float = 0.0) -> Made:
     """Azimuth, tilted axis, angle offset, scale and sheath offset all non-zero; no twist."""
     age, k, offset, delta, azimuth = 3.3, 0.7, 0.012, 0.3, 2.1
     base, axis = (0.05, -0.03, 0.01), dir_from(-0.8, 0.35)
@@ -128,16 +63,15 @@ def made_leaf(p: gg.GeometryParams, enclosed_fraction: float = 0.0) -> Made:
     record = LeafRecord(id="made", base=base, axis=axis, azimuth_rad=azimuth, angle_offset_rad=delta, scale=k,
                         sheath_offset_m=offset, age=age, enclosed_m=enclosed, health=1.0, fade=0.0, phase=0.0)
     tiller = replace(ref.SHOOT, base=base, direction=axis)
-    truth = flat(gg.leaf_rows(leaf, tiller, k * gg.sheath_radius(age, 2.0, p), 0.0,
+    truth = flat(lm.leaf_rows(leaf, tiller, k * lm.sheath_radius(age, 2.0, p), 0.0,
                               replace(step, min_width_m=k * p.min_width_m), emergence_m=sheath + enclosed))
     side = to_tiller_frame((-math.sin(azimuth), math.cos(azimuth), 0.0), axis)
     return Made(record, reference, truth, step, side)
 
 
 @pytest.mark.parametrize("sheath_rows", [1, 3])
-@pytest.mark.parametrize("mesh", MESHES)
-def test_made_leaf_matches_leaf_rows(mesh: str, sheath_rows: int) -> None:
-    made = made_leaf(replace(MESHES[mesh][0], sheath_rows=sheath_rows))
+def test_made_leaf_matches_leaf_rows(sheath_rows: int) -> None:
+    made = made_leaf(replace(ref.MESH, sheath_rows=sheath_rows))
     p = made.params
     placed = place_all(made.reference.positions, p, made.reference.start, made.record)
     first = p.sheath_vertex_count

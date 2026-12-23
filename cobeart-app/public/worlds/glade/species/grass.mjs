@@ -1,5 +1,5 @@
-// The grass species (GE4): its values with slider metadata, and the rules that build shoots and leaves. Shape values
-// are those of dev/lpy/grass.lpy. Pure module: no DOM, no WebGL.
+// The grass species (GE4): its values with slider metadata, and the rules that build shoots and leaves. Pure module:
+// no DOM, no WebGL.
 
 import { AMOUNT_TOLERANCE, SpeciesError, validateSpecies } from '../engine/species.mjs';
 

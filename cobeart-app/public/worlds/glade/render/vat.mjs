@@ -1,4 +1,4 @@
-// VAT loader (format: ../../dev/vat/vat_format.md): parses a cobeart-vat GLB into typed arrays ready for a GPU upload. No dependencies.
+// VAT loader (format: ../dev/vat/vat_format.md): parses a cobeart-vat GLB into typed arrays ready for a GPU upload. No dependencies.
 
 const GLB_MAGIC = 0x46546c67; // 'glTF'
 const CHUNK_JSON = 0x4e4f534a;

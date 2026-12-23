@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-import leaf_curves  # noqa: F401  (puts ../lpy and ../plant on the import path)
 from decline import KIND_BLADE, KIND_SHEATH, rotate, to_tiller_frame
 
 Vec3 = tuple[float, float, float]

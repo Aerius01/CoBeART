@@ -1,5 +1,4 @@
-// GLSL shared by the grass VAT shader (grass/shader.mjs) and the leaf organ shader (organ/leaf-shader.mjs): text
-// chunks inserted into their sources. Pure module: strings only.
+// Text chunks inserted into the leaf organ shader (organ/leaf-shader.mjs). Pure module: strings only.
 
 /** TAU and the snorm16 divisor of octDecode. */
 export const GLSL_ANGLE_CONSTANTS = /* glsl */ `const float TAU = 6.2831853;
@@ -20,21 +19,15 @@ vec3 rotateAbout(vec3 v, vec3 k, float a) {
 
 /** The DeclineParams struct with its uniforms u_decline and u_collarBend, and smoothstep01. */
 export const GLSL_DECLINE_BASE = /* glsl */ `struct DeclineParams {
-  float V_DEAD;
-  float DECLINE_AGE_SPREAD;
-  float DECLINE_AGE_REF;
-  float DECLINE_JITTER;
   float DECLINE_RESIDUAL;
   float SHRIVEL_FRACTION;
   float ANGLE_SENESCENT_DEG;
   float SHRIVEL_ANGLE_DEG;
   float SHRIVEL_ARCH_RAD;
-  float DECLINE_SPLAY_DEG;
 };
 uniform DeclineParams u_decline;
 uniform float u_collarBend;   // GeometryParams.collar_bend
 
-const float MAX_DEATH_OFFSET = 0.95;
 const float DEG_TO_RAD = 0.017453292519943295;
 
 float smoothstep01(float x) {
@@ -43,7 +36,7 @@ float smoothstep01(float x) {
 }
 `;
 
-/** leafLook(health) of decline.py. Needs GLSL_DECLINE_BASE. */
+/** look(h) of dev/organ/decline.py. Needs GLSL_DECLINE_BASE. */
 export const GLSL_LEAF_LOOK = /* glsl */ `struct Look {
   float sizeScale;
   float extraAngle;
@@ -61,7 +54,10 @@ Look leafLook(float h) {
 }
 `;
 
-/** chordChange of decline.py with its moment functions. */
+/**
+ * chordChange: how the chord of the blade midrib turns and shortens when its bend grows, from the cumulants of the
+ * midrib angle (second order for the length, third for the turn).
+ */
 export const GLSL_CHORD_CHANGE = /* glsl */ `float ipow(float x, int n) {
   float r = 1.0;
   for (int k = 0; k < n; k++) r *= x;
@@ -80,7 +76,7 @@ float smoothPowerIntegral(int i, int n, float x) {
     + 36.0 * ipow(x, n + 9) / (m + 9.0) - 8.0 * ipow(x, n + 10) / (m + 10.0);
 }
 
-// _profile_moment: mean over u in [0, s] of smoothstep(u / c)^i u^(2 j), s > 0.
+// Mean over u in [0, s] of smoothstep(u / c)^i u^(2 j), s > 0.
 float profileMoment(int i, int j, float s, float c) {
   int n = 2 * j;
   float total = ipow(c, n + 1) * smoothPowerIntegral(i, n, min(s, c) / c);
@@ -88,7 +84,7 @@ float profileMoment(int i, int j, float s, float c) {
   return total / s;
 }
 
-// The nine profile moments m(i, j) that bend_cumulants uses, for one s; shared by the healthy and declined sets.
+// The nine profile moments m(i, j) that bendCumulants uses, for one s; shared by the healthy and declined sets.
 struct Moments {
   float m10;
   float m01;
@@ -108,7 +104,7 @@ Moments profileMoments(float s, float c) {
     profileMoment(3, 0, s, c), profileMoment(2, 1, s, c), profileMoment(1, 2, s, c), profileMoment(0, 3, s, c));
 }
 
-// bend_cumulants: mean, variance and third central moment of the midrib angle over [0, s], s > 0.
+// Mean, variance and third central moment of the midrib angle over [0, s], s > 0.
 vec3 bendCumulants(float a, float b, Moments m) {
   float e1 = a * m.m10 + b * m.m01;
   float e2 = a * a * m.m20 + 2.0 * a * b * m.m11 + b * b * m.m02;
@@ -117,7 +113,7 @@ vec3 bendCumulants(float a, float b, Moments m) {
 }
 
 // chord_change: (turn rad, length factor) of the midrib chord from the collar to s when the bend grows.
-// (0, 1) at s = 0, as in Python (both cumulant sets are 0 there).
+// (0, 1) at s = 0 (both cumulant sets are 0 there).
 vec2 chordChange(float angle, float arch, float extraAngle, float extraArch, float s, float c) {
   if (s <= 0.0) return vec2(0.0, 1.0);
   Moments m = profileMoments(s, c);
@@ -137,7 +133,7 @@ export const GLSL_VAT_FETCH = /* glsl */ `vec3 octDecode(ivec2 e) {
   return normalize(vec3(f, z));
 }
 
-// Texel of vertex vid at a stage (vat-textures.mjs vertexTextureLayout).
+// Texel of vertex vid at a stage (organ/leaf-bake.mjs vertexTextureLayout).
 ivec2 vertexTexel(int vid, int stage) {
   return ivec2(vid % u_vertexRowWidth, stage * u_vertexRowsPerStage + vid / u_vertexRowWidth);
 }
@@ -146,7 +142,7 @@ ivec2 vertexTexel(int vid, int stage) {
 /** The view, time and wind uniforms of GLSL_WIND (gl.mjs setViewAndWindUniforms). */
 export const GLSL_WIND_UNIFORMS = /* glsl */ `uniform mat4 u_viewProj;
 uniform float u_time;
-uniform float u_stemHeight;   // model metres (SHEATH_PLATEAU_M)
+uniform float u_stemHeight;   // model metres, the reference leaf's full sheath length
 uniform float u_speedRef;     // m/s
 uniform float u_leafBend;     // rad at full drive, at the leaf tip
 uniform float u_leafSwayHz;
@@ -161,7 +157,7 @@ uniform float u_dryWindResponse; // drive factor of a dead leaf (health 0)
  * i_motion, blade, s, phase, stemT and dv (position, normal, pivot, axis, sizeScale, health) and writes the output
  * v_normal. It declares in the caller's main(): cs, sn, toLocal, windL, speed, windDir, drive, p, n, leanL, phi, pl
  * and world. */
-export const GLSL_WIND = /* glsl */ `  // Wind on the declined mesh (dev/wind/renderer.mjs, G60).
+export const GLSL_WIND = /* glsl */ `  // Wind on the posed mesh.
   float cs = cos(i_place.z);
   float sn = sin(i_place.z);
   mat2 toLocal = mat2(cs, -sn, sn, cs);
@@ -195,7 +191,7 @@ export const GLSL_WIND = /* glsl */ `  // Wind on the declined mesh (dev/wind/re
     }
   }
 
-  // Stem arc from the spring lean; each vertex rides with the stem point at its declined attachment height.
+  // Stem arc from the spring lean; each vertex rides with the stem point at its wilted attachment height.
   vec2 leanL = toLocal * i_motion.xy;
   float phi = length(leanL);
   if (phi > 1e-5) {
@@ -216,7 +212,7 @@ export const GLSL_WIND = /* glsl */ `  // Wind on the declined mesh (dev/wind/re
 `;
 
 /** ign(pixel): the threshold of the dithered fade. */
-export const GLSL_IGN = /* glsl */ `// Interleaved gradient noise: a stable per-pixel threshold in [0, 1) for the dithered fade (G54).
+export const GLSL_IGN = /* glsl */ `// Interleaved gradient noise: a stable per-pixel threshold in [0, 1) for the dithered fade.
 float ign(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }

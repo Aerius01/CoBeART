@@ -1,6 +1,5 @@
-// Layout of the organ renderer's per-leaf and per-plant data (GE roadmap, Phase 1); leaf-shader.mjs reads them as four
-// vec4s and two texels. The leaf slots are written here, the plant slots by grass/instance.mjs writePlacement. Pure
-// module: no DOM, no WebGL.
+// Layout of the organ renderer's per-leaf and per-plant data; leaf-shader.mjs reads them as four vec4s and two
+// texels. Pure module: no DOM, no WebGL.
 
 /**
  * Floats per leaf record, four vec4s:
@@ -13,10 +12,30 @@ export const LEAF_FLOATS = 16;
 
 /**
  * Floats per plant in the plant table, two RGBA32F texels: x, y (arena mm), rotation (rad), mm per model metre, then
- * lean x, lean y (rad), wind x, wind y (m/s). The slots of grass/instance.mjs writePlacement.
+ * lean x, lean y (arena axes, rad), wind x, wind y (arena axes, m/s).
  */
 export const PLANT_FLOATS = 8;
 export const PLANT_TEXELS = 2;
+
+/**
+ * Writes the PLANT_FLOATS of plant `i`.
+ * @param {Float32Array} out
+ * @param {number} o offset of the plant in `out`
+ * @param {Pick<import('../wind.mjs').PlantField,
+ *   'x' | 'y' | 'rotation' | 'scale' | 'leanX' | 'leanY' | 'windX' | 'windY'>} field
+ * @param {number} i plant index in `field`
+ * @param {number} mmPerModelMetre size of a plant at scale 1
+ */
+export function writePlacement(out, o, field, i, mmPerModelMetre) {
+  out[o] = field.x[i];
+  out[o + 1] = field.y[i];
+  out[o + 2] = field.rotation[i];
+  out[o + 3] = mmPerModelMetre * field.scale[i];
+  out[o + 4] = field.leanX[i];
+  out[o + 5] = field.leanY[i];
+  out[o + 6] = field.windX[i];
+  out[o + 7] = field.windY[i];
+}
 
 /** Widest plant table row in texels, so that rows stay short of any MAX_TEXTURE_SIZE in use. */
 const MAX_ROW_TEXELS = 2048;

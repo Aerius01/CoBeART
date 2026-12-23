@@ -1,10 +1,28 @@
-"""Single-leaf VAT bake (GE Phase 1): the reference leaf at ages 0 to 7 P in steps of 0.25, in two meshes.
+"""Single-leaf VAT bake: the reference leaf at ages 0 to 7 P in steps of 0.25.
 
-The blocks have the meanings of ../plant/grass_vat_profile.md; `blade_length` (organ, stage, m) is added. Species
-`grass_leaf`, version 1, one organ.
+Species `grass_leaf`, version 1, one organ, in the format of ../vat/vat_format.md, frame {up: +Z, unit: m}. The leaf
+is one grid: the sheath rows from the shoot base up, then the blade rows from the collar to the tip. Stage times are
+the leaf's ages in phyllochrons (P). Blocks:
 
-Regenerate the committed files (../../assets/organs/grass_leaf.vat.glb and grass_leaf_light.vat.glb), from dev/:
-    ~/miniconda3/envs/lpy/bin/python organ/bake_grass_leaf.py ../assets/organs
+| Block | Domain, timing | Storage | Meaning |
+| --- | --- | --- | --- |
+| position | vertex, stage | f16 | healthy position, m (wilting is applied in the shader) |
+| normal | vertex, stage | oct16 | area-weighted vertex normal on the underside; +Z where a vertex has no face area |
+| organ | vertex, static | u32 | organ index, always 0 |
+| kind | vertex, static | u32 | 0 sheath, 1 blade |
+| s | vertex, static | f32 | fraction along the organ: sheath row height fraction, blade row free-blade fraction |
+| uv | vertex, static | f32 | u across the leaf, v along the whole leaf, the collar at species_params.v_collar |
+| collar | organ, stage | f32 | blade midrib start at blade row 0, on the wrap wall, m |
+| direction | organ, stage | f32 | the healthy blade direction, unit |
+| arch | organ, stage | f32 | the healthy arch, rad |
+| sheath_length | organ, stage | f32 | collar height along the shoot axis, m |
+| blade_length | organ, stage | f32 | m |
+
+species_params holds `params` (decline.DeclineParams), `geometry` (leaf_mesh.GeometryParams; its collar_bend is a
+shader uniform) and `v_collar`.
+
+Regenerate the committed file (../../assets/organs/grass_leaf.vat.glb), from dev/:
+    ~/miniconda3/envs/splat-env/bin/python organ/bake_grass_leaf.py ../assets/organs
 """
 from __future__ import annotations
 
@@ -14,34 +32,31 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-import reference as ref  # first: puts ../plant and ../lpy on the import path
-import grass_geometry as gg
 import leaf_curves as lc
-from bake_grass_vat import FRAME, triangulate, vertex_normals  # puts ../vat on the import path
+import leaf_mesh as lm
+import reference as ref
 from decline import KIND_SHEATH, DeclineParams
-from vat_writer import Block, Domain, Storage, Timing, VatPlant, write_vat
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "vat"))  # the one import from outside dev/organ
+from vat_writer import Block, Domain, Frame, Storage, Timing, VatPlant, write_vat  # noqa: E402
 
 SPECIES = "grass_leaf"
 SPECIES_VERSION = 1
 STAGE_AGES: tuple[float, ...] = tuple(i * 0.25 for i in range(29))  # at 7 P the sheath radius has stopped growing
-# The decline externs of ../lpy/grass.lpy, kept here because L-Py is deleted later (GE21).
+FRAME = Frame("+Z", "m")
 DECLINE = DeclineParams(V_DEAD=0.15, DECLINE_AGE_SPREAD=0.4, DECLINE_AGE_REF=3.0, DECLINE_JITTER=0.1,
                         DECLINE_RESIDUAL=0.7, SHRIVEL_FRACTION=1.0, ANGLE_SENESCENT_DEG=12.0, SHRIVEL_ANGLE_DEG=25.0,
                         SHRIVEL_ARCH_RAD=0.8, DECLINE_SPLAY_DEG=25.0)
-OUTPUTS: tuple[tuple[str, gg.GeometryParams], ...] = (("grass_leaf.vat.glb", ref.MESH),
-                                                      ("grass_leaf_light.vat.glb", ref.LIGHT_MESH))
+OUTPUT = "grass_leaf.vat.glb"
 
 
-def leaf_faces(p: gg.GeometryParams) -> tuple[gg.Quad, ...]:
-    """The quads of one leaf grid, wound as the plant generator's."""
+def leaf_faces(p: lm.GeometryParams) -> tuple[lm.Quad, ...]:
+    """The quads of one leaf grid."""
     n = p.cross_segments + 1
-    rows = [list(range(r * n, (r + 1) * n)) for r in range(p.sheath_rows + p.blade_segments + 1)]
-    builder = gg._Builder()  # its grid() is the one definition of the winding
-    builder.grid(rows, [0] * (len(rows) - 1))
-    return tuple(builder.faces)
+    return lm.grid_faces([range(r * n, (r + 1) * n) for r in range(p.sheath_rows + p.blade_segments + 1)])
 
 
-def leaf_uvs(p: gg.GeometryParams) -> tuple[gg.UV, ...]:
+def leaf_uvs(p: lm.GeometryParams) -> tuple[lm.UV, ...]:
     """u across the leaf; v proportional to the length within the sheath and the blade, lc.V_COLLAR at the collar."""
     uvs = []
     for i, (kind, s) in enumerate(zip(ref.vertex_kinds(p), ref.vertex_s(p))):
@@ -50,7 +65,7 @@ def leaf_uvs(p: gg.GeometryParams) -> tuple[gg.UV, ...]:
     return tuple(uvs)
 
 
-def bake(p: gg.GeometryParams) -> VatPlant:
+def bake(p: lm.GeometryParams) -> VatPlant:
     faces = leaf_faces(p)
     stages = [ref.reference_leaf(age, p) for age in STAGE_AGES]
     count = p.leaf_vertex_count
@@ -65,7 +80,7 @@ def bake(p: gg.GeometryParams) -> VatPlant:
         block("position", "vertex", "stage", "f16", [c for leaf in stages for v in leaf.positions for c in v], xyz,
               "m"),
         block("normal", "vertex", "stage", "oct16",
-              [c for leaf in stages for v in vertex_normals(leaf.positions, faces) for c in v], xyz, "1"),
+              [c for leaf in stages for v in lm.vertex_normals(leaf.positions, faces) for c in v], xyz, "1"),
         block("organ", "vertex", "static", "u32", [0] * count, ["organ"], "index"),
         block("kind", "vertex", "static", "u32", list(ref.vertex_kinds(p)), ["kind"], "index"),
         block("s", "vertex", "static", "f32", list(ref.vertex_s(p)), ["s"], "1"),
@@ -81,18 +96,18 @@ def bake(p: gg.GeometryParams) -> VatPlant:
     return VatPlant(species=SPECIES, species_version=SPECIES_VERSION, frame=FRAME, organ_ids=("leaf",),
                     species_params={"params": dataclasses.asdict(DECLINE), "geometry": dataclasses.asdict(p),
                                     "v_collar": lc.V_COLLAR},
-                    stage_times=STAGE_AGES, triangles=triangulate(faces), preview_stage=len(STAGE_AGES) - 1,
+                    stage_times=STAGE_AGES, triangles=lm.triangulate(faces), preview_stage=len(STAGE_AGES) - 1,
                     blocks=blocks)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("out_dir", type=Path, help="folder for the two .vat.glb files")
+    parser.add_argument("out_dir", type=Path, help=f"folder for {OUTPUT}")
     args = parser.parse_args(argv)
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    for name, geometry in OUTPUTS:
-        write_vat(bake(geometry), args.out_dir / name)
-        print(f"wrote {args.out_dir / name}: {(args.out_dir / name).stat().st_size} bytes")
+    path = args.out_dir / OUTPUT
+    write_vat(bake(ref.MESH), path)
+    print(f"wrote {path}: {path.stat().st_size} bytes")
     return 0
 
 

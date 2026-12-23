@@ -1,7 +1,7 @@
 // Glade WebGL2 renderer (BRIEF.md "Rendering"): the context, an optional blocky energy heatmap and, over it on black,
 // one instanced draw of the grass leaves in the top-down view.
 import { createGpuTimer, linkProgram } from './gl.mjs';
-import { GRASS_WIND, windUniforms } from './grass/wind.mjs';
+import { GRASS_WIND, windUniforms } from './wind.mjs';
 import { createLeafRenderer } from './organ/leaf-renderer.mjs';
 import { HEATMAP_FRAGMENT_SHADER, HEATMAP_VERTEX_SHADER } from './shaders.mjs';
 import { topDownMatrix } from './view.mjs';
@@ -23,7 +23,7 @@ export class GladeWebGL2Error extends Error {
 /**
  * @typedef {object} GladeRenderer
  * @property {(state: import('../sim/state.mjs').GladeState, params: import('../params.mjs').GladeParams,
- *   field: import('./grass/field.mjs').GrassField, time: number, options?: RenderOptions) => void} render draws one
+ *   field: import('./field.mjs').GrassField, time: number, options?: RenderOptions) => void} render draws one
  *   frame; `field` holds the packed plant table and leaf records, `time` (s) drives the sway
  * @property {number} maxTextureSize what createGrassField needs
  * @property {() => number | null} gpuMs newest GPU time of the grass draw, null until one is measured or without the

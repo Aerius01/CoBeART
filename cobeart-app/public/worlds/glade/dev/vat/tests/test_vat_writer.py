@@ -1,4 +1,4 @@
-"""Tests for the generic VAT writer (run with the lpy interpreter): codecs, container validity, errors, node parity."""
+"""Tests for the generic VAT writer (stdlib and node only): codecs, container validity, errors, node parity."""
 from __future__ import annotations
 
 import json

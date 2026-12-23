@@ -1,11 +1,11 @@
-// Glade VAT loader (public/worlds/glade/render/grass/vat.mjs, an ES module) against the committed tiny fixture.
+// Glade VAT loader (public/worlds/glade/render/vat.mjs, an ES module) against the committed tiny fixture.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const VAT_DIR = path.join(__dirname, '..', 'public', 'worlds', 'glade', 'dev', 'vat');
-const loadVat = () => import('../public/worlds/glade/render/grass/vat.mjs');
+const loadVat = () => import('../public/worlds/glade/render/vat.mjs');
 
 /** The fixture as a fresh ArrayBuffer. */
 const fixtureBuffer = () => {

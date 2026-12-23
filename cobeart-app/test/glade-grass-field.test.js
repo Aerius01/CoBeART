@@ -1,12 +1,12 @@
-// Glade grass field (public/worlds/glade/render/grass/field.mjs): per-plant state across pool compaction, the plant
+// Glade grass field (public/worlds/glade/render/field.mjs): per-plant state across pool compaction, the plant
 // table and the leaf records.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadSim, addPlant } = require('./helpers/glade-sim');
 
 const load = async () => ({
-  ...(await import('../public/worlds/glade/render/grass/field.mjs')),
-  ...(await import('../public/worlds/glade/render/grass/wind.mjs')),
+  ...(await import('../public/worlds/glade/render/field.mjs')),
+  ...(await import('../public/worlds/glade/render/wind.mjs')),
   ...(await import('../public/worlds/glade/render/organ/leaf-layout.mjs')),
   ...(await import('../public/worlds/glade/engine/pose.mjs')),
 });

@@ -218,6 +218,11 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
   - Kinds `A` (apex: offers the next leaf once the newest is one phyllochron old; produces leaf, bud, apex) and `B` (bud in a leaf's axil: offers a side shoot once the shoot has `TILLER_DELAY` = 3 younger leaves; dies with its leaf).
   - A side shoot's base is its parent's base moved by the crown radius along its azimuth. Weights: leaf 1, side shoot 0.1, times 0.5 per generation.
 - **Scope, page:** one plant or a row of seeds; sliders for the species values, supply (0 to 1 of demand), speed, seed and wind; buttons for standing, walking and restart; top and oblique view with zoom; the string, reserve, leaf and shoot counts and energy of the selected plant; a switch that shows today's grass beside it. Species sliders act on the living plant.
+- **From 2.1** (`d2f18ce`):
+  - `createPlant` takes its energy as an array. `births` and `deaths` are counts.
+  - A dead plant must be stepped until `gone`, or its last fade never ends.
+  - A species with `upkeep` 0 grows without limit, so no slider may reach it.
+  - `test/helpers/glade-engine-species.js` holds a small test species and the feeding helpers.
 - **Must pass:** species tests (valid definition, about 30 leaves at the default rates, every slider's ends valid or rejected with a clear message); clean console; screenshots of growth, full size, starvation and recovery for several seeds, next to today's grass at similar sizes.
 
 **Phase gate:** the user judges the plant and its variety on the page.

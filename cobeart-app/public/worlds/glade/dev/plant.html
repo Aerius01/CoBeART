@@ -195,7 +195,7 @@ async function start() {
     seed: () => restart(),
     plants: () => {
       params.shown = Math.min(params.shown, params.plants);
-      shownControl.max(params.plants);
+      shownControl.max(params.plants).updateDisplay();
       restart();
     },
     todaysGrass: layOut,

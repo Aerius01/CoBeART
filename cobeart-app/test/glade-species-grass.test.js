@@ -95,6 +95,14 @@ test('values that are missing, unknown, not finite, out of range or in conflict 
   rejects({ seed_energy: 0.01 }, /seed_energy is 0.01 E, below the 0.015 E.*raise seed_energy or lower leaf_cost/);
 });
 
+test('a seed_energy that pays the first leaf but for rounding is accepted', async () => {
+  const m = await load();
+  const values = { ...m.grassDefaults(), leaf_cost: 0.17, reserve: 0.17, seed_energy: 0.051 };
+  const species = m.createGrass(values);
+  assert.equal(m.createPlant(species, 1, [values.seed_energy]).leaves.length, 1);
+  assert.throws(() => m.createGrass({ ...values, seed_energy: 0.05 }), /seed_energy is 0.05 E, below the 0.051 E/);
+});
+
 test('leaves of ranks 1, 3, 5 and 8 have the hand-computed size, cost, scale and sheath', async () => {
   const m = await load();
   const species = m.createGrass(m.grassDefaults());

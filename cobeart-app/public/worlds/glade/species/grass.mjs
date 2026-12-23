@@ -1,7 +1,7 @@
 // The grass species (GE4): its values with slider metadata, and the rules that build shoots and leaves. Shape values
 // are those of dev/lpy/grass.lpy. Pure module: no DOM, no WebGL.
 
-import { SpeciesError, validateSpecies } from '../engine/species.mjs';
+import { AMOUNT_TOLERANCE, SpeciesError, validateSpecies } from '../engine/species.mjs';
 
 /** @typedef {import('../engine/species.mjs').Species} Species */
 /** @typedef {import('../engine/species.mjs').PlantSymbol} PlantSymbol */
@@ -32,7 +32,8 @@ const value = (key, def, min, max, step, unit, description) =>
 export const GRASS_VALUES = Object.freeze([
   value('absorb_max', 0.15, 0.01, 3, 0.01, 'E/s', 'most the plant takes from the ground'),
   value('upkeep', 0.15, 0.02, 3, 0.01, '1/s', 'upkeep per second and E of leaf; full size is absorb_max / upkeep'),
-  value('phyllochron_s', 0.33, 0.05, 2, 0.01, 's', 'time between two leaves of a shoot'),
+  value('phyllochron_s', 0.33, 0.05, 2, 0.01, 's',
+    'time between two leaves of a shoot, rounded up to whole 1/6 s growth steps'),
   value('wilt_s', 1, 0.1, 5, 0.1, 's', 'healthy to dead with nothing paid'),
   value('fade_s', 1, 0.1, 5, 0.1, 's', 'time a dead leaf takes to fade'),
   value('transfer_share', 0.3, 0, 1, 0.05, 'fraction', 'share of its cost a dying leaf passes on'),
@@ -136,7 +137,7 @@ function checkValues(values) {
       'built; raise reserve or lower leaf_cost');
   }
   const first = leafSize(1, 0) * values.leaf_cost;
-  if (values.seed_energy < first) {
+  if (values.seed_energy < first * (1 - AMOUNT_TOLERANCE)) {
     fail('seed_energy', `is ${values.seed_energy} E, below the ${Number(first.toFixed(4))} E the first leaf costs at ` +
       `leaf_cost ${values.leaf_cost} E; raise seed_energy or lower leaf_cost`);
   }

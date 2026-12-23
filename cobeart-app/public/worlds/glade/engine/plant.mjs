@@ -1,0 +1,340 @@
+// A living plant: its energy and the step that pays, starves, kills and builds (GE7 to GE9, GE12, GE13, GE29 to GE37).
+// stepPlant changes the plant in place. Amounts are arrays with one number per resource of the species.
+
+import { nextFloat, seedRng } from '../sim/rng.mjs';
+import { chooseBuild } from './decision.mjs';
+import { dropEmptyShoots, formatString, indexShoots, isSpeciesSymbol } from './string.mjs';
+import { AMOUNT_TOLERANCE, checkBuild, checkSymbols, SpeciesError } from './species.mjs';
+
+/** A missed share of upkeep this small is rounding, not hunger. */
+const MISS_TOLERANCE = 1e-9;
+/** Health this low is zero but for rounding. */
+const HEALTH_TOLERANCE = 1e-12;
+/** Seconds by which summed time steps may fall short of a duration. */
+const TIME_TOLERANCE = 1e-9;
+
+/** @typedef {import('./species.mjs').Species} Species */
+/** @typedef {import('./species.mjs').Build} Build */
+/** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
+
+/**
+ * @typedef {object} Plant
+ * @property {PlantSymbol[]} symbols the string
+ * @property {import('./string.mjs').Shoot[]} shoots index of the string
+ * @property {PlantSymbol[]} leaves every leaf of the string, youngest first
+ * @property {number[]} reserve
+ * @property {number} time s since creation
+ * @property {number} lastDt the last step's dt, for posing
+ * @property {boolean} dead no living leaf
+ * @property {boolean} gone dead and its last leaf removed
+ * @property {number | null} pending place of the build being saved for
+ * @property {Uint32Array} rng
+ * @property {number} nextSeq
+ */
+
+/**
+ * @typedef {object} StepResult
+ * @property {number[]} consumed per resource
+ * @property {number} births leaves born
+ * @property {number} deaths leaves that died
+ */
+
+const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
+
+const isAlive = (leaf) => leaf.death === null;
+
+/** Replaces the plant's string and what is derived from it. */
+function rewrite(plant, symbols) {
+  plant.symbols = symbols;
+  plant.shoots = indexShoots(symbols);
+  plant.leaves = symbols.filter((s) => s.kind === 'L').sort((a, b) => b.seq - a.seq);
+}
+
+/** Copies the produced symbols into engine symbols: numbered in order, leaves born now and healthy. */
+function adopt(plant, species, produced) {
+  return produced.map((symbol) => {
+    const own = { ...symbol, seq: plant.nextSeq++ };
+    if (own.kind === 'L') {
+      Object.assign(own,
+        {
+        birth: plant.time, death: null, health: 1, prevHealth: 1, missed: 0, credit: species.resources.map(() => 0),
+      });
+    }
+    return own;
+  });
+}
+
+/** Pays `build` from the reserve and returns its symbols and the part of the cost that no leaf holds. */
+function pay(plant, species, build, field, axiom = false) {
+  const produced = build.produce(drawFrom(plant));
+  checkSymbols(species, produced, `${field} (${build.action})`, axiom);
+  const leaves = produced.filter((s) => s.kind === 'L');
+  const leafSize = leaves.reduce((sum, leaf) => sum + leaf.size, 0);
+  const excess = build.cost.map((cost, i) => {
+    const held = species.organs.leaf.cost[i] * leafSize;
+    if (cost < held * (1 - AMOUNT_TOLERANCE)) {
+      throw new SpeciesError(species.name, `${field} (${build.action})`,
+        `costs ${cost}, less than the ${held} its leaves hold; raise the build's cost`);
+    }
+    plant.reserve[i] -= cost;
+    return cost - held;
+  });
+  return { symbols: adopt(plant, species, produced), excess, births: leaves.length };
+}
+
+/**
+ * A new plant: pays and builds the axiom at once, so it starts with a leaf. The rest of `energy` is its reserve.
+ * @param {Species} species a validated species
+ * @param {number} seed integer in [0, 2^32 - 1]
+ * @param {number[]} energy per resource
+ * @returns {Plant}
+ */
+export function createPlant(species, seed, energy) {
+  if (!Array.isArray(energy) || energy.length !== species.resources.length || !energy.every(Number.isFinite)) {
+    throw new Error(`createPlant: energy is ${JSON.stringify(energy)}; ` +
+      `give ${species.resources.length} finite amounts`);
+  }
+  const plant = {
+    symbols: [], shoots: [], leaves: [], reserve: [...energy], time: 0, lastDt: 0, dead: false, gone: false,
+    pending: null, rng: seedRng(seed), nextSeq: 0,
+  };
+  const build = species.axiom(drawFrom(plant));
+  checkBuild(species, build, 'axiom');
+  if (build.cost.some((cost, i) => cost > energy[i] * (1 + AMOUNT_TOLERANCE))) {
+    throw new Error(`createPlant: energy ${energy} cannot pay the axiom of ${species.name}, which costs ${build.cost}`);
+  }
+  rewrite(plant, pay(plant, species, build, 'axiom', true).symbols);
+  return plant;
+}
+
+const livingSize = (plant) => {
+  let size = 0;
+  for (const leaf of plant.leaves) {
+    if (isAlive(leaf)) size += leaf.size;
+  }
+  return size;
+};
+
+/**
+ * What the plant can take from the ground over `dt`, per resource.
+ * @param {Plant} plant
+ * @param {Species} species
+ * @param {number} dt s
+ * @returns {number[]}
+ */
+export function demand(plant, species, dt) {
+  if (plant.dead) return species.resources.map(() => 0);
+  const size = livingSize(plant);
+  return plant.reserve.map((reserve, i) => Math.min(species.absorb_max[i] * dt,
+    Math.max(0, species.reserve_max[i] - reserve) + species.organs.leaf.upkeep[i] * size * dt));
+}
+
+/** Removes leaves that have finished fading, then the shoots this empties. */
+function removeFaded(plant, species) {
+  const { fade_s: fade } = species.organs.leaf;
+  const faded = (s) => s.kind === 'L' && !isAlive(s) && plant.time - s.death >= fade - TIME_TOLERANCE;
+  if (!plant.leaves.some(faded)) return;
+  rewrite(plant, dropEmptyShoots(plant.symbols.filter((s) => !faded(s))));
+  plant.gone = plant.leaves.length === 0;
+}
+
+/**
+ * Pays upkeep over `dt`, youngest leaf first over the whole plant, each from its own credit and then the reserve.
+ * Leaves each living leaf's missed share in `missed`.
+ */
+function payUpkeep(plant, species, dt, consumed) {
+  const { upkeep } = species.organs.leaf;
+  for (const leaf of plant.leaves) {
+    if (!isAlive(leaf)) continue;
+    let miss = 0;
+    for (let i = 0; i < upkeep.length; i++) {
+      const need = upkeep[i] * leaf.size * dt;
+      if (need <= 0) continue;
+      const fromCredit = Math.min(need, leaf.credit[i]);
+      const fromReserve = Math.max(0, Math.min(need - fromCredit, plant.reserve[i]));
+      leaf.credit[i] -= fromCredit;
+      plant.reserve[i] -= fromReserve;
+      consumed[i] += fromCredit + fromReserve;
+      miss = Math.max(miss, (need - fromCredit - fromReserve) / need);
+    }
+    leaf.missed = miss > MISS_TOLERANCE ? miss : 0;
+  }
+}
+
+/** In each shoot the oldest living leaf wilts by the largest share any of the shoot's leaves missed. */
+function wilt(plant, species, dt) {
+  for (const { leaves } of plant.shoots) {
+    let oldest = null;
+    let miss = 0;
+    for (const leaf of leaves) {
+      if (!isAlive(leaf)) continue;
+      oldest ??= leaf;
+      miss = Math.max(miss, leaf.missed);
+    }
+    if (miss === 0) continue;
+    const health = oldest.health - (dt / species.organs.leaf.wilt_s) * miss;
+    oldest.health = health > HEALTH_TOLERANCE ? health : 0;
+  }
+}
+
+/**
+ * Kills the leaves at health 0: their share goes to the next younger living leaf of the shoot, else the reserve, and
+ * their buds go with them. Returns the number of deaths.
+ */
+function kill(plant, species, consumed) {
+  const { cost, transfer_share: share } = species.organs.leaf;
+  const gone = new Set();
+  let deaths = 0;
+  for (const { leaves } of plant.shoots) {
+    for (let k = 0; k < leaves.length; k++) {
+      const leaf = leaves[k];
+      if (!isAlive(leaf) || leaf.health > 0) continue;
+      deaths++;
+      leaf.death = plant.time;
+      const heir = leaves.slice(k + 1).find(isAlive);
+      for (let i = 0; i < cost.length; i++) {
+        const passed = share * cost[i] * leaf.size + leaf.credit[i];
+        if (heir) heir.credit[i] += passed;
+        else plant.reserve[i] += passed;
+        consumed[i] += (1 - share) * cost[i] * leaf.size;
+        leaf.credit[i] = 0;
+      }
+      for (let j = plant.symbols.indexOf(leaf) + 1; j < plant.symbols.length; j++) {
+        if (!isSpeciesSymbol(plant.symbols[j])) break;
+        gone.add(plant.symbols[j]);
+      }
+    }
+  }
+  if (deaths > 0) removeSymbols(plant, gone);
+  return deaths;
+}
+
+function removeSymbols(plant, gone) {
+  if (gone.size === 0) return;
+  rewrite(plant, plant.symbols.filter((s) => !gone.has(s)));
+}
+
+/** Shoots without living leaves lose their species symbols; a plant without any is dead and loses what it holds. */
+function retire(plant, consumed) {
+  const gone = new Set();
+  let alive = false;
+  for (const { leaves, others } of plant.shoots) {
+    if (leaves.some(isAlive)) alive = true;
+    else for (const symbol of others) gone.add(symbol);
+  }
+  removeSymbols(plant, gone);
+  if (alive) return;
+  plant.dead = true;
+  plant.pending = null;
+  // A dead leaf's credit was passed on at its death, so only the reserve is left to lose.
+  for (let i = 0; i < plant.reserve.length; i++) {
+    consumed[i] += plant.reserve[i];
+    plant.reserve[i] = 0;
+  }
+}
+
+/** Every legal build of the plant now, one per species symbol whose rule offers. */
+function collectOffers(plant, species) {
+  const offers = [];
+  for (const { symbol: shoot, leaves, others } of plant.shoots) {
+    // A shoot produced without a leaf offers nothing and loses its symbols at the next step.
+    if (others.length === 0 || leaves.length === 0) continue;
+    const newest = leaves[leaves.length - 1];
+    const ctx = { species, time: plant.time, shoot, newestRank: newest.rank, newestBirth: newest.birth };
+    for (const symbol of others) {
+      const field = `rules.${symbol.kind}`;
+      if (!Object.hasOwn(species.rules, symbol.kind)) {
+        throw new SpeciesError(species.name, field, 'is missing; the plant holds a symbol of this kind');
+      }
+      const build = species.rules[symbol.kind](symbol, ctx);
+      if (build === null) continue;
+      checkBuild(species, build, field);
+      offers.push({ ...build, place: symbol.seq, symbol, field });
+    }
+  }
+  return offers;
+}
+
+/** Builds the chosen offer, again and again, until nothing is legal or the choice cannot be paid yet (GE29). */
+function grow(plant, species, consumed) {
+  let births = 0;
+  for (;;) {
+    const offer = chooseBuild(collectOffers(plant, species), plant.pending, drawFrom(plant));
+    plant.pending = offer?.place ?? null;
+    if (!offer || offer.cost.some((cost, i) => cost > plant.reserve[i] * (1 + AMOUNT_TOLERANCE) && cost > 0)) {
+      return births;
+    }
+    const paid = pay(plant, species, offer, offer.field);
+    rewrite(plant, plant.symbols.toSpliced(plant.symbols.indexOf(offer.symbol), 1, ...paid.symbols));
+    paid.excess.forEach((amount, i) => {
+      consumed[i] += amount;
+    });
+    births += paid.births;
+    plant.pending = null;
+  }
+}
+
+/**
+ * Advances the plant by `dt` with what the ground gave, changing it in place. For every step
+ * `taken = change of plantEnergy + consumed`.
+ * @param {Plant} plant
+ * @param {Species} species
+ * @param {number[]} taken per resource
+ * @param {number} dt s
+ * @returns {StepResult}
+ */
+export function stepPlant(plant, species, taken, dt) {
+  if (!(dt >= 0 && Number.isFinite(dt))) throw new Error(`stepPlant: dt is ${dt}; give seconds of at least 0`);
+  if (taken.length !== plant.reserve.length || !taken.every((v) => v >= 0 && Number.isFinite(v))) {
+    throw new Error(`stepPlant: taken is [${taken}]; give ${plant.reserve.length} finite amounts of at least 0`);
+  }
+  removeFaded(plant, species);
+  taken.forEach((amount, i) => {
+    plant.reserve[i] += amount;
+  });
+  plant.time += dt;
+  plant.lastDt = dt;
+  for (const leaf of plant.leaves) leaf.prevHealth = leaf.health;
+  const consumed = plant.reserve.map(() => 0);
+  payUpkeep(plant, species, dt, consumed);
+  wilt(plant, species, dt);
+  const deaths = kill(plant, species, consumed);
+  retire(plant, consumed);
+  const births = plant.dead ? 0 : grow(plant, species, consumed);
+  return { consumed, births, deaths };
+}
+
+/**
+ * Reserve, credits and the costs of the living leaves, per resource.
+ * @param {Plant} plant
+ * @param {Species} species
+ * @returns {number[]}
+ */
+export function plantEnergy(plant, species) {
+  const energy = [...plant.reserve];
+  const { cost } = species.organs.leaf;
+  for (const { leaves } of plant.shoots) {
+    for (const leaf of leaves) {
+      if (!isAlive(leaf)) continue;
+      for (let i = 0; i < energy.length; i++) energy[i] += leaf.credit[i] + cost[i] * leaf.size;
+    }
+  }
+  return energy;
+}
+
+/**
+ * @param {Plant} plant
+ * @returns {string} such as `S0 L3 B3 [S1 L1 A2] L4 A5`
+ */
+export function plantString(plant) {
+  return formatString(plant.symbols);
+}
+
+/**
+ * Every leaf in the string, fading ones included: the most records poseLeaves writes.
+ * @param {Plant} plant
+ * @returns {number}
+ */
+export function leafCount(plant) {
+  return plant.leaves.length;
+}

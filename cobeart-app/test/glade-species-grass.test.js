@@ -59,8 +59,8 @@ test('every value reaches the species and its offers', async () => {
   // seed_energy pays the first leaf at this leaf_cost, the default seed_energy does not.
   const values = {
     absorb_max: 0.4, upkeep: 0.6, phyllochron_s: 0.5, wilt_s: 2, fade_s: 3, transfer_share: 0.45,
-    shoot_lean_deg: 40, reserve: 0.3, leaf_cost: 0.08, seed_energy: 0.03, leaf_weight: 2, side_weight: 0.7,
-    generation_factor: 0.8,
+    shoot_lean_deg: 40, leaf_rise_mm: 10, reserve: 0.3, leaf_cost: 0.08, seed_energy: 0.03, leaf_weight: 2,
+    ageing_factor: 0.5, side_weight: 0.7, generation_factor: 0.8, crown_spacing_mm: 9,
   };
   for (const [key, def] of Object.entries(m.grassDefaults())) assert.notEqual(values[key], def, key);
   const species = m.createGrass(values);
@@ -78,6 +78,11 @@ test('every value reaches the species and its offers', async () => {
   const side = species.rules.B({ kind: 'B', rank: 1, azimuth: 0 }, ctx);
   close(side.weight, 0.7 * 0.8 ** 2, 'side shoot weight');
   close(side.cost[0], 0.3 * 0.9 * 0.08, 'side shoot cost');
+  const old = species.rules.A({ kind: 'A', rank: 7 }, ctx);
+  close(old.weight, 2 * 0.5 ** 2, 'weight of an old leaf');
+  close(old.produce(() => 0.5)[0].sheath_m, (0.08 + 2 * 0.01) * 0.9, 'sheath of an old leaf');
+  const base = side.produce(() => 0.5)[1].base;
+  close(Math.hypot(base[0], base[1]), 0.009, 'crown spacing');
 });
 
 test('values that are missing, unknown, not finite, out of range or in conflict are named', async () => {
@@ -103,13 +108,14 @@ test('a seed_energy that pays the first leaf but for rounding is accepted', asyn
   assert.throws(() => m.createGrass({ ...values, seed_energy: 0.05 }), /seed_energy is 0.05 E, below the 0.051 E/);
 });
 
-test('leaves of ranks 1, 3, 5 and 8 have the hand-computed size, cost, scale and sheath', async () => {
+test('leaves of ranks 1, 3, 5, 6, 8 and 9 have the hand-computed size, cost, scale and sheath', async () => {
   const m = await load();
   const species = m.createGrass(m.grassDefaults());
   // rank, order, size, sheath without jitter in m
   const cases = [
-    [1, 0, 0.3, 0.02], [3, 0, 0.65, 0.05], [5, 0, 1, 0.08], [8, 0, 1, 0.08],
-    [1, 1, 0.27, 0.018], [3, 1, 0.585, 0.045], [5, 1, 0.9, 0.072], [8, 2, 0.9, 0.072],
+    [1, 0, 0.3, 0.02], [3, 0, 0.65, 0.05], [5, 0, 1, 0.08], [6, 0, 1, 0.086], [8, 0, 1, 0.098], [9, 0, 1, 0.104],
+    [1, 1, 0.27, 0.018], [3, 1, 0.585, 0.045], [5, 1, 0.9, 0.072], [6, 1, 0.9, 0.0774], [9, 1, 0.9, 0.0936],
+    [8, 2, 0.9, 0.0882],
   ];
   for (const [rank, order, size, sheath] of cases) {
     const what = `rank ${rank} order ${order}`;
@@ -143,37 +149,105 @@ test('an apex waits one phyllochron, a bud for three younger leaves', async () =
   assert.ok(species.rules.A({ kind: 'A', rank: 5 }, { ...ctx, newestAge: 1 }));
   assert.equal(species.rules.B({ kind: 'B', rank: 2, azimuth: 0 }, ctx), null);
   const bud = species.rules.B({ kind: 'B', rank: 1, azimuth: 0 }, ctx);
-  close(bud.weight, 0.1, 'side weight off the main shoot');
+  close(bud.weight, 0.2, 'side weight off the main shoot');
   close(bud.cost[0], 0.27 * 0.05, 'cost of a side shoot');
   const second = species.rules.B({ kind: 'B', rank: 1, azimuth: 0 }, { ...ctx, shoot: { ...shoot, order: 2 } });
-  close(second.weight, 0.1 * 0.25, 'side weight two generations on');
+  close(second.weight, 0.2, 'side weight two generations on');
 });
 
-test('side shoots turn off their leaf, alternating, splayed, on the crown', async () => {
+test('an apex past rank 5 offers its leaf with less weight', async () => {
   const m = await load();
   const species = m.createGrass(m.grassDefaults());
-  const shoot = { kind: 'S', order: 0, base: [0.01, 0.02, 0], azimuth: 0, splay: 0 };
+  const shoot = { kind: 'S', order: 0, base: [0, 0, 0], azimuth: 0, splay: 0 };
+  const ctx = { species, shoot, newestRank: 4, newestAge: 2 };
+  for (const [rank, weight] of [[2, 1], [5, 1], [6, 0.6], [8, 0.216]]) {
+    close(species.rules.A({ kind: 'A', rank }, ctx).weight, weight, `weight of the leaf of rank ${rank}`);
+  }
+});
+
+/** The side shoot of the bud of rank `rank` at azimuth 0.2, built with every draw equal to `u`. */
+function sideShoot(species, parent, rank, u) {
+  const ctx = { species, shoot: parent, newestRank: rank + 3, newestAge: 27 };
+  const [open, side, leaf, bud, apex, shut] = species.rules.B({ kind: 'B', rank, azimuth: 0.2 }, ctx).produce(() => u);
+  assert.deepEqual([open.kind, side.kind, leaf.kind, bud.kind, apex.kind, shut.kind], ['[', 'S', 'L', 'B', 'A', ']']);
+  assert.deepEqual([side.order, leaf.rank, apex.rank], [parent.order + 1, 1, 2]);
+  close(leaf.size, 0.27, 'first side leaf');
+  return side;
+}
+
+/** Checks azimuth, splay and base of a side shoot whose draws are all at one end. */
+function checkSideShoot(side, parent, direction, sign, end, distance, what) {
   const rad = Math.PI / 180;
-  for (const [rank, sign] of [[1, 1], [2, 1], [3, -1], [4, -1], [5, 1], [7, -1]]) {
-    const ctx = { species, shoot, newestRank: rank + 3, newestAge: 27 };
-    const build = species.rules.B({ kind: 'B', rank, azimuth: 0.2 }, ctx);
+  const azimuth = direction + sign * (50 + end * 15) * rad;
+  const off = Math.atan2(Math.sin(side.azimuth - azimuth), Math.cos(side.azimuth - azimuth));
+  assert.ok(Math.abs(off) < 1e-9 && Math.abs(side.azimuth) <= Math.PI, `${what} azimuth ${side.azimuth}`);
+  assert.ok(Math.abs(side.splay - (12 + end * 4) * rad) < 1e-9, `${what} splay`);
+  const expected = [parent.base[0] + distance * Math.cos(azimuth), parent.base[1] + distance * Math.sin(azimuth), 0];
+  side.base.forEach((x, i) => assert.ok(Math.abs(x - expected[i]) < 1e-9, `${what} base ${side.base}`));
+}
+
+test('side shoots of the main shoot turn off their leaf, alternating, further out each round of 4', async () => {
+  const m = await load();
+  const species = m.createGrass(m.grassDefaults());
+  const parent = { kind: 'S', order: 0, base: [0, 0, 0], azimuth: 0, splay: 0 };
+  // bud rank, side of the leaf it turns to, distance in m
+  const cases = [[1, 1, 0.0065], [3, -1, 0.0065], [5, 1, 0.00975], [7, -1, 0.00975], [9, 1, 0.013]];
+  for (const [rank, sign, distance] of cases) {
     for (const [u, end] of [[0, -1], [1 - 1e-13, 1]]) {
-      const [open, side, leaf, bud, apex, shut] = build.produce(() => u);
-      assert.deepEqual([open.kind, side.kind, leaf.kind, bud.kind, apex.kind, shut.kind],
-        ['[', 'S', 'L', 'B', 'A', ']']);
-      const azimuth = 0.2 + sign * (50 + end * 15) * rad;
-      assert.ok(Math.abs(side.azimuth - azimuth) < 1e-9, `rank ${rank} azimuth ${side.azimuth} is not ${azimuth}`);
-      assert.ok(Math.abs(side.splay - (12 + end * 4) * rad) < 1e-9, 'splay');
-      close(side.base[0], 0.01 + 0.004 * Math.cos(side.azimuth), 'base x');
-      close(side.base[1], 0.02 + 0.004 * Math.sin(side.azimuth), 'base y');
-      assert.equal(side.order, 1);
-      assert.deepEqual([leaf.rank, apex.rank], [1, 2]);
-      close(leaf.size, 0.27, 'first side leaf');
+      checkSideShoot(sideShoot(species, parent, rank, u), parent, 0.2, sign, end, distance, `rank ${rank}`);
     }
   }
   const [main] = species.axiom(() => 0.75).produce(() => 0.75);
   assert.deepEqual([main.order, main.splay, main.base], [0, 0, [0, 0, 0]]);
   close(main.azimuth, Math.PI / 2, 'main azimuth');
+});
+
+test('side shoots further out point away from the plant origin, further out each round of 2', async () => {
+  const m = await load();
+  const species = m.createGrass(m.grassDefaults());
+  const cases = [[1, 1, 0.0065], [2, -1, 0.0065], [3, 1, 0.00975]];
+  for (const [order, base] of [[1, [0.006, 0.004, 0]], [2, [-0.003, -0.011, 0]]]) {
+    const parent = { kind: 'S', order, base, azimuth: 1, splay: 0.2 };
+    for (const [rank, sign, distance] of cases) {
+      for (const [u, end] of [[0, -1], [1 - 1e-13, 1]]) {
+        const side = sideShoot(species, parent, rank, u);
+        const outward = Math.atan2(base[1], base[0]);
+        checkSideShoot(side, parent, outward, sign, end, distance, `order ${order} rank ${rank}`);
+      }
+    }
+  }
+});
+
+/**
+ * Share of the stems (shoots with living leaves) that stand within 5 mm of another, and their number per plant, over
+ * 40 plants grown for 30 s, left without supply for 6 s and grown again for 20 s.
+ */
+function stemsAfterRegrowth(m) {
+  const species = m.createGrass(m.grassDefaults());
+  let stems = 0;
+  let crowded = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const plant = m.createPlant(species, seed, [m.grassDefaults().seed_energy]);
+    for (const [seconds, supply] of [[30, 1], [6, 0], [20, 1]]) {
+      for (let k = 0; k < Math.round(seconds / DT); k++) {
+        m.stepPlant(plant, species, m.demand(plant, species, DT).map((d) => supply * d), DT);
+      }
+    }
+    const bases = plant.shoots.filter((shoot) => shoot.leaves.some(m.isAlive)).map((shoot) => shoot.symbol.base);
+    stems += bases.length;
+    crowded += bases.filter((a, i) => bases.some((b, j) => i !== j && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.005))
+      .length;
+  }
+  return { perPlant: stems / 40, crowded: crowded / stems };
+}
+
+test('after a cut and regrowth a plant has 6 to 9 stems, few of them crowded at the base', async () => {
+  const m = await load();
+  const { perPlant, crowded } = stemsAfterRegrowth(m);
+  console.log(`stems after regrowth: ${perPlant} per plant, ${(100 * crowded).toFixed(1)}% within 5 mm of another`);
+  assert.ok(perPlant >= 6 && perPlant <= 9, `${perPlant} stems per plant`);
+  // Side shoots 4 mm from their parent's base, as before GE42, put every stem within 5 mm of another.
+  assert.ok(crowded < 0.25, `${crowded} of the stems are crowded`);
 });
 
 test('a full plant at the default rates has about 30 leaves', async () => {

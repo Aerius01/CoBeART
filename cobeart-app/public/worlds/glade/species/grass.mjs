@@ -20,8 +20,9 @@ import { AMOUNT_TOLERANCE, SpeciesError, validateSpecies } from '../engine/speci
 /**
  * @typedef {{
  *   absorb_max: number, upkeep: number, phyllochron_s: number, wilt_s: number, fade_s: number,
- *   transfer_share: number, shoot_lean_deg: number, reserve: number, leaf_cost: number, seed_energy: number,
- *   leaf_weight: number, side_weight: number, generation_factor: number
+ *   transfer_share: number, shoot_lean_deg: number, leaf_rise_mm: number, reserve: number, leaf_cost: number,
+ *   seed_energy: number, leaf_weight: number, ageing_factor: number, side_weight: number, generation_factor: number,
+ *   crown_spacing_mm: number
  * }} GrassValues  one number per GRASS_VALUES entry, keyed by `key`
  */
 
@@ -38,12 +39,16 @@ export const GRASS_VALUES = Object.freeze([
   value('fade_s', 1, 0.1, 5, 0.1, 's', 'time a dead leaf takes to fade'),
   value('transfer_share', 0.3, 0, 1, 0.05, 'fraction', 'share of its cost a dying leaf passes on'),
   value('shoot_lean_deg', 25, 0, 90, 1, 'deg', 'lean of a shoot whose leaves are all dead'),
+  value('leaf_rise_mm', 6, 0, 20, 0.5, 'mm', 'sheath length added per leaf rank above 5, so that leaves climb'),
   value('reserve', 0.1, 0.02, 0.5, 0.005, 'E', 'most the plant stores; at least one full-size leaf'),
   value('leaf_cost', 0.05, 0.01, 0.2, 0.005, 'E', 'cost of a full-size leaf'),
   value('seed_energy', 0.02, 0.001, 0.2, 0.001, 'E', 'energy a new plant starts with; pays its first leaf'),
   value('leaf_weight', 1, 0.1, 5, 0.1, '', 'weight of the next leaf in the draw'),
-  value('side_weight', 0.1, 0, 3, 0.01, '', 'weight of a side shoot off the main shoot'),
-  value('generation_factor', 0.5, 0, 1, 0.05, 'x', 'side-shoot weight per shoot generation'),
+  value('ageing_factor', 0.6, 0.1, 1, 0.05, 'x', 'leaf weight per leaf rank above 5, so that old shoots slow down'),
+  value('side_weight', 0.2, 0, 3, 0.01, '', 'weight of a side shoot off the main shoot'),
+  value('generation_factor', 1, 0, 1, 0.05, 'x', 'side-shoot weight per shoot generation'),
+  value('crown_spacing_mm', 6.5, 2, 20, 0.5, 'mm',
+    'distance of a side shoot from its parent base; 1.5, 2, ... times this in later rounds'),
 ]);
 
 /** The values that differ between the two presets; `standing` equals the defaults (GE39). */
@@ -62,7 +67,12 @@ const SHEATH_RANK1_M = 0.02;
 const SIDE_SHOOT_SIZE = 0.9;
 /** A bud offers once its shoot has this many leaves younger than the bud's own. */
 const TILLER_DELAY = 3;
-const CROWN_RADIUS_M = 0.004;
+/** Bud ranks in a round of side shoots: on the main shoot their four directions, further out their two sides. */
+const ROUND_RANKS_MAIN = 4;
+const ROUND_RANKS_SIDE = 2;
+/** A round stands this many crown spacings further out than the one before, so that its stems stay clear. */
+const ROUND_STEP = 0.5;
+const M_PER_MM = 0.001;
 const rad = (deg) => (deg * Math.PI) / 180;
 const SPLAY_RAD = rad(12);
 const SPLAY_JITTER_RAD = rad(4);
@@ -96,16 +106,32 @@ const generationSize = (order) => (order > 0 ? SIDE_SHOOT_SIZE : 1);
 const leafSize = (rank, order) =>
   (rankValue(rank, BLADE_RANK1_M, REFERENCE.blade_m) / REFERENCE.blade_m) * generationSize(order);
 
+/** Ranks above the plateau: what drives a leaf's climb and a shoot's ageing. */
+const ranksPastPlateau = (rank) => Math.max(0, rank - RANK_PLATEAU);
+
+/**
+ * Where the side shoot of the bud of rank `rank` points. Off the main shoot it turns from its leaf, alternating
+ * between successive side shoots on the same side of the parent. Further out the leaf's azimuth would lead back into
+ * the clump, so it points away from the plant's origin instead, to one side and the other in turn.
+ */
+function sideShootAzimuth(draw, rank, budAzimuth, parent) {
+  const turn = SPREAD_RAD + spread(draw, SPREAD_JITTER_RAD);
+  if (parent.order === 0) return wrap(budAzimuth + (Math.floor((rank - 1) / 2) % 2 === 0 ? turn : -turn));
+  const [x, y] = parent.base;
+  return wrap(Math.atan2(y, x) + (rank % 2 === 1 ? turn : -turn));
+}
+
 /** The leaf of rank `rank` on a shoot, its bud and the next apex. */
-function leafWithBud(draw, rank, shoot) {
+function leafWithBud(draw, rank, shoot, leafRise_m) {
   const size = leafSize(rank, shoot.order);
   const azimuth = wrap(shoot.azimuth + (rank - 1) * Math.PI + spread(draw, AZIMUTH_JITTER_RAD));
   const leaf = {
     kind: 'L', rank, size, azimuth,
     angle_offset: spread(draw, ANGLE_JITTER_RAD),
     scale: size * (1 + spread(draw, BLADE_JITTER)),
-    sheath_m: rankValue(rank, SHEATH_RANK1_M, REFERENCE.sheath_m) * generationSize(shoot.order) *
-      (1 + spread(draw, SHEATH_JITTER)),
+    // The climb lifts each blade above the older ones; it changes neither cost nor size.
+    sheath_m: (rankValue(rank, SHEATH_RANK1_M, REFERENCE.sheath_m) + leafRise_m * ranksPastPlateau(rank)) *
+      generationSize(shoot.order) * (1 + spread(draw, SHEATH_JITTER)),
     phase: draw(),
     variant: Math.floor(draw() * VARIANTS.length),
   };
@@ -153,6 +179,8 @@ export function createGrass(values) {
   checkValues(values);
   const v = Object.freeze({ ...values });
   const cost = (rank, order) => [v.leaf_cost * leafSize(rank, order)];
+  const leafRise_m = v.leaf_rise_mm * M_PER_MM;
+  const spacing_m = v.crown_spacing_mm * M_PER_MM;
   return validateSpecies({
     name: 'grass',
     resources: ['energy'],
@@ -175,28 +203,30 @@ export function createGrass(values) {
       action: 'germinate', weight: 1, cost: cost(1, 0),
       produce: (draw) => {
         const shoot = { kind: 'S', order: 0, base: [0, 0, 0], azimuth: spread(draw, Math.PI), splay: 0 };
-        return [shoot, ...leafWithBud(draw, 1, shoot)];
+        return [shoot, ...leafWithBud(draw, 1, shoot, leafRise_m)];
       },
     }),
     rules: {
       A: ({ rank }, ctx) => (ctx.newestAge < 1 - AGE_TOLERANCE ? null : {
-        action: 'leaf', weight: v.leaf_weight, cost: cost(rank, ctx.shoot.order),
-        produce: (draw) => leafWithBud(draw, rank, ctx.shoot),
+        // A weight, not a limit (GE8): an old shoot that is alone in offering still grows.
+        action: 'leaf', weight: v.leaf_weight * v.ageing_factor ** ranksPastPlateau(rank),
+        cost: cost(rank, ctx.shoot.order),
+        produce: (draw) => leafWithBud(draw, rank, ctx.shoot, leafRise_m),
       }),
       B: ({ rank, azimuth }, ctx) => (ctx.newestRank - rank < TILLER_DELAY ? null : {
         action: 'side shoot', weight: v.side_weight * v.generation_factor ** ctx.shoot.order,
         cost: cost(1, ctx.shoot.order + 1),
         produce: (draw) => {
-          // The turn alternates between successive side shoots on the same side of the parent.
-          const sign = Math.floor((rank - 1) / 2) % 2 === 0 ? 1 : -1;
-          const turned = wrap(azimuth + sign * (SPREAD_RAD + spread(draw, SPREAD_JITTER_RAD)));
+          const azimuth_rad = sideShootAzimuth(draw, rank, azimuth, ctx.shoot);
+          const roundRanks = ctx.shoot.order === 0 ? ROUND_RANKS_MAIN : ROUND_RANKS_SIDE;
+          const distance_m = spacing_m * (1 + ROUND_STEP * Math.floor((rank - 1) / roundRanks));
           const [x, y, z] = ctx.shoot.base;
           const shoot = {
             kind: 'S', order: ctx.shoot.order + 1,
-            base: [x + CROWN_RADIUS_M * Math.cos(turned), y + CROWN_RADIUS_M * Math.sin(turned), z],
-            azimuth: turned, splay: SPLAY_RAD + spread(draw, SPLAY_JITTER_RAD),
+            base: [x + distance_m * Math.cos(azimuth_rad), y + distance_m * Math.sin(azimuth_rad), z],
+            azimuth: azimuth_rad, splay: SPLAY_RAD + spread(draw, SPLAY_JITTER_RAD),
           };
-          return [{ kind: '[' }, shoot, ...leafWithBud(draw, 1, shoot), { kind: ']' }];
+          return [{ kind: '[' }, shoot, ...leafWithBud(draw, 1, shoot, leafRise_m), { kind: ']' }];
         },
       }),
     },

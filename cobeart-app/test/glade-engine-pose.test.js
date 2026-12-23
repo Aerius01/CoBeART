@@ -55,6 +55,25 @@ test('a leaf not yet born at the posed moment is not written', async () => {
   assert.equal(out[16 + 7], 0);
 });
 
+test('a plant just created is posed healthy from the start of its step', async () => {
+  const engine = await loadEngine();
+  const plant = engine.createPlant(makeSpecies(), 1, [0.15]);
+  const out = new Float32Array(16);
+  assert.equal(engine.poseLeaves(plant, makeSpecies(), 0, 0, out, 0), 1);
+  assert.equal(out[8], 1);
+});
+
+test('a shoot with more than 64 leaves poses every one of them', async () => {
+  const engine = await loadEngine();
+  const leaves = Array.from({ length: 70 }, () => ({ kind: 'L', size: 1 }));
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), ...leaves]);
+  const plant = engine.createPlant(species, 1, [...species.reserve_max]);
+  const out = new Float32Array(16 * leaves.length);
+  assert.equal(engine.poseLeaves(plant, species, 1, 0, out, 0), leaves.length);
+  const broken = out.findIndex((v) => !Number.isFinite(v));
+  assert.equal(broken, -1, `float ${broken % 16} of record ${Math.floor(broken / 16)} is ${out[broken]}`);
+});
+
 test('a leaf is enclosed by the older sheaths of its shoot only', async () => {
   const engine = await loadEngine();
   // The apex adds a leaf of size 1 once the leaf of size 0.5 is a phyllochron old.

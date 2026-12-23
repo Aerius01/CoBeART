@@ -52,6 +52,7 @@ test('energy taken equals the change of the plant energy plus what was consumed,
         const [after] = engine.plantEnergy(plant, species);
         assert.ok(Math.abs(result.taken[0] - (after - before) - result.consumed[0]) < 1e-9,
           `seed ${seed} step ${i}: taken ${result.taken[0]}, change ${after - before}, consumed ${result.consumed[0]}`);
+        assert.ok(plant.reserve[0] >= -1e-9, `seed ${seed} step ${i}: reserve ${plant.reserve[0]}`);
         deaths += result.deaths;
         births += result.births;
       }
@@ -138,6 +139,59 @@ test('a chosen build is kept until paid, and another is drawn once its place is 
     }
   }
   assert.ok(kept > 100 && redrawn > 0, `kept ${kept}, redrawn ${redrawn}`);
+});
+
+/** A leaf of size 1 and an apex offering the rank 2 leaf, of size 0.7, a phyllochron later; no upkeep, no reserve. */
+function apexCase(engine) {
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), L(), { kind: 'A', rank: 2 }], { upkeep: 0 });
+  const plant = engine.createPlant(species, 1, [0.05]);
+  const apex = plant.symbols.find((s) => s.kind === 'A');
+  return { species, plant, apex, cost: 0.05 * 0.7 };
+}
+
+test('a build is paid once the reserve reaches its cost, and the choice is kept until then', async () => {
+  const engine = await loadEngine();
+  const short = apexCase(engine);
+  const below = engine.stepPlant(short.plant, short.species, [short.cost * (1 - 1e-6)], short.species.phyllochron_s);
+  assert.deepEqual([below.births, short.plant.pending], [0, short.apex.seq]);
+  const exact = apexCase(engine);
+  const equal = engine.stepPlant(exact.plant, exact.species, [exact.cost], exact.species.phyllochron_s);
+  assert.equal(equal.births, 1);
+});
+
+test('what a build costs above what its leaves hold is consumed', async () => {
+  const engine = await loadEngine();
+  const { species, plant, cost: held } = apexCase(engine);
+  const offer = species.rules.A;
+  species.rules.A = (symbol, ctx) => {
+    const build = offer(symbol, ctx);
+    return build && { ...build, cost: [0.06] };
+  };
+  const [before] = engine.plantEnergy(plant, species);
+  const result = engine.stepPlant(plant, species, [0.06], species.phyllochron_s);
+  const [after] = engine.plantEnergy(plant, species);
+  assert.equal(result.births, 1);
+  close(result.consumed[0], 0.06 - held, 'consumed');
+  close(after - before, 0.06 - result.consumed[0], 'change of the plant energy');
+});
+
+test('a shoot whose apex does not follow its dying leaf loses it and never grows again', async () => {
+  const engine = await loadEngine();
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), L(), { kind: '[' },
+    shootSymbol(1, [0.004, 0, 0], 1, 0.2), L(), { kind: ']' }, { kind: 'A', rank: 2 }]);
+  const plant = engine.createPlant(species, 1, [0.1]);
+  const [main, side] = allLeaves(plant);
+  let births = 0;
+  // Exactly the upkeep of the side shoot's leaf, the younger one.
+  for (let i = 0; i < 40 && main.death === null; i++) {
+    births += engine.stepPlant(plant, species, [species.organs.leaf.upkeep[0] * 0.5], 0.5).births;
+  }
+  assert.ok(main.death !== null);
+  assert.equal(engine.plantString(plant), 'S0 L1 [S1 L1]');
+  for (let i = 0; i < 30; i++) births += feed(engine, plant, species, 1, 1 / 6).births;
+  assert.equal(births, 0);
+  assert.equal(engine.plantString(plant), '[S1 L1]');
+  assert.deepEqual([plant.dead, side.death, side.health], [false, null, 1]);
 });
 
 test('starved leaves die oldest first in each shoot, one damaged at a time, and damage stays', async () => {

@@ -51,9 +51,6 @@ export const GRASS_RATES = Object.freeze({
   walking: Object.freeze({ absorb_max: 1.5, upkeep: 1.5, phyllochron_s: 0.16 }),
 });
 
-/** What the grass's own symbols build, for readouts. */
-export const GRASS_ACTIONS = Object.freeze({ A: 'leaf', B: 'side shoot' });
-
 /** Texture variants in variants.json order. */
 const VARIANTS = Object.freeze(['pointed', 'split_tip', 'frayed', 'torn']);
 /** The renderer's reference leaf (dev/organ): the plateau sizes, and the age at which a leaf is full size. */
@@ -182,11 +179,11 @@ export function createGrass(values) {
     }),
     rules: {
       A: ({ rank }, ctx) => (ctx.newestAge < 1 - AGE_TOLERANCE ? null : {
-        action: GRASS_ACTIONS.A, weight: v.leaf_weight, cost: cost(rank, ctx.shoot.order),
+        action: 'leaf', weight: v.leaf_weight, cost: cost(rank, ctx.shoot.order),
         produce: (draw) => leafWithBud(draw, rank, ctx.shoot),
       }),
       B: ({ rank, azimuth }, ctx) => (ctx.newestRank - rank < TILLER_DELAY ? null : {
-        action: GRASS_ACTIONS.B, weight: v.side_weight * v.generation_factor ** ctx.shoot.order,
+        action: 'side shoot', weight: v.side_weight * v.generation_factor ** ctx.shoot.order,
         cost: cost(1, ctx.shoot.order + 1),
         produce: (draw) => {
           // The turn alternates between successive side shoots on the same side of the parent.

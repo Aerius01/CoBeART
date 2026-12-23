@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const { loadEngine, SEEDS } = require('./helpers/glade-engine-species.js');
 
 const load = async () => ({
@@ -12,8 +14,7 @@ const load = async () => ({
 const DT = 1 / 6;
 const close = (actual, expected, what) =>
   assert.ok(Math.abs(actual - expected) < 1e-12, `${what}: ${actual} is not ${expected}`);
-const living = (plant) => plant.leaves.filter((leaf) => leaf.death === null);
-const sizeE = (plant, values) => living(plant).reduce((sum, leaf) => sum + leaf.size, 0) * values.leaf_cost;
+const ORGANS = path.join(__dirname, '../public/worlds/glade/assets/organs');
 const ten = SEEDS.slice(0, 10);
 const mean = (xs) => xs.reduce((sum, x) => sum + x, 0) / xs.length;
 
@@ -35,6 +36,22 @@ test('the defaults give a valid species and the standing rates', async () => {
     assert.ok(spec.min <= spec.default && spec.default <= spec.max && spec.step > 0 && spec.description, spec.key);
   }
   assert.ok(m.GRASS_VALUES.find((spec) => spec.key === 'upkeep').min > 0, 'no slider reaches upkeep 0');
+});
+
+test('the reference leaf and the variants are those of the committed assets', async () => {
+  const m = await load();
+  const { parseVat } = await import('../public/worlds/glade/render/grass/vat.mjs');
+  const { variants, reference } = m.createGrass(m.grassDefaults()).organs.leaf;
+  const bytes = readFileSync(path.join(ORGANS, 'grass_leaf.vat.glb'));
+  const vat = parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+  for (const [block, full] of [['sheath_length', reference.sheath_m], ['blade_length', reference.blade_m]]) {
+    const lengths = vat.blocks.get(block).raw;
+    // The bake holds 32-bit floats.
+    const grown = lengths.findIndex((length) => Math.abs(length - full) < 1e-6);
+    assert.ok(Math.abs(lengths.at(-1) - full) < 1e-6, `${block} ends at ${lengths.at(-1)}, not ${full}`);
+    assert.equal(vat.stageTimes[grown], reference.elongation_age, `${block} is full size at another age`);
+  }
+  assert.deepEqual(variants, JSON.parse(readFileSync(path.join(ORGANS, 'grass_leaf/variants.json'), 'utf8')).variants);
 });
 
 test('every value reaches the species and its offers', async () => {
@@ -156,12 +173,12 @@ test('a full plant at the default rates has about 30 leaves', async () => {
   const values = m.grassDefaults();
   const species = m.createGrass(values);
   const plants = ten.map((seed) => grow(m, species, values, seed, 60));
-  const leaves = plants.map((plant) => living(plant).length);
+  const leaves = plants.map((plant) => plant.leaves.filter(m.isAlive).length);
   const shoots = plants.map((plant) => plant.shoots.length);
   console.log(`living leaves: mean ${mean(leaves)} (${leaves}); shoots: mean ${mean(shoots)}, ` +
     `${Math.min(...shoots)} to ${Math.max(...shoots)} (${shoots})`);
   assert.ok(mean(leaves) >= 24 && mean(leaves) <= 36, `mean ${mean(leaves)}`);
-  for (const plant of plants) assert.ok(Math.abs(sizeE(plant, values) - 1) < 0.1);
+  for (const plant of plants) assert.ok(Math.abs(m.livingSize(plant) * values.leaf_cost - 1) < 0.1);
 });
 
 test('90% of full size takes 10 to 20 s standing and 2 to 6 s walking', async () => {
@@ -172,7 +189,7 @@ test('90% of full size takes 10 to 20 s standing and 2 to 6 s walking', async ()
     const times = ten.map((seed) => {
       const plant = m.createPlant(species, seed, [values.seed_energy]);
       let steps = 0;
-      while (sizeE(plant, values) < 0.9 * values.absorb_max / values.upkeep && steps < 600) {
+      while (m.livingSize(plant) * values.leaf_cost < 0.9 * values.absorb_max / values.upkeep && steps < 600) {
         m.stepPlant(plant, species, m.demand(plant, species, DT), DT);
         steps++;
       }
@@ -249,6 +266,6 @@ test('a plant survives switching between standing and walking, and energy stays 
       energy = next;
       births += step.births;
     }
-    assert.ok(!plant.dead && births > 0 && living(plant).length > 10, `seed ${seed}`);
+    assert.ok(!plant.dead && births > 0 && plant.leaves.filter(m.isAlive).length > 10, `seed ${seed}`);
   }
 });

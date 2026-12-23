@@ -168,7 +168,7 @@ async function start() {
     `plants died    ${r.plantDeaths}`,
   ].join('\n');
   const showReadout = () => {
-    const r = readout(row, species, active, params.shown - 1);
+    const r = readout(row, species, params.shown - 1);
     byId('readout').textContent = format(r);
     byId('string').textContent = r.string;
     byId('goneText').textContent = `the plant of seed ${r.seed} is gone`;
@@ -285,7 +285,7 @@ async function start() {
     },
     state() {
       return { rowTime: row.time, rejection, params: { ...params }, values: { ...active },
-        ...readout(row, species, active, params.shown - 1) };
+        ...readout(row, species, params.shown - 1) };
     },
   };
 

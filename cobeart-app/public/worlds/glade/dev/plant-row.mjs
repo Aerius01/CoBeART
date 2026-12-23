@@ -1,7 +1,7 @@
 // The plant page's row of plants: fixed engine steps of plant time, staggered over the plants (GE10), supply, death and
 // restart, and the readout of one plant. Pure module apart from the plants it steps in place.
 
-import { createPlant, demand, plantString, stepPlant } from '../engine/plant.mjs';
+import { createPlant, demand, isAlive, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
 import { poseLeaves } from '../engine/pose.mjs';
 
 /** Plant time between two engine steps, s. */
@@ -87,7 +87,7 @@ export function advanceRow(row, species, dt, { supply, autoRestart, seedEnergy }
 export const alphaOf = (row, entry) => Math.min(1, Math.max(0, stepsAt(row, entry) - entry.steps));
 
 /** The most records poseRow writes. */
-export const rowLeafCount = (row) => row.plants.reduce((sum, { plant }) => sum + plant.leaves.length, 0);
+export const rowLeafCount = (row) => row.plants.reduce((sum, { plant }) => sum + leafCount(plant), 0);
 
 /**
  * Writes the leaf records of every plant, plant i with plant index i.
@@ -110,7 +110,7 @@ export function poseRow(row, species, out) {
 export function statusOf({ plant, deaths }) {
   if (plant.gone) return 'gone';
   if (plant.dead) return 'dead';
-  if (deaths > 0 || plant.leaves.some((leaf) => leaf.death === null && leaf.health < leaf.prevHealth)) {
+  if (deaths > 0 || plant.leaves.some((leaf) => isAlive(leaf) && leaf.health < leaf.prevHealth)) {
     return 'starving';
   }
   return plant.pending ? `saving for a ${plant.pending.action}` : 'growing';
@@ -119,22 +119,22 @@ export function statusOf({ plant, deaths }) {
 /**
  * @param {Row} row
  * @param {Species} species
- * @param {{leaf_cost: number}} values those of the species
  * @param {number} index the plant in the row
  */
-export function readout(row, species, values, index) {
+export function readout(row, species, index) {
   const entry = row.plants[index];
   const { plant } = entry;
-  const living = plant.leaves.filter((leaf) => leaf.death === null);
+  const living = plant.leaves.filter(isAlive);
+  const [leafCost] = species.organs.leaf.cost;
   return {
     seed: entry.seed,
     status: statusOf(entry),
     string: plantString(plant),
     livingLeaves: living.length,
-    fadingLeaves: plant.leaves.length - living.length,
-    shoots: plant.shoots.filter((shoot) => shoot.leaves.some((leaf) => leaf.death === null)).length,
-    sizeE: living.reduce((sum, leaf) => sum + leaf.size, 0) * values.leaf_cost,
-    fullSizeE: species.absorb_max[0] / (species.organs.leaf.upkeep[0] / species.organs.leaf.cost[0]),
+    fadingLeaves: leafCount(plant) - living.length,
+    shoots: plant.shoots.filter((shoot) => shoot.leaves.some(isAlive)).length,
+    sizeE: livingSize(plant) * leafCost,
+    fullSizeE: species.absorb_max[0] / (species.organs.leaf.upkeep[0] / leafCost),
     // A build that uses the reserve up can leave a rounding error below zero.
     reserveE: Math.max(0, plant.reserve[0]),
     reserveMaxE: species.reserve_max[0],

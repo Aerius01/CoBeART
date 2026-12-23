@@ -41,31 +41,31 @@ test('the row steps at 6 Hz, staggered, whatever the frame length', async () => 
 });
 
 test('a starved plant goes, and grows again with the next seed only under auto restart', async () => {
-  const { m, values, species, row, run } = await setUp(1, 7);
+  const { m, species, row, run } = await setUp(1, 7);
   run(20);
   assert.equal(m.statusOf(row.plants[0]) === 'starving', false);
   run(1, 0);
   assert.equal(m.statusOf(row.plants[0]), 'starving');
   run(30, 0);
-  const gone = m.readout(row, species, values, 0);
+  const gone = m.readout(row, species, 0);
   assert.deepEqual([gone.status, gone.gone, gone.livingLeaves, gone.fadingLeaves, gone.plantDeaths],
     ['gone', true, 0, 0, 1]);
   assert.ok(gone.leafDeaths > 10);
   run(1, 1, true);
-  const next = m.readout(row, species, values, 0);
+  const next = m.readout(row, species, 0);
   assert.deepEqual([next.seed, next.gone, next.plantDeaths], [8, false, 1]);
   assert.ok(next.age <= 1 + 1e-9 && next.livingLeaves >= 1);
   run(30, 0);
-  assert.equal(m.readout(row, species, values, 0).plantDeaths, 2);
+  assert.equal(m.readout(row, species, 0).plantDeaths, 2);
   run(1, 1, true);
-  const third = m.readout(row, species, values, 0);
+  const third = m.readout(row, species, 0);
   assert.deepEqual([third.seed, third.gone, third.plantDeaths], [9, false, 2]);
 });
 
 test('the readout gives size against full size and what is being saved for', async () => {
-  const { m, values, species, row, run } = await setUp(1);
+  const { m, species, row, run } = await setUp(1);
   run(30);
-  const r = m.readout(row, species, values, 0);
+  const r = m.readout(row, species, 0);
   assert.equal(r.fullSizeE, 1);
   assert.ok(r.sizeE > 0.9 && r.sizeE < 1.1 && r.reserveE <= r.reserveMaxE + 1e-9 && r.shoots > 1);
   assert.match(r.status, /^(growing|saving for a (leaf|side shoot))$/);
@@ -73,16 +73,16 @@ test('the readout gives size against full size and what is being saved for', asy
 });
 
 test('a reserve a rounding error below zero reads as zero', async () => {
-  const { m, values, species, row } = await setUp(1);
+  const { m, species, row } = await setUp(1);
   row.plants[0].plant.reserve[0] = -1e-18;
-  assert.ok(Object.is(m.readout(row, species, values, 0).reserveE, 0));
+  assert.ok(Object.is(m.readout(row, species, 0).reserveE, 0));
 });
 
 test('the readout is that of the plant asked for', async () => {
-  const { m, values, species, row, run } = await setUp(3, 4);
+  const { m, species, row, run } = await setUp(3, 4);
   run(10);
   row.plants.forEach((entry, i) => {
-    const r = m.readout(row, species, values, i);
+    const r = m.readout(row, species, i);
     assert.deepEqual([r.seed, r.string], [4 + i, m.plantString(entry.plant)]);
   });
 });

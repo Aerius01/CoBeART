@@ -19,7 +19,7 @@ from decline import KIND_BLADE, dir_from, rotate, to_tiller_frame  # noqa: E402
 from placement import BladeStart, LeafRecord, place_vertex  # noqa: E402
 from vat_writer import decode_vat  # noqa: E402
 
-MESHES = {"24": (ref.MESH, "grass_leaf.vat.glb"), "15": (ref.LIGHT_MESH, "grass_leaf_light.vat.glb")}
+MESHES = {"40": (ref.MESH, "grass_leaf.vat.glb"), "15": (ref.LIGHT_MESH, "grass_leaf_light.vat.glb")}
 UNENCLOSED_MEDIAN_M, UNENCLOSED_MAX_M = 0.002, 0.008
 STEP_BEND = 1e-9  # collar_bend this small turns leaf_rows' blade rigidly to its angle above row 0
 

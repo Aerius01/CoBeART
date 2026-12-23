@@ -13,8 +13,9 @@ import grass_geometry as gg
 from decline import KIND_BLADE, KIND_SHEATH, dir_from
 from placement import BladeStart
 
-MESH = gg.GeometryParams(blade_segments=6, cross_segments=2, sheath_rows=1)  # 24 vertices (GE26)
-LIGHT_MESH = replace(MESH, blade_segments=3)  # 15 vertices
+# 5 vertices across so that the wrapped sheath is round (GE43); 3 would put both margins opposite the midrib.
+MESH = gg.GeometryParams(blade_segments=6, cross_segments=4, sheath_rows=1)  # 40 vertices
+LIGHT_MESH = replace(MESH, blade_segments=3, cross_segments=2)  # 15 vertices
 
 
 @dataclass(frozen=True)

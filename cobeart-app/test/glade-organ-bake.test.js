@@ -18,7 +18,7 @@ const manifest = () => JSON.parse(readFileSync(path.join(GLADE, 'assets/organs/g
 
 test('both committed bakes pass the check and give the shader parameters', async () => {
   const { checkLeafVat, leafParams } = await load();
-  for (const [name, vertices] of [['grass_leaf.vat.glb', 24], ['grass_leaf_light.vat.glb', 15]]) {
+  for (const [name, vertices] of [['grass_leaf.vat.glb', 40], ['grass_leaf_light.vat.glb', 15]]) {
     const vat = await bake(name);
     checkLeafVat(vat);
     assert.equal(vat.vertexCount, vertices);

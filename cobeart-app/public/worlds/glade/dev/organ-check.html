@@ -26,12 +26,14 @@
 <script type="module">
 // Compares, by transform feedback, the leaf shader's vertices before wind (the reference clump dev/organ/clump.json,
 // plant at the origin, scale 1) with the grass renderer's capture(t_end, 1) of the same clump, leaf by leaf. The
-// 24-vertex mesh and the 15-vertex mesh (against the matching grass rows, every other blade row) are held to the same
-// limits. Positions are judged in all four groups (unenclosed healthy and senescent, partly and fully enclosed), each
-// of which must have leaves, and the blades of the fully enclosed leaves must have no extent. The wind's pivot and axis
-// are compared on the blade vertices of the unenclosed leaves, opacity and browning on all leaves. Normals are not
-// compared, because the grass capture does not write them. Any non-finite value fails. Sets
-// window.__organCheck = {ok, groups, light, browningMax, opacityMax} (or {ok: false, error}).
+// 40-vertex mesh and the 15-vertex mesh (against the matching grass rows, every other blade row) are held to the same
+// limits. A grass row has 3 vertices across; of the 40-vertex mesh's 5, the margins and the midrib lie at the same arc
+// positions and are compared, the two between them only have to be finite. Positions are judged in all four groups
+// (unenclosed healthy and senescent, partly and fully enclosed), each of which must have leaves, and the blades of the
+// fully enclosed leaves must have no extent. The wind's pivot and axis are compared on the blade vertices of the
+// unenclosed leaves, opacity and browning on all leaves. Normals are not compared, because the grass capture does not
+// write them. Any non-finite value fails. Sets window.__organCheck = {ok, groups, light, browningMax, opacityMax} (or
+// {ok: false, error}).
 import { decodeBlock, loadVat } from '../render/grass/vat.mjs';
 import { createGrassRenderer } from '../render/grass/renderer.mjs';
 import { grassParams } from '../render/grass/vat-textures.mjs';
@@ -49,7 +51,7 @@ const BROWNING_TOLERANCE = 1e-3;
 const OPACITY_TOLERANCE = 1e-3;
 const ZERO_AREA_M = 1e-9;
 const KIND_BLADE = 1;
-const LEAF_COLUMNS = 3; // vertices per row
+const GRASS_COLUMNS = 3; // vertices per row of the grass bake
 const GROUPS = ['unenclosed healthy', 'unenclosed senescent', 'partly enclosed', 'fully enclosed'];
 /** The groups whose wind pivot and axis are judged. */
 const UNENCLOSED = [GROUPS[0], GROUPS[1]];
@@ -230,8 +232,12 @@ async function run() {
     const capture = captureLeaves(gl, leafVat, assets.textures, leaves);
     const n = leafVat.vertexCount;
     const kind = leafVat.blocks.get('kind').raw;
-    const rows = n / LEAF_COLUMNS;
-    const grassRows = grassVertices[0].length / LEAF_COLUMNS;
+    const columns = leafVat.speciesParams.geometry.cross_segments + 1;
+    const rows = n / columns;
+    const grassRows = grassVertices[0].length / GRASS_COLUMNS;
+    // Leaf columns per grass column; the columns between have no grass vertex.
+    const stride = (columns - 1) / (GRASS_COLUMNS - 1);
+    if (!Number.isInteger(stride)) throw new Error(`leaf rows of ${columns} vertices do not contain the grass rows`);
     // Sheath row 0, then blade rows: all of them, or every other one for the light mesh.
     const step = (grassRows - 2) / (rows - 2);
     if (!Number.isInteger(step)) throw new Error(`leaf mesh of ${n} vertices does not match the grass leaf rows`);
@@ -244,19 +250,25 @@ async function run() {
       const own = { position: [], pivot: [], axis: [], extent_m: 0 };
       let firstBlade = null;
       for (let v = 0; v < n; v++) {
-        const row = Math.floor(v / LEAF_COLUMNS);
-        const g = grassVertices[i][(row === 0 ? 0 : 1 + (row - 1) * step) * LEAF_COLUMNS + (v % LEAF_COLUMNS)];
+        const row = Math.floor(v / columns);
+        const column = v % columns;
+        const grassRow = row === 0 ? 0 : 1 + (row - 1) * step;
+        const g = column % stride ? null : grassVertices[i][grassRow * GRASS_COLUMNS + column / stride];
         const vec = (/** @type {Float32Array} */ data, /** @type {number} */ at) => data.subarray(3 * at, 3 * at + 3);
         const distance = (/** @type {Float32Array} */ a, /** @type {Float32Array} */ b) =>
           Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
         const got = vec(capture.positions, i * n + v);
-        own.position.push(distance(got, vec(truth.positions, g)));
-        opacityMax = Math.max(opacityMax, Math.abs(capture.opacity[i * n + v] - truth.opacity[g]));
-        browningMax = Math.max(browningMax, Math.abs(capture.browning[i * n + v] - truth.browning[g]));
+        if (g === null) {
+          if (!got.every(Number.isFinite)) own.position.push(NaN);
+        } else {
+          own.position.push(distance(got, vec(truth.positions, g)));
+          opacityMax = Math.max(opacityMax, Math.abs(capture.opacity[i * n + v] - truth.opacity[g]));
+          browningMax = Math.max(browningMax, Math.abs(capture.browning[i * n + v] - truth.browning[g]));
+        }
         if (kind[v] === KIND_BLADE) {
           firstBlade ??= got;
           own.extent_m = Math.max(own.extent_m, distance(got, firstBlade));
-          if (UNENCLOSED.includes(groupOfLeaf[i])) {
+          if (g !== null && UNENCLOSED.includes(groupOfLeaf[i])) {
             own.pivot.push(distance(vec(capture.pivots, i * n + v), vec(truth.pivots, g)));
             own.axis.push(angleDeg(vec(capture.axes, i * n + v), vec(truth.axes, g)));
           }
@@ -269,7 +281,7 @@ async function run() {
 
   const full = compare(assets.vat);
   const light = compare(assets.lightVat);
-  const meshes = /** @type {[string, MeshComparison][]} */ ([['24 vertices', full], ['15 vertices', light]]);
+  const meshes = /** @type {[string, MeshComparison][]} */ ([['40 vertices', full], ['15 vertices', light]]);
   const nonFinite = meshes.flatMap(([mesh, { groups }]) => Object.values(groups)
     .filter((g) => g.nonFinite).map((g) => `${mesh}: ${g.nonFinite}`));
   const meshOk = (/** @type {Record<string, GroupResult>} */ results) =>

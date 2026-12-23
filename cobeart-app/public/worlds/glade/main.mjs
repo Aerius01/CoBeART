@@ -1,13 +1,14 @@
 // Glade world wiring (BRIEF.md "Runtime"): frame messages, the fixed-step loop, rendering, the panel and keys.
 // Simulation and rendering live in sim/ and render/; this file only connects them.
 import { PRESETS, defaultParams, switchedParams, validateParams } from './params.mjs';
-import { engineInterval } from './sim/plants.mjs';
+import { engineIntervalS } from './sim/plants.mjs';
 import { resetState, resolveFoot, step } from './sim/step.mjs';
 import { createGrass } from './species/grass.mjs';
 import {
   WIND_MAX_DT_S, clearGrassField, createGrassField, packLeaves, stepGrassWind, syncGrassField,
 } from './render/field.mjs';
 import { loadLeafAssets } from './render/organ/leaf-assets.mjs';
+import { checkVariants } from './render/organ/leaf-bake.mjs';
 import { createRenderer } from './render/renderer.mjs';
 import { createPanel } from './panel.mjs';
 
@@ -26,17 +27,6 @@ function showError(err) {
   box.textContent = String(/** @type {Error} */ (err)?.stack ?? err);
 }
 
-/**
- * Throws unless the textures hold the variants the species' leaves pick from, in the same order.
- * @param {readonly string[]} species variants of the grass species
- * @param {readonly string[]} textures variants of variants.json
- */
-function assertVariants(species, textures) {
-  if (JSON.stringify(species) === JSON.stringify(textures)) return;
-  throw new Error(`glade: species/grass.mjs has the texture variants ${JSON.stringify(species)} but ` +
-    `${ASSETS_PATH}grass_leaf/variants.json lists ${JSON.stringify(textures)}; make the two equal`);
-}
-
 /** @param {EventTarget | null} target */
 const isFormField = (target) => target instanceof Element && target.closest('input, select, textarea') !== null;
 
@@ -50,7 +40,7 @@ async function start() {
   let sim = resetState(params, arena);
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
   const assets = await loadLeafAssets(new URL(ASSETS_PATH, import.meta.url));
-  assertVariants(species.organs.leaf.variants, assets.textures.variants);
+  checkVariants(species.organs.leaf.variants, assets.textures.variants);
   const renderer = createRenderer(canvas, arena, assets);
   const field = createGrassField(renderer.maxTextureSize);
   new ResizeObserver(() => renderer.resize()).observe(canvas);
@@ -227,7 +217,7 @@ async function start() {
       windTime += windStepS;
       syncGrassField(field, sim.state.plants, sim.state.count, params.size_jitter);
       stepGrassWind(field, params, wind, windStepS);
-      packLeaves(field, sim.state.plants, species, engineInterval(params.dt) * params.dt, params.plant_scale);
+      packLeaves(field, sim.state.plants, species, engineIntervalS(params.dt), params.plant_scale);
       renderer.render(sim.state, params, field, windTime, { heatmap });
 
       readoutFrames++;

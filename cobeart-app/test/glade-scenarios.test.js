@@ -1,7 +1,7 @@
 // Long runs of the Glade simulation with the shipped presets: reproducibility, spacing and the glade each one grows.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadSim, run, gladeRadius } = require('./helpers/glade-sim');
+const { loadSim, run, gladeRadius, presetWith } = require('./helpers/glade-sim');
 
 /** The shipped 6 x 6 m arena. */
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000], z: [0, 2500] };
@@ -11,8 +11,6 @@ const PATCH = { x: [-800, 800], y: [-800, 800], z: [0, 2500] };
 const still = () => ({ x: 0, y: 0, z: 100 });
 /** A foot walking a circle at 800 mm/s on the floor. */
 const circle = (t) => ({ x: 600 * Math.cos((800 / 600) * t), y: 600 * Math.sin((800 / 600) * t), z: 0 });
-
-const presetWith = async (preset, overrides) => ({ ...(await loadSim()).PRESETS[preset], ...overrides });
 
 const within = (got, want, what) =>
   assert.ok(Math.abs(got - want) <= 0.1 * want, `${what}: ${got}, expected ${want} within 10%`);

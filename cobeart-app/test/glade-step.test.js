@@ -1,7 +1,7 @@
 // Glade simulation step (public/worlds/glade/sim/step.mjs, an ES module): wiring and energy accounting.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadSim, run } = require('./helpers/glade-sim');
+const { loadSim, run, presetWith } = require('./helpers/glade-sim');
 
 /** 60 x 60 cells at h = 50 mm: room for a glade of about 1.2 m radius around the centre. */
 const ARENA = { x: [-1500, 1500], y: [-1500, 1500], z: [0, 2500] };
@@ -9,8 +9,6 @@ const ARENA = { x: [-1500, 1500], y: [-1500, 1500], z: [0, 2500] };
 const PATCH = { x: [-1000, 1000], y: [-1000, 1000], z: [0, 2500] };
 /** Marker height of a flat foot (BRIEF.md section 1). */
 const FOOT_Z = 100;
-
-const presetWith = async (preset, overrides) => ({ ...(await loadSim()).PRESETS[preset], ...overrides });
 
 test('resolveFoot: no sighting and a sighting older than foot_timeout_ms mean no foot', async () => {
   const { resolveFoot } = await loadSim();

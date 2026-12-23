@@ -237,7 +237,7 @@ const grown = async (n) => {
   state.grid.density.fill(1e6);
   for (let k = 0; k < 123; k++) sim.feed(state, params, species, scratch.plants);
   const field = api.createGrassField(MAX_TEXTURE);
-  const interval = sim.engineInterval(params.dt) * params.dt;
+  const interval = sim.engineIntervalS(params.dt);
   const pack = (plantScale = 2) => {
     api.syncGrassField(field, state.plants, state.count, 0.2);
     api.packLeaves(field, state.plants, species, interval, plantScale);
@@ -331,7 +331,7 @@ test('the leaf records grow by doubling and the height bound covers every leaf o
   // Long climbing sheaths and no side shoots, so that each term of the bound is well above its rounding step.
   const species = sim.createGrass({ ...params.grass, leaf_rise_mm: 20, side_weight: 0 });
   const { state } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
-  const interval = sim.engineInterval(params.dt) * params.dt;
+  const interval = sim.engineIntervalS(params.dt);
   for (let i = 0; i < 8; i++) {
     addPlant(sim, state, species, 50 * i + 25, 25);
     for (let k = 0; k < 60 / interval; k++) {

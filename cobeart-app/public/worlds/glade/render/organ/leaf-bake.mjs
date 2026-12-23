@@ -235,6 +235,17 @@ export function checkManifest(manifest, vCollar) {
 }
 
 /**
+ * Throws unless the textures hold the variants the species' leaves pick from, in the same order.
+ * @param {readonly string[]} speciesVariants variants of the grass species
+ * @param {readonly string[]} textureVariants variants of variants.json
+ */
+export function checkVariants(speciesVariants, textureVariants) {
+  if (JSON.stringify(speciesVariants) === JSON.stringify(textureVariants)) return;
+  throw new Error(`species/grass.mjs has the texture variants ${JSON.stringify(speciesVariants)} but ` +
+    `assets/organs/grass_leaf/variants.json lists ${JSON.stringify(textureVariants)}; make the two equal`);
+}
+
+/**
  * Throws unless an image has the size variants.json states.
  * @param {string} name file name
  * @param {{width: number, height: number}} image

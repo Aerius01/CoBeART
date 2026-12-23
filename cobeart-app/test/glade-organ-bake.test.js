@@ -103,3 +103,13 @@ test('vertex texture layout keeps one row per stage when it fits and wraps other
   assert.deepEqual(Array.from(padVertexStages(raw, 5, 2, 1, { width: 3, rowsPerStage: 2 })),
     [1, 2, 3, 4, 5, 0, 6, 7, 8, 9, 10, 0]);
 });
+
+test('checkVariants accepts the same list and names both files and lists otherwise', async () => {
+  const { checkVariants } = await load();
+  checkVariants(['a', 'b'], ['a', 'b']);
+  for (const textures of [['b', 'a'], ['a'], ['a', 'b', 'c']]) {
+    assert.throws(() => checkVariants(['a', 'b'], textures), (err) =>
+      err.message.includes('species/grass.mjs') && err.message.includes('["a","b"]') &&
+      err.message.includes('variants.json') && err.message.includes(JSON.stringify(textures)));
+  }
+});

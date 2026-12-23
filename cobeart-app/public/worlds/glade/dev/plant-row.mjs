@@ -3,9 +3,10 @@
 
 import { createPlant, demand, isAlive, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
 import { poseLeaves } from '../engine/pose.mjs';
+import { PLANT_STEPS_PER_S } from '../sim/plants.mjs';
 
 /** Plant time between two engine steps, s. */
-export const STEP_S = 1 / 6;
+export const STEP_S = 1 / PLANT_STEPS_PER_S;
 const TIME_TOLERANCE = 1e-9;
 
 /** @typedef {import('../engine/species.mjs').Species} Species */

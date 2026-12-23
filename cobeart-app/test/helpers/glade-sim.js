@@ -24,19 +24,11 @@ const loadSim = async () => ({
  * @param {{ seed?: number, energy?: number }} [options] `energy` is what the engine plant starts with
  * @returns {number} the new plant's slot
  */
-const addPlant = (sim, state, species, x, y, { seed = state.nextId, energy = 0.02 } = {}) => {
-  const i = state.count;
-  sim.ensureCapacity(state, i + 1);
-  const plant = sim.createPlant(species, seed, [energy]);
-  const p = state.plants;
-  p.x[i] = x; p.y[i] = y; p.id[i] = state.nextId++; p.seed[i] = seed;
-  p.plant[i] = plant;
-  p.held[i] = 0; p.owed[i] = 0;
-  p.size[i] = sim.livingSize(plant);
-  p.reserve[i] = plant.reserve[0];
-  state.count++;
-  return i;
-};
+const addPlant = (sim, state, species, x, y, { seed = state.nextId, energy = 0.02 } = {}) =>
+  sim.appendPlant(state, species, x, y, seed, energy);
+
+/** The preset's params with `overrides`. */
+const presetWith = async (preset, overrides) => ({ ...(await loadSim()).PRESETS[preset], ...overrides });
 
 /**
  * Runs the loop for `seconds`, with the foot given per time, calling `each(state, t, stats, species)` after every step.
@@ -67,4 +59,4 @@ const gladeRadius = (state) => {
   return d.length === 0 ? 0 : d[Math.floor(0.9 * (d.length - 1))];
 };
 
-module.exports = { loadSim, addPlant, run, gladeRadius };
+module.exports = { loadSim, addPlant, presetWith, run, gladeRadius };

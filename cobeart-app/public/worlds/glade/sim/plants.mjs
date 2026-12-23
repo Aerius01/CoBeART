@@ -5,7 +5,7 @@ import { nextFloat, nextU32 } from './rng.mjs';
 import { TYPED_KEYS, bilinear, cellOf, createBilinear, ensureCapacity } from './state.mjs';
 
 /** Engine steps a plant takes per second, rounded to a whole number of simulation steps. */
-const PLANT_STEPS_PER_S = 6;
+export const PLANT_STEPS_PER_S = 6;
 
 /**
  * Per-module scratch (G13). The bucket index lists the pool slots per cell (counting sort of the stored Float32
@@ -50,6 +50,13 @@ export function createPlantScratch(grid, capacity) {
  * @returns {number}
  */
 export const engineInterval = (dt) => Math.max(1, Math.round(1 / (PLANT_STEPS_PER_S * dt)));
+
+/**
+ * Time between two engine steps of a plant.
+ * @param {number} dt s
+ * @returns {number} s
+ */
+export const engineIntervalS = (dt) => engineInterval(dt) * dt;
 
 /** @param {import('./state.mjs').Grid} grid @returns {number} cell area in m² */
 const cellArea = (grid) => (grid.h * grid.h) / 1e6;
@@ -246,6 +253,36 @@ function tooClose(state, scratch, ix, iy, px, py, spacing) {
 }
 
 /**
+ * Appends a plant at (x, y) mm that starts with `energy`, growing the pool if it is full. Takes nothing from the
+ * ground.
+ * @param {import('./state.mjs').GladeState} state
+ * @param {import('../engine/species.mjs').Species} species
+ * @param {number} x mm
+ * @param {number} y mm
+ * @param {number} seed uint32
+ * @param {number} energy E
+ * @returns {number} the new plant's slot
+ */
+export function appendPlant(state, species, x, y, seed, energy) {
+  const i = state.count;
+  ensureCapacity(state, i + 1);
+  const pool = state.plants;
+  const plant = createPlant(species, seed, [energy]);
+  pool.x[i] = x;
+  pool.y[i] = y;
+  pool.id[i] = state.nextId;
+  pool.seed[i] = seed;
+  pool.plant[i] = plant;
+  pool.held[i] = 0;
+  pool.owed[i] = 0;
+  pool.size[i] = livingSize(plant);
+  pool.reserve[i] = plant.reserve[0];
+  state.nextId++;
+  state.count = i + 1;
+  return i;
+}
+
+/**
  * Spawning (BRIEF.md section 4, G17): cells in index order; a cell above E_spawn_min draws one float against
  * p = 1 - exp(-lambda * h² * dt), with lambda ramping linearly to lambda_max at E_cap. A hit draws a uniform position
  * in the cell, is rejected (no charge) within min_spacing_mm of another plant, and spawns only if its own
@@ -293,23 +330,7 @@ export function spawn(state, params, species, scratch) {
     if (tooClose(state, scratch, ix, iy, px, py, spacing)) continue;
     if (density[c] < seedDensity) continue;
     density[c] -= seedDensity;
-    const i = state.count;
-    ensureCapacity(state, i + 1);
-    const pool = state.plants;
-    const seed = nextU32(rng, rng);
-    const plant = createPlant(species, seed, [seedEnergy]);
-    pool.x[i] = px;
-    pool.y[i] = py;
-    pool.id[i] = state.nextId;
-    pool.seed[i] = seed;
-    pool.plant[i] = plant;
-    pool.held[i] = 0;
-    pool.owed[i] = 0;
-    pool.size[i] = livingSize(plant);
-    pool.reserve[i] = plant.reserve[0];
-    state.nextId++;
-    state.count = i + 1;
-    scratch.spawned[c] = i;
+    scratch.spawned[c] = appendPlant(state, species, px, py, nextU32(rng, rng), seedEnergy);
     spawned++;
   }
   return spawned;

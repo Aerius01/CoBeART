@@ -104,3 +104,25 @@ test('the first place of a row is at the left of both views, and a plant stays i
     }
   }
 });
+
+test('turning moves the near side to the right, and the elevation runs from side view to top view', async () => {
+  const { m } = await setUp(1);
+  const project = (view, turn, elevation, [x, y, z]) => {
+    const matrix = m.viewMatrix(view, 1, 1.4, 1, turn, elevation);
+    const at = (i) => matrix[i] * x + matrix[4 + i] * y + matrix[8 + i] * z + matrix[12 + i];
+    return [at(0) / at(3), at(1) / at(3)];
+  };
+  const near = (actual, expected) => actual.forEach((v, i) =>
+    assert.ok(Math.abs(v - expected[i]) < 1e-5, `${actual} instead of ${expected}`));
+  for (const view of ['top', 'oblique']) {
+    // The near side is y > 0, the right side x < 0.
+    near(project(view, 90, 40, [0, 100, 50]), project(view, 0, 40, [-100, 0, 50]));
+    near(project(view, 0, 40, [30, 100, 50]), project(view, 360, 40, [30, 100, 50]));
+  }
+  // The look-at height stays in the middle: from the side only height shows, from above only depth.
+  for (const elevation of [0, 40, 90]) near(project('oblique', 25, elevation, [0, 0, 100]), [0, 0]);
+  near(project('oblique', 0, 0, [0, 100, 100]), [0, 0]);
+  assert.ok(project('oblique', 0, 0, [0, 0, 200])[1] > 0.1);
+  near(project('oblique', 0, 90, [0, 0, 200]), [0, 0]);
+  assert.ok(project('oblique', 0, 90, [0, 100, 100])[1] < -0.1);
+});

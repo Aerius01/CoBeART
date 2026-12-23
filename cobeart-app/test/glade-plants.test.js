@@ -236,6 +236,7 @@ test('every plant steps at least every engine interval, spread over the ticks, a
   const times = new Array(n).fill(0);
   const last = new Array(n).fill(0);
   let tick = 0;
+  let elapsed = 0;
   for (const dt of [1 / 60, 1 / 240, 1 / 30]) {
     const params = { ...t.params, dt };
     const interval = sim.engineInterval(dt);
@@ -243,7 +244,11 @@ test('every plant steps at least every engine interval, spread over the ticks, a
     for (let k = 0; k < 3 * interval; k++) {
       sim.feed(state, params, species, t.scratch);
       tick++;
+      elapsed += dt;
       assert.equal(state.count, n);
+      state.plants.plant.forEach((plant, i) => {
+        near(plant.time + state.plants.owed[i], elapsed, `time stepped and owed of plant ${i} at tick ${tick}`, 1e-9);
+      });
       let stepped = 0;
       state.plants.plant.forEach((plant, i) => {
         if (plant.time === times[i]) return;

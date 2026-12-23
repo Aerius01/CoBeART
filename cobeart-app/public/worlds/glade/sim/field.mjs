@@ -1,9 +1,9 @@
 // Glade ground field: foot deposition, diffusion, spill and decay on the density grid (BRIEF.md sections 1 and 2).
-// Every operator mutates the grid it is handed, which is always the `next` buffer (GL grill G11).
+// Every operator changes the grid it is handed in place (GE47).
 // Pure module: no DOM, window or WebGL, so node --test can import it.
 
 /**
- * Reusable per-grid buffers, not part of the double-buffered state (GL grill G13).
+ * Reusable per-grid buffers, not part of the simulation state (GL grill G13).
  * @typedef {object} FieldScratch
  * @property {number} nx grid width the buffers were sized for
  * @property {number} ny grid height the buffers were sized for

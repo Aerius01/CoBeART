@@ -294,21 +294,80 @@ test("a leaf's record is poseLeaves of its plant, pointing to its plant's row, a
   });
 });
 
-test('the leaf records grow by doubling and the height bound covers every leaf', async () => {
-  const t = await grown(1);
-  t.field.records = new Float32Array(t.api.LEAF_FLOATS);
-  t.pack(1);
-  assert.ok(t.field.records.length >= t.field.leafCount * t.api.LEAF_FLOATS);
-  assertRecords(t, 'grown array');
-  const { sheath_m: sheath, blade_m: blade } = t.species.organs.leaf.reference;
-  const r = t.field.records;
-  for (let o = 0; o < t.field.leafCount * t.api.LEAF_FLOATS; o += t.api.LEAF_FLOATS) {
-    // Base, the sheath it has now, the enclosed length and the blade, in mm.
-    const own = r[o + 15] + r[o + 3] * sheath * Math.min(1, r[o + 7] / 2);
-    const top = (r[o + 2] + own + r[o + 10] + r[o + 3] * blade) * 1000 * t.field.scale[0];
-    assert.ok(top <= t.field.heightMm, `leaf reaches ${top} mm, bound ${t.field.heightMm}`);
+/**
+ * Every leaf of the packed records, plant by plant: `top` is how high it reaches now, `formula` what packLeaves says
+ * it sums, with the full reference sheath. Both in mm.
+ * @returns {{ top: number, formula: number }[]}
+ */
+const leafHeights = ({ api, species, field }, plantScale) => {
+  const { sheath_m: sheath, blade_m: blade, elongation_age: full } = species.organs.leaf.reference;
+  const r = field.records;
+  return Array.from({ length: field.leafCount }, (_, k) => {
+    const o = k * api.LEAF_FLOATS;
+    const [z, scale, age, enclosed, i, offset] = [2, 3, 7, 10, 12, 15].map((slot) => r[o + slot]);
+    const t = Math.min(1, age / full);
+    const mm = (metres) => metres * 1000 * plantScale * field.scale[i];
+    return {
+      top: mm(z + offset + scale * sheath * t * t * (3 - 2 * t) + enclosed + scale * blade),
+      formula: mm(z + offset + scale * (sheath + blade) + enclosed),
+    };
+  });
+};
+
+const assertHeightBound = (t, plantScale) => {
+  const leaves = leafHeights(t, plantScale);
+  const { heightMm } = t.field;
+  for (const [k, { top }] of leaves.entries()) {
+    assert.ok(top <= heightMm, `leaf ${k} reaches ${top} mm, bound ${heightMm}`);
   }
-  const low = t.field.heightMm;
-  t.pack(3);
-  assert.ok(t.field.heightMm > 2 * low, 'the bound follows the plant scale');
+  const largest = Math.max(...leaves.map((leaf) => leaf.formula));
+  assert.ok(heightMm <= largest + 100, `bound ${heightMm} mm is loose, the largest leaf gives ${largest} mm`);
+};
+
+test('the leaf records grow by doubling and the height bound covers every leaf of old plants', async () => {
+  const api = await load();
+  const sim = await loadSim();
+  const params = sim.defaultParams();
+  // Long climbing sheaths and no side shoots, so that each term of the bound is well above its rounding step.
+  const species = sim.createGrass({ ...params.grass, leaf_rise_mm: 20, side_weight: 0 });
+  const { state } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
+  const interval = sim.engineInterval(params.dt) * params.dt;
+  for (let i = 0; i < 8; i++) {
+    addPlant(sim, state, species, 50 * i + 25, 25);
+    for (let k = 0; k < 60 / interval; k++) {
+      sim.stepPlant(state.plants.plant[i], species, [species.absorb_max[0] * interval], interval);
+    }
+    state.plants.owed[i] = interval / 2;
+  }
+  const field = api.createGrassField(MAX_TEXTURE);
+  field.records = new Float32Array(api.LEAF_FLOATS);
+  api.syncGrassField(field, state.plants, state.count, 0.9);
+  const t = { api, species, state, field, interval };
+  for (const plantScale of [5, 8]) {
+    api.packLeaves(field, state.plants, species, interval, plantScale);
+    assertHeightBound(t, plantScale);
+  }
+  assert.ok(field.records.length >= field.leafCount * api.LEAF_FLOATS);
+  assertRecords(t, 'grown array');
+});
+
+test('the height bound counts a raised base and a blade held up by an older, longer sheath', async () => {
+  const api = await load();
+  const sim = await loadSim();
+  const species = sim.createGrass(sim.defaultParams().grass);
+  const leaf = (birth, scale, sheath_m) => ({
+    birth, scale, sheath_m, death: null, prevHealth: 1, health: 1, azimuth: 0, phase: 0, variant: 0, angle_offset: 0,
+  });
+  // A small old leaf on a 1 m sheath, then a full-size one whose own sheath is far shorter.
+  const leaves = [leaf(0, 0.2, 1), leaf(1, 1, 0.1)];
+  const plant = {
+    shoots: [{ symbol: { base: [0, 0, 0.5], azimuth: 0, splay: 0 }, leaves }], leaves,
+    clock: 10, lastClock: 0, time: 0, lastDt: 0, pose: new Float64Array(0),
+  };
+  api.snapshotPose(plant);
+  const plants = { ...pool([0]), plant: [plant], owed: [1] };
+  const field = api.createGrassField(MAX_TEXTURE);
+  api.syncGrassField(field, plants, 1, 0);
+  api.packLeaves(field, plants, species, 1, 3);
+  assertHeightBound({ api, species, field }, 3);
 });

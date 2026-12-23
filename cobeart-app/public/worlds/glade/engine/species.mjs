@@ -18,7 +18,7 @@ export const AMOUNT_TOLERANCE = 1e-9;
  */
 
 /**
- * The species gives the fields up to `variant`; the engine adds the others.
+ * The species gives the fields up to `variant`, and no other field it sets is kept; the engine adds the others.
  * @typedef {object} Leaf
  * @property {'L'} kind
  * @property {number} rank position on its shoot, from 1

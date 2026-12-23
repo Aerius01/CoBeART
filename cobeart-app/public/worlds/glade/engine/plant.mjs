@@ -3,6 +3,7 @@
 
 import { nextFloat, seedRng } from '../sim/rng.mjs';
 import { chooseBuild } from './decision.mjs';
+import { snapshotPose } from './pose.mjs';
 import { dropEmptyShoots, formatString, indexShoots, speciesSymbolsAfter } from './string.mjs';
 import { AMOUNT_TOLERANCE, checkBuild, checkSymbols, SpeciesError } from './species.mjs';
 
@@ -34,6 +35,8 @@ const TIME_TOLERANCE = 1e-9;
  * @property {{place: number, action: string} | null} pending the build being saved for: its place and action
  * @property {Uint32Array} rng
  * @property {number} nextSeq
+ * @property {Float64Array} pose what poseLeaves reads of the shoots and leaves, in the layout of pose.mjs. Derived:
+ *   createPlant and every stepPlant rebuild it, so a leaf changed by hand shows only after the next step.
  */
 
 /**
@@ -79,9 +82,12 @@ function rewrite(plant, symbols) {
 function adopt(plant, species, produced) {
   return produced.map((symbol) => {
     const seq = plant.nextSeq++;
-    return symbol.kind !== 'L' ? { ...symbol, seq } : {
-      ...symbol, seq, birth: plant.clock, death: null, health: 1, prevHealth: 1, missed: 0,
-      credit: species.resources.map(() => 0),
+    if (symbol.kind !== 'L') return { ...symbol, seq };
+    // Every field by name, not spread, so that all leaves share one memory layout.
+    const { kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant } = symbol;
+    return {
+      kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant, seq,
+      birth: plant.clock, death: null, health: 1, prevHealth: 1, missed: 0, credit: species.resources.map(() => 0),
     };
   });
 }
@@ -119,7 +125,7 @@ export function createPlant(species, seed, energy) {
   }
   const plant = {
     symbols: [], shoots: [], leaves: [], reserve: [...energy], time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false,
-    gone: false, pending: null, rng: seedRng(seed), nextSeq: 0,
+    gone: false, pending: null, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
   };
   const build = species.axiom(drawFrom(plant));
   checkBuild(species, build, 'axiom');
@@ -127,6 +133,7 @@ export function createPlant(species, seed, energy) {
     throw new Error(`createPlant: energy ${energy} cannot pay the axiom of ${species.name}, which costs ${build.cost}`);
   }
   rewrite(plant, pay(plant, species, build, 'axiom', true).symbols);
+  snapshotPose(plant);
   return plant;
 }
 
@@ -245,8 +252,8 @@ function retire(plant, consumed) {
   }
 }
 
-/** Every legal build of the plant now, one per species symbol whose rule offers. */
-function collectOffers(plant, species) {
+/** Every legal build of the plant now, one per species symbol whose rule offers; only that of `place` if given. */
+function collectOffers(plant, species, place = null) {
   const offers = [];
   for (const { symbol: shoot, leaves, others } of plant.shoots) {
     // A shoot produced without a leaf offers nothing and loses its symbols at the next step.
@@ -254,6 +261,7 @@ function collectOffers(plant, species) {
     const newest = leaves[leaves.length - 1];
     const ctx = { species, shoot, newestRank: newest.rank, newestAge: plant.clock - newest.birth };
     for (const symbol of others) {
+      if (place !== null && symbol.seq !== place) continue;
       const field = `rules.${symbol.kind}`;
       if (!Object.hasOwn(species.rules, symbol.kind)) {
         throw new SpeciesError(species.name, field, 'is missing; the plant holds a symbol of this kind');
@@ -271,7 +279,12 @@ function collectOffers(plant, species) {
 function grow(plant, species, consumed) {
   let births = 0;
   for (;;) {
-    const offer = chooseBuild(collectOffers(plant, species), plant.pending?.place ?? null, drawFrom(plant));
+    const place = plant.pending?.place ?? null;
+    // A pending build is kept while its place offers, so only that place is asked. An economy that reconsiders at every
+    // step must drop this shortcut.
+    let offers = collectOffers(plant, species, place);
+    if (place !== null && offers.length === 0) offers = collectOffers(plant, species);
+    const offer = chooseBuild(offers, place, drawFrom(plant));
     plant.pending = offer ? { place: offer.place, action: offer.action } : null;
     if (!offer || !canPay(plant.reserve, offer.cost)) return births;
     const paid = pay(plant, species, offer, offer.field);
@@ -314,6 +327,7 @@ export function stepPlant(plant, species, taken, dt) {
   const deaths = kill(plant, species, consumed);
   retire(plant, consumed);
   const births = plant.dead ? 0 : grow(plant, species, consumed);
+  snapshotPose(plant);
   return { consumed, births, deaths };
 }
 

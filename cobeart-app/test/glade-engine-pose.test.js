@@ -63,6 +63,33 @@ test('a plant just created is posed healthy from the start of its step', async (
   assert.equal(out[8], 1);
 });
 
+test('a pose right after createPlant or a step shows that state', async () => {
+  const engine = await loadEngine();
+  const growing = makeSpecies();
+  const young = engine.createPlant(growing, 1, [0.15]);
+  const out = new Float32Array(2 * 16);
+  assert.equal(engine.poseLeaves(young, growing, 1, 0, out, 0), 1);
+  assert.equal(out[3], Math.fround(allLeaves(young)[0].scale));
+  assert.equal(engine.stepPlant(young, growing, [0], 0.5).births, 1);
+  assert.equal(engine.poseLeaves(young, growing, 1, 0, out, 0), 2);
+  assert.equal(out[16 + 3], Math.fround(allLeaves(young)[1].scale));
+
+  // One leaf and no reserve: unfed it loses half its health in half a second.
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), { kind: 'L', size: 1 }], { wilt: 1, fade: 1 });
+  const plant = engine.createPlant(species, 1, [0.05]);
+  const starve = (dt) => {
+    const result = engine.stepPlant(plant, species, [0], dt);
+    const records = engine.poseLeaves(plant, species, 1, 0, out, 0);
+    return { deaths: result.deaths, records, health: out[8], fade: out[9] };
+  };
+  assert.deepEqual(starve(0.5), { deaths: 0, records: 1, health: 0.5, fade: 0 });
+  assert.deepEqual(starve(0.5), { deaths: 1, records: 1, health: 0, fade: 0 });
+  assert.deepEqual(starve(0.5), { deaths: 0, records: 1, health: 0, fade: 0.5 });
+  starve(0.5);
+  assert.equal(starve(0).records, 0);
+  assert.ok(plant.gone);
+});
+
 test('a shoot with more than 64 leaves poses every one of them', async () => {
   const engine = await loadEngine();
   const leaves = Array.from({ length: 70 }, () => ({ kind: 'L', size: 1 }));

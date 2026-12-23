@@ -159,6 +159,21 @@ test('a build is paid once the reserve reaches its cost, and the choice is kept 
   assert.equal(equal.births, 1);
 });
 
+test('when the place of a pending build disappears, another is chosen in the same step', async () => {
+  const engine = await loadEngine();
+  // The bud of the older leaf offers from the start, the apex a phyllochron later.
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), L(), { kind: 'B', rank: -2, azimuth: 0 }, L(),
+    { kind: 'A', rank: 2 }], { wilt: 1 });
+  const plant = engine.createPlant(species, 1, [0.1]);
+  const [bud, apex] = plant.symbols.filter((s) => s.kind === 'B' || s.kind === 'A');
+  const upkeep = species.organs.leaf.upkeep[0];
+  engine.stepPlant(plant, species, [2 * upkeep * 0.1], 0.1);
+  assert.deepEqual(plant.pending, { place: bud.seq, action: 'side shoot' });
+  // Only the younger leaf is paid, so the older one dies and takes its bud.
+  assert.equal(engine.stepPlant(plant, species, [upkeep], 1).deaths, 1);
+  assert.deepEqual(plant.pending, { place: apex.seq, action: 'leaf' });
+});
+
 test('what a build costs above what its leaves hold is consumed', async () => {
   const engine = await loadEngine();
   const { species, plant, cost: held } = apexCase(engine);

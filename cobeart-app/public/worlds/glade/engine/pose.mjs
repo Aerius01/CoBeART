@@ -1,5 +1,7 @@
 // The renderer's leaf records from a plant (GE3, GE23, GE27, GE38), between the state before the last step and the
 // state after it. Allocates nothing per leaf. The 16 floats are the layout of render/organ/leaf-layout.mjs.
+// Posing runs every frame and a step about six times a second, and reading the leaf objects of thousands of plants
+// costs far more than the arithmetic, so poseLeaves reads the packed copy `plant.pose` that snapshotPose writes.
 
 /** Floats per leaf record. */
 const LEAF_FLOATS = 16;
@@ -7,11 +9,30 @@ const HALF_PI = Math.PI / 2;
 /** Phyllochrons by which the posed clock may fall short of a birth it reaches. */
 const CLOCK_TOLERANCE = 1e-9;
 
+// plant.pose holds, shoot by shoot, these numbers of the shoot and then those of each of its leaves in birth order.
+const SHOOT_LEAVES = 0;
+const SHOOT_X = 1;
+const SHOOT_Y = 2;
+const SHOOT_Z = 3;
+const SHOOT_AZIMUTH = 4;
+const SHOOT_SPLAY = 5;
+const SHOOT_STRIDE = 6;
+const LEAF_BIRTH = 0;
+/** Infinity while the leaf lives. */
+const LEAF_DEATH = 1;
+const LEAF_PREV_HEALTH = 2;
+const LEAF_HEALTH = 3;
+const LEAF_SCALE = 4;
+const LEAF_AZIMUTH = 5;
+const LEAF_SHEATH = 6;
+const LEAF_PHASE = 7;
+const LEAF_VARIANT = 8;
+const LEAF_ANGLE_OFFSET = 9;
+const LEAF_STRIDE = 10;
+
 // Per-shoot scratch in birth order, grown when a shoot outgrows it.
 let sheaths = new Float64Array(64);
 let fades = new Float64Array(64);
-let healths = new Float64Array(64);
-let ages = new Float64Array(64);
 let extensions = new Float64Array(64);
 
 const smoothstep = (x) => {
@@ -24,8 +45,6 @@ function reserveScratch(count) {
   const size = 2 * count;
   sheaths = new Float64Array(size);
   fades = new Float64Array(size);
-  healths = new Float64Array(size);
-  ages = new Float64Array(size);
   extensions = new Float64Array(size);
 }
 
@@ -47,6 +66,39 @@ export function emergenceHeight(own, olderSheaths, olderFades, count) {
 }
 
 /**
+ * Rebuilds `plant.pose` from the plant's shoots and leaves. Whatever changes them calls this before the next pose.
+ * @param {import('./plant.mjs').Plant} plant
+ */
+export function snapshotPose(plant) {
+  const size = plant.shoots.length * SHOOT_STRIDE + plant.leaves.length * LEAF_STRIDE;
+  if (plant.pose.length !== size) plant.pose = new Float64Array(size);
+  const { pose } = plant;
+  let o = 0;
+  for (const { symbol: { base, azimuth, splay }, leaves } of plant.shoots) {
+    pose[o + SHOOT_LEAVES] = leaves.length;
+    pose[o + SHOOT_X] = base[0];
+    pose[o + SHOOT_Y] = base[1];
+    pose[o + SHOOT_Z] = base[2];
+    pose[o + SHOOT_AZIMUTH] = azimuth;
+    pose[o + SHOOT_SPLAY] = splay;
+    o += SHOOT_STRIDE;
+    for (const leaf of leaves) {
+      pose[o + LEAF_BIRTH] = leaf.birth;
+      pose[o + LEAF_DEATH] = leaf.death ?? Infinity;
+      pose[o + LEAF_PREV_HEALTH] = leaf.prevHealth;
+      pose[o + LEAF_HEALTH] = leaf.health;
+      pose[o + LEAF_SCALE] = leaf.scale;
+      pose[o + LEAF_AZIMUTH] = leaf.azimuth;
+      pose[o + LEAF_SHEATH] = leaf.sheath_m;
+      pose[o + LEAF_PHASE] = leaf.phase;
+      pose[o + LEAF_VARIANT] = leaf.variant;
+      pose[o + LEAF_ANGLE_OFFSET] = leaf.angle_offset;
+      o += LEAF_STRIDE;
+    }
+  }
+}
+
+/**
  * Writes every leaf of the plant that is born at the posed moment, shoot by shoot in birth order.
  * @param {import('./plant.mjs').Plant} plant
  * @param {import('./species.mjs').Species} species
@@ -63,27 +115,31 @@ export function poseLeaves(plant, species, alpha, plantIndex, out, index) {
   // Ages run on the plant's clock of phyllochrons, fades in seconds.
   const clock = plant.clock - (1 - alpha) * plant.lastClock;
   const time = plant.time - (1 - alpha) * plant.lastDt;
+  const { pose } = plant;
   let next = index;
-  const { shoots } = plant;
-  for (let s = 0; s < shoots.length; s++) {
-    const { symbol: shoot, leaves } = shoots[s];
-    reserveScratch(leaves.length);
+  for (let shoot = 0, end = 0; shoot < pose.length; shoot = end) {
+    const leafCount = pose[shoot + SHOOT_LEAVES];
+    const first = shoot + SHOOT_STRIDE;
+    end = first + leafCount * LEAF_STRIDE;
+    reserveScratch(leafCount);
     let count = 0;
     let weights = 0;
     let weighted = 0;
     let healthSum = 0;
     // Leaves are in birth order, so the born ones come first.
-    for (; count < leaves.length && leaves[count].birth <= clock + CLOCK_TOLERANCE; count++) {
-      const leaf = leaves[count];
-      const age = Math.max(0, clock - leaf.birth);
+    for (let p = first; p < end && pose[p + LEAF_BIRTH] <= clock + CLOCK_TOLERANCE; p += LEAF_STRIDE, count++) {
+      const age = Math.max(0, clock - pose[p + LEAF_BIRTH]);
       const extension = smoothstep(age / reference.elongation_age);
-      const fade = leaf.death === null ? 0 : Math.min(1, Math.max(0, (time - leaf.death) / fadeSeconds));
-      const health = leaf.prevHealth + (leaf.health - leaf.prevHealth) * alpha;
-      ages[count] = age;
+      const fade = Math.min(1, Math.max(0, (time - pose[p + LEAF_DEATH]) / fadeSeconds));
+      const health = pose[p + LEAF_PREV_HEALTH] + (pose[p + LEAF_HEALTH] - pose[p + LEAF_PREV_HEALTH]) * alpha;
+      // Past the end of a too small `out` these writes do nothing, and the check below throws.
+      const o = (next + count) * LEAF_FLOATS;
+      out[o + 7] = age;
+      out[o + 8] = health;
+      out[o + 9] = fade;
       extensions[count] = extension;
       fades[count] = fade;
-      healths[count] = health;
-      sheaths[count] = leaf.sheath_m * extension;
+      sheaths[count] = pose[p + LEAF_SHEATH] * extension;
       const weight = extension * (1 - fade);
       weights += weight;
       weighted += weight * health;
@@ -92,34 +148,31 @@ export function poseLeaves(plant, species, alpha, plantIndex, out, index) {
     if (count === 0) continue;
     // Without weight (all newborn, or all faded out) the plain mean keeps the lean where the weighted one ends.
     const health = weights > 0 ? weighted / weights : healthSum / count;
-    const splay = Math.min(HALF_PI, shoot.splay + lean * (1 - health));
+    const splay = Math.min(HALF_PI, pose[shoot + SHOOT_SPLAY] + lean * (1 - health));
     const outward = Math.sin(splay);
-    const axisX = outward * Math.cos(shoot.azimuth);
-    const axisY = outward * Math.sin(shoot.azimuth);
+    const axisX = outward * Math.cos(pose[shoot + SHOOT_AZIMUTH]);
+    const axisY = outward * Math.sin(pose[shoot + SHOOT_AZIMUTH]);
     if ((next + count) * LEAF_FLOATS > out.length) {
       throw new Error(`poseLeaves: record ${next + count - 1} does not fit ${out.length} floats; allocate ` +
         `${LEAF_FLOATS} per leaf, leafCount(plant) per plant`);
     }
     for (let k = 0; k < count; k++) {
-      const leaf = leaves[k];
+      const p = first + k * LEAF_STRIDE;
       const own = sheaths[k];
       const o = next * LEAF_FLOATS;
-      out[o] = shoot.base[0];
-      out[o + 1] = shoot.base[1];
-      out[o + 2] = shoot.base[2];
-      out[o + 3] = leaf.scale;
+      out[o] = pose[shoot + SHOOT_X];
+      out[o + 1] = pose[shoot + SHOOT_Y];
+      out[o + 2] = pose[shoot + SHOOT_Z];
+      out[o + 3] = pose[p + LEAF_SCALE];
       out[o + 4] = axisX;
       out[o + 5] = axisY;
-      out[o + 6] = leaf.azimuth;
-      out[o + 7] = ages[k];
-      out[o + 8] = healths[k];
-      out[o + 9] = fades[k];
+      out[o + 6] = pose[p + LEAF_AZIMUTH];
       out[o + 10] = emergenceHeight(own, sheaths, fades, k) - own;
-      out[o + 11] = leaf.phase;
+      out[o + 11] = pose[p + LEAF_PHASE];
       out[o + 12] = plantIndex;
-      out[o + 13] = leaf.variant;
-      out[o + 14] = leaf.angle_offset;
-      out[o + 15] = own - leaf.scale * reference.sheath_m * extensions[k];
+      out[o + 13] = pose[p + LEAF_VARIANT];
+      out[o + 14] = pose[p + LEAF_ANGLE_OFFSET];
+      out[o + 15] = own - pose[p + LEAF_SCALE] * reference.sheath_m * extensions[k];
       next++;
     }
   }

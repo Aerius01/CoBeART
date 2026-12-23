@@ -284,9 +284,23 @@ test('a dying leaf passes its share and its credit to the next younger leaf of i
   close(plant.reserve[0], 0, 'reserve');
   close(result.consumed[0], 0.015 + 0.03, 'consumed');
   // The third lives on its credit before the reserve.
-  result = engine.stepPlant(plant, species, [0], 1);
+  result = engine.stepPlant(plant, species, [0.01], 1);
   close(third.credit[0], 0.025 - 0.0075, 'credit spent');
+  close(plant.reserve[0], 0.01, 'reserve kept');
   assert.equal(third.health, 1);
+});
+
+test('a dead leaf that still fades counts in neither the living size nor the demand', async () => {
+  const engine = await loadEngine();
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), L(), L(0.5)], HAND);
+  const plant = engine.createPlant(species, 1, [0.075]);
+  assert.equal(engine.stepPlant(plant, species, [0], 2).deaths, 1);
+  assert.equal(engine.leafCount(plant), 2);
+  assert.equal(engine.livingSize(plant), 0.5);
+  // With the reserve full the demand is the upkeep alone, below what absorb_max allows.
+  engine.stepPlant(plant, species, [species.reserve_max[0] - plant.reserve[0]], 0);
+  const dt = 0.01;
+  close(engine.demand(plant, species, dt)[0], HAND.upkeep * 0.5 * dt, 'demand');
 });
 
 test('a leaf paid half its upkeep wilts at half the rate', async () => {

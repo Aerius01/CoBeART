@@ -166,7 +166,7 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
 - `cost` and `upkeep` are for a leaf of size 1; a leaf symbol's own are these times its `size` (at most 1).
 - `variants` lists the texture variant names in `variants.json` order; a leaf's `variant` is an index into it.
 - `Build` is `{ action, weight, cost, produce(draw) -> Symbol[] }`. `draw()` gives the plant's next number in [0, 1). A paid build replaces its symbol by the produced ones: that is the rewriting step.
-- `ctx` is `{ species, time, shoot, newestRank, newestBirth }`: plant time in s, and the symbol's shoot with the rank and birth time of its newest leaf.
+- `ctx` is `{ species, shoot, newestRank, newestAge }`: the symbol's shoot with the rank and the age in phyllochrons of its newest leaf.
 
 **Symbols** (`kind` and parameters). The engine knows `S`, `L`, `[` and `]`; every other kind belongs to the species and must have a rule.
 - `S` shoot: `order` (0 is the main shoot), `base` [x, y, z] m, `azimuth`, `splay` (rad from vertical).
@@ -174,7 +174,7 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
 - A shoot's symbols run from its `S` to the end of its bracket; a side shoot sits in brackets inside its parent's part.
 
 **Step:** `stepPlant(plant, species, taken, dt)` changes the plant in place and returns `{ consumed, births, deaths }` (`consumed` per resource). In order:
-1. Add `taken` to the reserve and `dt` to the plant's time.
+1. Add `taken` to the reserve and `dt` to the plant's time, and `dt / phyllochron_s` to its `clock`, the plant's age in phyllochrons. A leaf's `birth` is on that clock, so changing the rates never re-ages a leaf.
 2. Pay upkeep for `dt`, youngest leaf first over the whole plant (GE12), each from its own credit, then from the reserve. A leaf's missed fraction is the unpaid part of its upkeep.
 3. In each shoot, the oldest living leaf loses `dt / wilt_s` times the largest missed fraction among the shoot's living leaves (GE30). Health never rises (GE31).
 4. A leaf at health 0 dies: `transfer_share` of its cost and its remaining credit go on as in GE37, the rest is consumed. The species symbols right after it, up to the next `L` or bracket, go with it (its bud). It stays in the string, fading over `fade_s`, and is removed at the start of the first step after that.
@@ -189,7 +189,7 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
 - **Energy:** `plantEnergy` = reserve + credits + costs of the living leaves. For every step `taken = change of plantEnergy + consumed`.
 
 **Pose:** `poseLeaves(plant, species, alpha, plantIndex, out, index)` writes every leaf of the string from record `index` on and returns the next index. `alpha` in [0, 1] runs from the state before the last step to the state after it, so nothing jumps when a step lands: ages, health and fade are interpolated, and a leaf not yet born at that moment is not written.
-- `age` is seconds since birth / `phyllochron_s`. Extension `e = smoothstep(age / elongation_age)`. Own sheath `sheath_m * e`; `sheath_offset = own sheath - scale * reference.sheath_m * e`.
+- `age` is the posed clock minus `birth`, in phyllochrons. Extension `e = smoothstep(age / elongation_age)`. Own sheath `sheath_m * e`; `sheath_offset = own sheath - scale * reference.sheath_m * e`.
 - `enclosed = h - own sheath`, with `h` the emergence height of `emergence_heights` in `dev/plant/grass_geometry.py`, over the older leaves of the shoot, dead ones weighted by 1 - fade.
 - A shoot leans outward along its azimuth by `shoot_lean_deg` times 1 minus the average health of its leaves, each weighted by `e * (1 - fade)` so births and removals do not make it jump (GE14). The axis never points below horizontal.
 - Side shoots are rooted at their own base and do not lean with their parent.
@@ -213,7 +213,7 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
 ### 2.2 Grass species and single-plant page (Sonnet, wave 2)
 
 - **Owns:** new `species/grass.mjs`, new `dev/plant.html`, new `cobeart-app/test/glade-species-*.test.js`
-- **Scope, species:** `GRASS_VALUES` (metadata like `PARAMS`: key, default, range, step, unit, description), `GRASS_RATES` (`standing`: `absorb_max` 0.15, `upkeep` 0.15 per E of leaf, `phyllochron_s` 0.33; `walking`: 1.5, 1.5, 0.17) and `createGrass(values)`, which returns a validated species.
+- **Scope, species:** `GRASS_VALUES` (metadata like `PARAMS`: key, default, range, step, unit, description), `GRASS_RATES` (`standing`: `absorb_max` 0.15, `upkeep` 0.15 per E of leaf, `phyllochron_s` 0.33; `walking`: 1.5, 1.5, 0.16, just under one engine step) and `createGrass(values)`, which returns a validated species.
   - Angles, sizes, rank progression, shoot positions and jitters come from `dev/lpy/grass.lpy`. A leaf's `size` is its unjittered blade length over 0.20 m; the jitter changes its look, not its cost.
   - Kinds `A` (apex: offers the next leaf once the newest is one phyllochron old; produces leaf, bud, apex) and `B` (bud in a leaf's axil: offers a side shoot once the shoot has `TILLER_DELAY` = 3 younger leaves; dies with its leaf).
   - A side shoot's base is its parent's base moved by the crown radius along its azimuth. Weights: leaf 1, side shoot 0.1, times 0.5 per generation.

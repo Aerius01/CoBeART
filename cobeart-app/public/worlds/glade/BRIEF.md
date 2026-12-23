@@ -11,7 +11,7 @@ Vegetation grows around a performer's feet. A foot carries an energy field. Wher
 1. **MVP:**
    - one foot and one abstract species
    - energy field, cell grid, spawning, growth and decay
-   - instanced rendering (procedural sprites at first; since GG Phase 1 the baked 3D grass of the plants roadmap)
+   - instanced rendering (procedural sprites at first; since GE Phase 3 grass that grows live, leaf by leaf)
    - a debug view of the energy grid and a live tuning panel
 2. **Expansion:** outward growth from saturated ground. Cap overflow (below) should produce it without a separate zone or timer, so it is part of the MVP model. The MVP phase tunes it.
 3. **Later:**
@@ -61,7 +61,7 @@ The arena floor is discretised into square cells of size `h` = 50 mm (120 x 120 
 
 **Units:**
 - A cell stores energy **density** (E/m²) in a `Float64Array` (GL 2 grill: conservation precision; the heatmap converts to Float32 at upload). A plant draws absolute energy as `density * cell area`, so `h` is a pure resolution knob.
-- **1 E = one fully grown reference plant** (`plant_max = 1`). `E_cap` therefore reads as plants per m² of saturated ground, `input_power` as plants' worth per second, and the rates `r`, `r_maintain` and `decline_rate` as fractions of a plant per second.
+- **1 E = the leaves of one fully grown plant** at the default grass values. `E_cap` therefore reads as plants per m² of saturated ground, `input_power` as plants' worth per second, and `absorb_max` as plants per second.
 - Rescaling E later is one multiplication across all energy parameters.
 
 **Stencil:** diffusion and spill use 8 neighbours weighted orthogonal : diagonal = 4 : 1 (2/3 and 1/6, the 9-point stencil whose error is isotropic; GL 2 grill, after measuring that 2 : 1 is not). With 4 neighbours, fronts would grow as diamonds.
@@ -87,38 +87,21 @@ Per step, in order:
 
 ### 3. Plants
 
-One abstract species for the MVP. Each plant is a record in a typed-array pool:
+Each plant grows live, organ by organ, from the rules of its species (`ROADMAP.md`, GE1 to GE50). One species so far: grass, whose only organ is a leaf. A plant is a position, an `id` (birth order, also the age priority), a `seed` and a living engine plant: its string of symbols (shoots, leaves, buds, tips) and an energy reserve.
 
-| Field | Meaning |
-|---|---|
-| `x, y` | position in mm, jittered within its cell |
-| `id` | birth order, monotonically increasing (also the age priority) |
-| `seed` | per-plant randomness (rotation, size, sway frequency) |
-| `energy` | internal energy in `[0, 1]`; 1 is fully grown |
-| `peak` | the highest `energy` reached, starting at the seed energy; it never falls |
+**Life of a plant** (engine, about 6 decisions per second and plant, staggered by `id`):
+- **Building:** every legal place offers a build, a next leaf or a side shoot. A seeded weighted draw picks one, and the plant saves until it can pay. A leaf is paid for when it starts and then extends by itself.
+- **Upkeep:** every leaf costs energy per second, in proportion to its size. A plant stops growing when its upkeep equals the most it can absorb, so full size is `absorb_max / upkeep`, 1 E at the defaults (about 33 leaves). There is no stated maximum.
+- **Starving:** the youngest leaves are paid first. In each shoot that cannot pay, the oldest leaf wilts for good, over `wilt_s` with nothing paid. A dying leaf passes a share of its cost to the next younger leaf, then fades over `fade_s`. A fed plant grows new leaves.
+- **Death:** a plant dies with its last leaf and is removed once that leaf has faded. Until then it takes nothing and still blocks seeds.
 
-The simulation state is `energy` and `peak`. What is drawn follows from them (GG5, GG6):
-- **Growth** is `peak`: a clump never shrinks back.
-- **Vitality** is `v = energy / peak`: a starving clump wilts in place; fed again it greens up first and then grows on. No extra rule is needed, since feeding raises `energy`, which raises `v` to 1 and then `peak`.
-- A plant is **mature** once `peak` has reached 1, and **young** before.
+**Feeding** (GE48): every simulation step, in two passes over the plants, oldest first, each drawing from the four nearest cells by bilinear weights at the place where the plant was sown (GE46):
+1. the upkeep of its living leaves;
+2. what fills its reserve, up to `absorb_max` per second in all.
 
-**Demand** (G36, G43): every plant has two needs per step, both drawn over the four nearest cells by bilinear weights, so plants never see cell edges:
-- **Upkeep** `u = r_maintain * dt`: consumed, it leaves the system.
-- **Growth**, only below full: `g = min(r * dt, 1 - energy)`, stored 1:1. Capping at the headroom means a plant never draws what it cannot store and reaches exactly 1 when fully fed.
+Upkeep comes before growth, so a drying patch thins out from the young fringe while older plants hold on. What a plant draws is held for it until its next decision. The result is deterministic.
 
-**Young and mature** (G37): with `m_u` the missed upkeep and `m_g` the missed growth,
-- **Young** needs upkeep and growth: `energy += taken growth - decline_rate * dt * (m_u + m_g) / (u + g)`.
-- **Mature** needs only upkeep: `energy += taken growth - decline_rate * dt * m_u / u`. Growth is a bonus: spare ground lets a declined mature plant regrow, otherwise it holds. There is no demand cliff when a mature plant dips below 1.
-- Energy is clamped to `[0, 1]`; energy lost to decline counts as consumed.
-- **Dead** (GG7): at `energy <= V_DEAD * peak` (`V_DEAD` = 0.15, fixed by the grass bake) every leaf is dead. The plant then takes nothing from the ground and loses `decline_rate * dt` per step, counted as consumed, until it is removed at 0. No flag is stored: energy can only fall from there. It still blocks seeds until it is removed.
-
-What the rates mean: a fed seed grows to full in about `1/r` seconds; a grown plant costs `r_maintain` per second; on empty ground a plant withers from full to dead in about `1/decline_rate` seconds. With dear upkeep (walking) the plant count settles at about `input_power * lift / r_maintain`; cheap upkeep (standing) lets the glade keep widening, because grown plants leave energy for spill to carry outward.
-
-**Allocation** (G38): two passes over the pool, oldest first (ascending `id`). Pass 1 serves every plant's upkeep, pass 2 every plant's growth; decline is applied once per plant after both. Survival comes before growth, so a drying patch thins out from the young fringe while an older, sparser stand holds on. Pass 2 serves a declined mature plant's regrowth before a younger plant's growth, even though the young plant declines without it; this is intended (G48), revisit only if a drying glade's fringe dies back too hard. The result is deterministic and independent of update order.
-
-**Birth and death:**
-- A plant spawns with `seed_energy`, taken from the ground at its position (section 4), so spawning is an energy transaction too.
-- At `energy <= 0` the plant is removed from the pool. By then its leaves have wilted and faded, so removal does not show.
+What the rates mean: with dear upkeep (walking) the leaves in the glade settle at about `input_power * lift / upkeep` E; cheap upkeep (standing) lets the glade keep widening, because grown plants leave energy for spill to carry outward.
 
 ### 4. Spawning
 
@@ -128,28 +111,28 @@ Spawning runs after the plant exchange, so a new plant is first fed on the next 
 - **Per cell:** each cell spawns as a Poisson process with probability `p = 1 - exp(-lambda(rho) * h^2 * dt)` per step, using the cell's own density, with at most one spawn per cell per step. Cells are visited in a fixed order with a seeded PRNG.
 - **Position:** uniform random within the cell.
 - **Spacing:** a candidate within `min_spacing_mm` of another plant (checked through every cell within that distance) is rejected and charges nothing. This gives even, blue-noise spacing; spawning slows by itself as an area fills.
-- **Payment:** the candidate's own cell pays `seed_energy` (spawning is decided per cell, and validation guarantees a cell at `E_spawn_min` can pay). If the cell cannot pay, it does not spawn. Feeding stays bilinear (section 3).
+- **Payment:** the candidate's own cell pays the species' `seed_energy` (spawning is decided per cell, and validation guarantees a cell at `E_spawn_min` can pay). If the cell cannot pay, it does not spawn. Feeding stays bilinear (section 3).
 
-**Spacing is a seeding rule only** (GG2): it never changes the energy field or a clump's energy need. Sparse clumps leave energy that floods outward and widens the plantable area; that is part of the emergent design. There is no plant cap (GG3) and there are no growth or death timers (GG4): speed comes from `r`, `r_maintain` and `decline_rate`.
+**Spacing is a seeding rule only** (GG2): it never changes the energy field or a clump's energy need. Sparse clumps leave energy that floods outward and widens the plantable area; that is part of the emergent design. There is no plant cap (GG3) and there are no growth or death timers (GG4): speed comes from the species' rates.
 
 ### Emergent behaviour (expected, to be verified by tuning)
 
 - A walking foot never saturates cells, so it leaves a trail and the glade does not expand.
-- A planted foot saturates the ground beneath it, and the spill pushes growth outward. With walking values (dear upkeep) the plant count tends to `input_power * (1 - z²/R²)³ / r_maintain` and the glade settles. With standing values (cheap upkeep, a ground half-life) it keeps widening, slowing as it grows (measured with the sprites, before GG16, at `input_power` 3000, `r_maintain` 0.05, `ground_half_life_s` 15, z = 100 mm on the 6 x 6 m arena: 90% radius 610 mm at 1 s, 1,587 mm at 15 s, 1,794 mm at 30 s, about 1.85 m from 60 s with about 29,000 plants; empty 13 s after the lift. The grill's slower start point, `input_power` 200 and `r_maintain` 0.01, still widened at 120 s: 841 mm, empty 36 s after the lift). A lower `lambda_max` lets spill carry energy further before plants eat it, giving a wider bloom.
+- A planted foot saturates the ground beneath it, and the spill pushes growth outward. With walking values (dear upkeep) the glade settles (simulated at z = 100 mm: about 435 plants within 1.05 m). With standing values (cheap upkeep, a ground half-life) it keeps widening, slowing as it grows (simulated on the 6 x 6 m arena: 90% radius 1.4 m at 5 s, 2.5 m at 20 s, 2.8 m at 30 s with about 3,000 plants). A lower `lambda_max` lets spill carry energy further before plants eat it, giving a wider bloom.
 - Spill reaching the reflecting edge backs up along it and fills inward, giving asymmetric growth near walls and corners.
-- After the foot leaves, plants live on the leftover ground, which upkeep and the half-life drain, then wither over `1/decline_rate`. Dense patches run dry sooner than sparse ones and thin out youngest first.
+- After the foot leaves, plants live on the leftover ground, which upkeep and the half-life drain, then lose their leaves oldest first. Dense patches run dry sooner than sparse ones and thin out youngest first.
 
 ## Rendering
 
-**Pipeline** (GG1):
-- WebGL2, one instanced draw of a baked grass plant (`assets/grass.vat.glb`, a vertex animation of one clump over its whole life; format in `dev/vat/vat_format.md`). There is one clump shape (GG8).
-- Each frame, every live plant is uploaded as one instance: position, rotation, size, lean and local wind, model time `t = peak * t_end`, vitality `v` and the pair of bake stages around `t`.
-- The vertex shader blends the two stages, applies the decline rule (leaves dry, droop and shrivel as `v` falls, oldest first) and the wind, and places the clump in the arena. A depth buffer orders the leaves; antialiasing is on.
+**Pipeline:**
+- WebGL2, one instanced draw of a single baked leaf (`assets/organs/grass_leaf.vat.glb`, a vertex animation over the leaf's age; format in `dev/vat/vat_format.md`), one instance per leaf.
+- Each frame, every leaf is uploaded as one record of 16 floats: shoot base and axis, azimuth, age, size, health, fade, how much older sheaths enclose it, texture variant. The engine writes the records, interpolated between a plant's last two decisions. A small table holds each plant's position, rotation, size, lean and wind.
+- The vertex shader blends two stages of the bake by age, applies wilting by health (the leaf dries, droops and shrivels) and the wind. A shoot leans outward as its leaves lose health. The fragment shader blends the variant's healthy and withered image; transparency cuts the outline. A depth buffer orders the leaves; antialiasing is on.
 - Black background, since an unlit floor is black under projection.
 
 **Mapping:** the arena is stretched to fill the canvas with independent x and y scales, as in Splat. When the projected image covers the arena floor, this is the physically correct mapping, so sizes in mm come out right on the floor; only a monitor with a different aspect ratio shows them squashed. Orientation follows D18. The view is top-down (GG10).
 
-**Size:** the bake is in metres, drawn at `plant_scale` times real size. A fully grown clump is about 380 mm across and 260 mm tall.
+**Size:** the bake is in metres, drawn at `plant_scale` times real size. A full-size leaf has an 80 mm sheath and a 200 mm blade; sheaths grow longer with a shoot's age, so leaves climb.
 
 **Per-plant variation (from the seed, constant for life):**
 - size: `plant_scale * (1 +- size_jitter)`
@@ -160,13 +143,13 @@ Spawning runs after the plant exchange, so a new plant is first fed on the next 
 
 **Debug view:** `E` toggles the energy field under the plants. The cell grid is uploaded as an `R32F` texture and drawn on a colour ramp from 0 to `E_cap`, with a separate tint for the soft-cap overshoot.
 
-**Readout:** a corner line with the plant count, frames per second and GPU ms (where the browser has the timer extension), shown and hidden with the tuning panel.
+**Readout:** a corner line with the plant count, the leaf count, frames per second and GPU ms (where the browser has the timer extension), shown and hidden with the tuning panel.
 
 ## Runtime
 
 **Loop:**
 - A `requestAnimationFrame` loop accumulates elapsed real time and runs fixed steps of `dt` to consume it, normally one per frame. The glade therefore grows at real-time speed on any display rate.
-- Each frame renders the latest state, without interpolation. The wind steps with the display frame time (capped), not with `dt`: it is visual only and never feeds back into the simulation.
+- Each frame renders the latest state, without interpolation of the ground; the leaves are interpolated between a plant's decisions. The wind steps with the display frame time (capped), not with `dt`: it is visual only and never feeds back into the simulation.
 - When more than `max_steps_per_frame` steps are owed (a hidden browser tab, a debugger pause, a genuine stall), the loop runs that many and drops the rest, so the simulation resumes as if no time had passed. Every drop logs a rate-limited warning with the dropped milliseconds, so a real stall is visible and its root cause can be fixed. Electron has background throttling disabled, so in the show setup drops should not occur.
 
 **Frames:** on each `frame` message the world stores the `foot_role` body (if present) with its receipt time (`performance.now()`). The step treats the foot as absent once that sighting is older than `foot_timeout_ms`. The receipt clock answers "is data still arriving here" and is immune to clock offsets between machines.
@@ -177,7 +160,7 @@ Spawning runs after the plant exchange, so a new plant is first fed on the next 
 - **Presets** (G40): `PRESETS = { walking, standing }`, each a complete parameter set; walking is the defaults, standing overrides only what differs, and both share every structural value. The world starts in walking. A switch applies live without a reset and keeps the current `foot_role` (a site setting), `seed`, the wind parameters (GG13) and the structural value `h` (the live grid). Each preset remembers its panel edits until the page reloads (G46): a switch stores the active set under its name and loads the other preset's stored set, or its code values if it was never edited.
 - **Live** parameters apply on the next step (rates, coefficients, thresholds, size, wind). `h` is the only **structural** one: it reshapes the grid and therefore resets the glade.
 
-**Tuning panel:** lil-gui, vendored as a single ES module in `vendor/`, built by looping over the parameter metadata (a dropdown for `foot_role`). Structural parameters are marked. The panel is HTML over the canvas: it edits the `params` object, the simulation reads it each step, and the renderer passes visual values to the shaders as uniforms each frame.
+**Tuning panel:** lil-gui, vendored as a single ES module in `vendor/`, built by looping over the parameter metadata (a dropdown for `foot_role`), with the species values in a folder `grass` (GE45). Structural parameters are marked. The panel is HTML over the canvas: it edits the `params` object, the simulation reads it each step, and the renderer passes visual values to the shaders as uniforms each frame.
 
 **Keys:**
 
@@ -196,7 +179,7 @@ Spawning runs after the plant exchange, so a new plant is first fed on the next 
 
 ## Parameters
 
-All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `input_power` 3000, `r` 0.25, `r_maintain` 0.15, `ground_half_life_s` 15, `lambda_max` 150 (GG16, GG17).
+All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `input_power` 3000, `ground_half_life_s` 15, `lambda_max` 150 and the grass rates `absorb_max` 0.15, `upkeep` 0.15, `phyllochron_s` 0.33 (walking 1.5, 1.5, 0.16).
 
 | Parameter | Role | Start |
 |---|---|---|
@@ -209,11 +192,6 @@ All values are starting guesses, tuned live through the panel (see Runtime). The
 | `E_cap` | soft ground cap (E/m², plants per m²) | 400 |
 | `D` | background diffusion (mm²/s) | 2,500 |
 | `D_spill` | excess (spill) diffusion (mm²/s) | 100,000 |
-| `r` | growth rate below full, stored 1:1 (E/s); growth time `1/r` | 0.5 |
-| `r_maintain` | upkeep every plant consumes (E/s) | 1.5 |
-| `decline_rate` | energy loss of a plant whose needs go entirely unmet (E/s); wither time `1/decline_rate` | 0.5 |
-| `plant_max` | plant full energy (the unit, fixed) | 1 |
-| `seed_energy` | energy a new plant takes from the ground (E) | 0.02 |
 | `E_spawn_min` | spawn threshold (E/m²) | 40 |
 | `lambda_max` | spawn rate at `E_cap` (spawns per m² per second) | 400 |
 | `min_spacing_mm` | minimum distance at which a new plant can take root (mm) | 75 |
@@ -225,6 +203,7 @@ All values are starting guesses, tuned live through the panel (see Runtime). The
 | `dt` | simulation step (s) | 1/60 |
 | `max_steps_per_frame` | catch-up limit before time is dropped | 4 |
 | `seed` | RNG seed, used at start and on reset | 1 |
+| `grass` | the values of the grass species: rates, costs, reserve, weights, shape (`GRASS_VALUES` in `species/grass.mjs`) | see there |
 
 ## Layout
 
@@ -235,12 +214,14 @@ public/worlds/glade/
   main.mjs          wiring: messages, fixed-step loop, render loop, keys
   params.mjs        parameter metadata, defaults, presets, validation
   panel.mjs         lil-gui panel built from the metadata
-  assets/           the grass bake
+  assets/organs/    the leaf bake and its textures
   vendor/           lil-gui (ES module)
-  sim/              field, plants, state, rng and one simulation step (pure)
-  render/           WebGL2 renderer: context, heatmap, view matrices, program linking
-  render/grass/     grass renderer and shader, VAT loader, wind, per-plant wind state, instance layout
-  dev/              how the bake is made and checked, and the demo pages; runtime code never imports it
+  engine/           plants that grow from species rules, and their leaf records (pure)
+  species/          the grass species: values and rules (pure)
+  sim/              ground field, feeding, spawning, state, rng and one simulation step (pure)
+  render/           WebGL2 renderer: context, heatmap, view matrices, wind, per-plant wind state
+  render/organ/     leaf renderer, shader, bake checks and record layout
+  dev/              how the leaf bake is made and checked, the plant page and the speed page; runtime code never imports it
 test/glade-*.test.js   node --test on the pure modules
 ```
 
@@ -252,9 +233,8 @@ Tests cover:
 - spill front propagation
 - oldest-first allocation under shortage
 - the spawn ramp, spacing rejection and seed payment
-- growth, holding and withering under upkeep, growth and decline, young and mature
+- growth, starvation, recovery and death of single plants, and of plants competing for ground
 - ground decay at the half-life
-- `peak`, wilting, recovery and the point of no return
 - lean and rotation following a plant through pool compaction
 - seeded reproducibility
 - parameter validation errors
@@ -281,7 +261,7 @@ All sessions are done. Next: an implementation plan.
 - Target plant count and frame time on the show machine (left to tuning).
 - Ellipsoid foot field, if lift-off and footprint size need separate tuning.
 - A dwell-dependent automatic switch between the walking and standing presets.
-- Later extensions: both feet, more species with their own demand and `decline_rate`, hand-driven wind, audio.
+- Later extensions: both feet, more species, hand-driven wind, audio.
 
 ## Decisions
 
@@ -304,3 +284,4 @@ All sessions are done. Next: an implementation plan.
 - GL 5 grill: upkeep `r_maintain` and growth `r` split; young and mature plants with `decline_rate`, two allocation passes (upkeep before growth); ground half-life; `walking` and `standing` presets switched with `1`/`2` and the panel, no reset, each preset remembering its edits for the session; `D` dumps both; standing starts at `input_power` 200, `r_maintain` 0.01, `decline_rate` 1, `ground_half_life_s` 15; no `r_maintain <= r` rule.
 - GL 5 live tuning: walking unchanged; standing `input_power` 3000, `r_maintain` 0.05 (with `decline_rate` 1, `ground_half_life_s` 15).
 - GG grill and live tuning (GG1 to GG20, local archive `implementation/glade/archive/GRASS_ROADMAP.md`): 3D grass replaces the sprites, so session 5's atlas, halos and frame hysteresis (sessions 3 and 5) are gone; growth follows `peak`, health is `energy / peak`, no return below `V_DEAD`; spacing is a seeding rule only, at 100 mm to start.
+- GE grills (GE1 to GE50, `ROADMAP.md`): plants grow live from species rules, leaf by leaf, instead of from one recorded clump; growth and death of a plant follow its own economy of upkeep and reserve, replacing session 3's rules, the `peak` and vitality of GG5 to GG7 and the young and mature rule of GL 5.

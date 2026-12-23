@@ -4,10 +4,10 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GE`. Scope: replace Glade's shared grass recording with plants that grow live, organ by organ, from rules that belong to their species. Ends when engine-grown grass replaces today's grass. Decisions are numbered `GE1`, `GE2` and so on.
 
-**Status (2026-12-23):** Phases 1 and 2 done and merged. Phase 3 is next and starts from `main` at the commit that records the Phase 2 outcomes.
+**Status (2026-12-23):** Phases 1 and 2 done and merged. Phase 3 is in progress on `ge-3-glade`, from `04c6586`.
 
 **Sources:**
-- `BRIEF.md` in this folder is the source of truth for behaviour. It still describes the GG grass; Phase 3 updates it before its WPs start.
+- `BRIEF.md` in this folder is the source of truth for behaviour. It describes the engine grass since the start of Phase 3.
 - Completed roadmaps are archived locally in `implementation/glade/archive/` (gitignored, so absent from worktrees; quote what a brief needs): `GLADE_ROADMAP.md` (`GL`, simulation), `PLANTS_ROADMAP.md` (`GP`, grass model, bake and renderer), `GRASS_ROADMAP.md` (`GG`, grass in the world). `GL` and `GP` both number decisions `G1` upwards: cite them as "GL G46" or "GP G70".
 - Organ-level drawing was first considered in `implementation/glade/topology_review/ALTERNATIVES.md`, option (c).
 
@@ -92,6 +92,16 @@ Phase 2 grill (2026-12-23), backed by a throwaway simulation of the plant econom
 - **GE41 Old shoots slow down:** an apex offers its leaf with weight `leaf_weight * ageing_factor ^ max(0, rank - 5)`, `ageing_factor` 0.6. Defaults change to `side_weight` 0.2 and `generation_factor` 1. This is a weight, not a limit (GE8).
 - **GE42 Side shoots stand clear and point outward:** the distance to the parent's base is `crown_spacing_mm` (6.5) times 1 + 0.5 per round of side shoots. A shoot at the plant's origin keeps today's directions, a round being 4 ranks. A side shoot's own side shoots point away from the plant's origin, turned by the spread (50 degrees, jittered) to one side for odd and the other for even bud ranks, a round being 2 ranks. Simulated over 40 plants after a cut and regrowth: stems overlapping at the base fell from 90% to 9%. Under repeated starving and feeding the clump creeps from its place, about 12 cm in 10 minutes of 20 s fed and 3 s cut, because regrowth comes from the outer shoots. The user accepted this: such cycles are unlikely for one plant, and some creep looks wilder.
 - **GE43 Round sheaths:** the full leaf mesh has 5 vertices across (40 in all) instead of 3, whose rolled-up edges met and made a flat double strip. The 15-vertex mesh stays as it is, and today's whole-clump grass too. Speed is measured again with the Phase 1 bench.
+
+Phase 3 grill (2026-12-23), backed by a throwaway simulation of the new plants on Glade's ground:
+
+- **GE44 Both presets start with the plant page's rates** (GE39). Standing clumps fill in over about 15 s (today's take about 4 s); the glade widens as fast as today (r90 2.8 m after 30 s). A walking trail thins leaf by leaf: half the clumps still show 5 s after the foot leaves, only sprouts after 10 s. Both are starting points for the tuning at the gate.
+- **GE45 The grass values are Glade parameters:** `params.grass` holds all of `GRASS_VALUES`, per preset, in a panel folder `grass` and in the `D` dump. They replace `r`, `r_maintain`, `decline_rate` and `seed_energy`.
+- **GE46 A plant feeds and blocks seeds where it was sown,** even if its clump has crept.
+- **GE47 One simulation state, changed in place.** The second buffer goes: nothing read it.
+- **GE48 Plants draw from the ground every simulation step,** in two passes, oldest first: upkeep for all, then what fills the reserve. The energy is held for the plant until its next engine step.
+- **GE49 The leaf check page compares with a frozen capture** of the old renderer's vertices, made once before that renderer is deleted.
+- **GE50 The wind demo and the Blender plant** (`dev/wind-demo.html`, `dev/wind/`, `dev/grass/`, `dev/assets/`) are deleted with the old chain. The user's untracked `dev/out/` is left alone.
 
 ## Phase 1: Leaves drawn one by one (speed test)
 
@@ -252,31 +262,64 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 
 **Before the WPs (orchestrator):** update `BRIEF.md` (Plants, Rendering, parameters, layout) and commit it as the WP base.
 
+### Interface of 3.1
+
+- **Parameters:** `GladeParams` loses `r`, `r_maintain`, `decline_rate` and `seed_energy`, and gains `grass`, a frozen object with exactly the `GRASS_VALUES` keys. `PRESETS.walking.grass` is `{...grassDefaults(), ...GRASS_RATES.walking}`, standing likewise. `validateParams` checks it by building the species (its `SpeciesError` passes through) and keeps the rule that a cell at `E_spawn_min` can pay `grass.seed_energy`. `PLANT_MAX` and `V_DEAD` go unless something outside the old chain needs them.
+- **State:** the pool keeps `x`, `y`, `id`, `seed` (typed, ascending id) and gains `plant` (array of engine plants) plus typed per-slot values: energy `held` since the last engine step, time `owed` since then (s), and what the draws need of the plant between engine steps (living size, estimated reserve), so that a draw reads no plant object. `energy` and `peak` go. `resetState(params, arena)` returns `{ state, scratch }`; `step(state, foot, params, species, scratch)` changes `state` in place and returns `{ deposited, consumed, spawned, decayed }`. `cloneInto` goes.
+- **Species:** built from `params.grass` once per committed change by the caller, never per step.
+- **Order in a step:** deposit, diffuse, spill, decay, feed, spawn. In feed:
+  1. Pass 1, oldest first, every living plant draws the upkeep of its living leaves for `dt`; pass 2 draws `min(absorb_max * dt - upkeep, max(0, reserve_max - estimated reserve))`, never negative. If `absorb_max * dt` is below the upkeep, pass 1 asks only that. Dead plants draw nothing.
+  2. The plants whose turn it is run `stepPlant` with their held energy and owed time. The turn is `(id + tick) % n == 0` with `n = max(1, round(1 / (6 * dt)))` and `tick` a counter in the state, so it depends on nothing but the state.
+  3. Plants that are `gone` are removed, keeping the order.
+- **Energy:** ground + `plantEnergy` of all plants + `held` changes per step by `deposited - decayed - consumed`.
+- **Spawning** is unchanged, except that the cell pays `grass.seed_energy`, which `createPlant` receives with the plant's seed.
+- **Pose:** `alpha = min(1, owed / (n * dt))` with the same `n`.
+
 ### 3.1 Simulation and world (Sonnet, wave 1)
 
-- **Owns:** `sim/`, `params.mjs`, `main.mjs`, `panel.mjs`, `render/renderer.mjs`, `render/grass/field.mjs` and their tests
-- **Scope:** ground, foot and spawning stay as they are. The plant step hands each plant's absorbed energy to the engine, staggered (GE10), and the world draws organs. Values that move to the species leave `params.mjs`. The readout adds the organ count.
-- **Must pass:** `npm test`, with energy conserved across ground and plants and seeded runs identical over 30 s in both presets; a browser walk-through with the mouse in both presets, still and moving, with all keys; frame and simulation times in the report.
+- **Owns:** `sim/`, `params.mjs`, `main.mjs`, `panel.mjs`, `render/renderer.mjs`, `render/grass/field.mjs`, `render/gl.mjs` (the GPU timer only), and their tests: `test/glade-{field,params,plants,scenarios,state,step,grass-field}.test.js`, `test/helpers/glade-sim.js`
+- **Scope:**
+  - The interface above. Foot, ground and spawning rules stay as they are.
+  - `field.mjs` keeps the per-plant wind state and its id merge, and fills the plant table (`createPlantTable`, `writePlacement`) and the leaf records (`poseLeaves`) in arrays that grow by doubling; nothing is allocated per plant or leaf per frame. `renderer.mjs` draws them with `createLeafRenderer` and the 40-vertex leaf.
+  - The view's depth range follows the records: leaves climb without a limit (GE40), so a fixed height would cut off old shoots.
+  - At start, the species' `variants` must equal those of `variants.json`, else an error naming both.
+  - Panel: a folder `grass` built from `GRASS_VALUES`, with the same commit, reject and reload behaviour as the other sliders. Readout: plants, leaves, fps, GPU ms.
+  - `createGpuTimer.poll()` drains every finished query and returns the latest valid time.
+- **Must pass:**
+  - The energy equation at every step (1e-6 relative to the energy in play), over 60 s in both presets, foot still, walking and lifted, with slots removed and added; a test that fails if `held` is lost when a plant dies or is removed.
+  - Survival order: on ground that pays half of the upkeep, the older of two plants on the same cells keeps all its leaves while the younger loses its own; growth never takes what another plant's upkeep needs in the same step.
+  - Two runs with the same seed over 30 s give equal ground, strings and positions, in both presets.
+  - Every plant gets an engine step at least every `n` steps, also after `dt` changes mid-run; steps are spread evenly over ticks.
+  - Scenarios, near the simulated values (10%): standing with a still foot at z = 100 mm, 30 s: about 3,000 plants, r90 2.8 m; walking still, 20 s: about 435 plants, r90 1.05 m; walking still, no plant left 20 s after the lift.
+  - A preset switch mid-run keeps every plant and its energy.
+  - Records: a leaf's record equals `poseLeaves` of its plant and points to its own plant's table row after plants before it are removed; lean and rotation follow the plant.
+  - `npm test`, fitness. In the browser with the mouse, NVIDIA GPU: both presets, still and moving, every key, a panel edit accepted and one rejected, `R`, clean console, screenshots. CPU ms per frame split into simulation, pose and upload, and GPU ms, at about 3,500 plants.
 
 ### 3.2 Remove the old chain (Sonnet, wave 2)
 
-- **Owns:** `dev/`, `render/grass/`, `assets/` and their tests
-- **Carried over from 1.1:** `render/organ/` still imports from `render/grass/` (VAT loader, vertex texture layout), and the plant table is written by `writePlacement` of `render/grass/instance.mjs`; move that writer into `leaf-layout.mjs`. `dev/organ/` uses `leaf_rows`, `_Builder.grid` and `_leaf_draws` of `dev/plant/grass_geometry.py`, `vertex_normals` and `triangulate` of `bake_grass_vat.py`, and `dev/lpy/decline.py`; move them before deleting. Its curve constants and decline values are held equal to `grass.lpy` by tests that go with L-Py. Only the quad winding of `_Builder.grid` is needed, and Python imports in `dev/organ/` depend on the order of `sys.path` edits. Once the grass shader is gone, `GLSL_WIND` can become a function, the whole-plant fields can leave `GLSL_DECLINE_BASE`, and the 15-vertex mesh and its loading are deleted (GE28).
-- **Scope:** delete the L-Py model, exporter, whole-clump bake, its renderer, demo and check pages (GE21). Shared parts still in use (VAT loader and writer, wind, leaf shape) move to where they belong.
-- **Must pass:** all gate commands; nothing left refers to a deleted file.
+- **Owns:** `dev/`, `render/`, `assets/`, `engine/pose.mjs` and `species/grass.mjs` (comments and import paths only), `main.mjs` (import paths only), their tests, `.github/workflows/ci.yml` (the Glade steps only)
+- **First:** commit the frozen capture (GE49): positions, pivots, axes, browning and opacity of today's clump as `organ-check.html` compares them, with a page or script run whose steps are in the report.
+- **Scope:**
+  - Delete `dev/lpy/`, `dev/plant/`, `dev/wind-demo.html`, `dev/wind/`, `dev/grass/`, `dev/assets/`, `dev/grass-demo.html`, `dev/grass-check.html`, `assets/grass.vat.glb`, and the whole-clump renderer, shader, instance layout and textures code. Tracked files only: `dev/out/` is not touched.
+  - Delete the 15-vertex mesh, its bake option and its loading (GE28).
+  - What stays moves out of `render/grass/`, which goes: `render/vat.mjs` (loader), `render/wind.mjs`, `render/field.mjs` (plant wind, table and records); `writePlacement` into `render/organ/leaf-layout.mjs`; `padVertexStages` and `vertexTextureLayout` into `render/organ/`. `GLSL_WIND` becomes plain GLSL text without the whole-plant switch, and the whole-plant fields leave `GLSL_DECLINE_BASE`.
+  - `dev/organ/` becomes self-contained: the parts it uses of `grass_geometry.py` (`leaf_rows`, quad winding), `bake_grass_vat.py` (`vertex_normals`, `triangulate`) and `decline.py` move into it. `clump.json` stays as a committed file; its generator and the L-Py comparisons go. The test that the GLSL constants equal the Python decline rule stays, for the leaf shader.
+  - `dev/plant.html` loses the switch that shows today's grass; `organ-bench.html` loses today's renderer and the light mesh; `organ-check.html` compares with the frozen capture.
+- **Must pass:**
+  - `grass_leaf.vat.glb`, every texture and `variants.json` regenerate byte-identical to those at the phase base.
+  - The draw program's vertices are unchanged: a capture of the reference clump before and after the WP is equal to 1e-7 m, and so are screenshots of the world for a seeded state with wind.
+  - `organ-check.html` passes, and fails when an azimuth sign is flipped in the shader.
+  - All gate commands; the CI steps run green locally as written in `ci.yml`; `plant.html`, `organ-bench.html`, `organ-check.html` and the world with clean consoles.
+  - `git grep` finds no reference to a deleted file, module or page outside `ROADMAP.md`.
 
 **Phase gate:** the user plays both presets, still and moving, and tunes them. The orchestrator updates the Glade paragraph of `CLAUDE.md`.
 
-**From Phase 2:** `stepPlant` changes a plant in place, while the simulation's step copies `prev` into `next`; decide how engine plants fit the double buffer. `shoots`, `leaves` and `pose` are derived from the string, so a copy needs the symbols and scalars only.
-- A plant can creep from its place (GE42), so grass may stand a few cm from the ground cell that feeds it; decide whether it feeds where it was sown.
+**From Phase 2, still open:**
 - Measure step and pose with plants grown together, not one after the other: interleaved memory doubled the cost.
 - New leaves come at whole engine steps, so changing the step length changes growth rates in jumps of `phyllochron_s`.
-- Posing and uploading can be skipped for plants whose leaves are all mature and unchanged (GE22); clamping `age` at the bake's last stage would make their records constant. Measure the upload first.
+- Posing and uploading can be skipped for plants whose leaves are all mature and unchanged (GE22). Only if 3.1's figures ask for it.
 - At `leaf_rise_mm` 20 with few side shoots, long older sheaths can hide whole blades (up to 11% of mature leaves); the defaults show none.
-- `createGpuTimer.poll()` in `render/gl.mjs` returns at most one result per frame, so a backlog never drains and a bench step can report an earlier step's GPU time. Make it drain all finished queries and return the latest before measuring speed; the Phase 1 figures may be affected.
 - The 40-vertex leaf (GE43) cost 2.7 ms GPU at 3,500 plants against 1.65 for 24 vertices (RTX 4070, headless Chromium, 2100x2100, 4x MSAA, wind on, timer patched to drain).
-
-**Open for the grill:** how the presets' rates (`r`, `r_maintain`, `decline_rate`) map to species values and what still differs between walking and standing.
 
 ## Deferred (not in this roadmap)
 

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glade grass plant</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; font: 13px monospace; overflow: hidden; }
+  body { display: grid; grid-template-columns: 320px 1fr 280px; grid-template-rows: 100%; }
+  #side { overflow: auto; padding: 8px; box-sizing: border-box; background: #111; }
+  #side pre { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #string { max-height: 30vh; overflow: auto; color: #ad9; }
+  #rejected { color: #f66; }
+  #gone { color: #fc6; }
+  canvas { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+  #controls { overflow: auto; background: #111; }
+  #error { position: fixed; inset: 0; color: #f66; padding: 1em; white-space: pre-wrap; background: #000; }
+</style>
+</head>
+<body>
+<div id="side">
+  <pre id="readout"></pre>
+  <div id="gone" hidden><pre>the plant is gone</pre><button id="goneRestart" type="button">restart</button></div>
+  <pre id="rejected" hidden></pre>
+  <pre id="string"></pre>
+</div>
+<canvas id="view"></canvas>
+<div id="controls"></div>
+<div id="error" hidden></div>
+<script type="module">
+// Single-plant page of the growth engine (GE roadmap, Phase 2): a row of grass plants that grow, starve and recover,
+// with sliders that act on the living plants. window.__plantPage = {advance(seconds), setSupply(x), set(key, value),
+// restart(seed), state()} drives it from a script; advance runs the animation loop's steps without real time.
+import GUI from '../vendor/lil-gui.esm.min.js';
+import { loadVat } from '../render/grass/vat.mjs';
+import { grassParams } from '../render/grass/vat-textures.mjs';
+import { GRASS_INSTANCE_FLOATS, writeGrowth, writePlacement } from '../render/grass/instance.mjs';
+import { createGrassRenderer } from '../render/grass/renderer.mjs';
+import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/grass/wind.mjs';
+import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
+import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable } from '../render/organ/leaf-layout.mjs';
+import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
+import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
+import { advanceRow, createRow, poseRow, readout, rowLeafCount } from './plant-row.mjs';
+import { rowPositions, viewMatrix } from './plant-view.mjs';
+
+/** Longest frame that is caught up, so that a hidden tab does not return to a burst of steps. */
+const MAX_FRAME_S = 0.1;
+/** Step of the wind spring and of a scripted advance. */
+const TICK_S = 1 / 60;
+const READOUT_PERIOD_MS = 100;
+const MM_PER_MODEL_M = 1000;
+const CLEAR_COLOR = [0.03, 0.035, 0.025, 1];
+
+/** @param {unknown} err */
+function showError(err) {
+  console.error(err);
+  const box = /** @type {HTMLElement} */ (document.getElementById('error'));
+  box.hidden = false;
+  box.textContent = String(/** @type {Error} */ (err)?.stack ?? err);
+}
+
+const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+
+/** A row's wind field: at rest, at the positions of the view, with a sway frequency of its own per place. */
+function windField(places) {
+  const zeros = () => new Float32Array(places);
+  const random = mulberry32(places);
+  return {
+    count: places, x: Float32Array.from(rowPositions(places)), y: zeros(), rotation: zeros(),
+    scale: zeros().fill(1), freq: zeros().map(() => 0.85 + 0.3 * random()), leanX: zeros(), leanY: zeros(),
+    velX: zeros(), velY: zeros(), windX: zeros(), windY: zeros(), gustX: 0, gustY: 0,
+  };
+}
+
+async function start() {
+  const [assets, grassVat] = await Promise.all([
+    loadLeafAssets(new URL('../assets/organs/', import.meta.url)),
+    loadVat(new URL('../assets/grass.vat.glb', import.meta.url).href),
+  ]);
+  const values = grassDefaults();
+  let active = { ...values };
+  let species = createGrass(active);
+  const expected = JSON.stringify(species.organs.leaf.variants);
+  if (JSON.stringify(assets.textures.variants) !== expected) {
+    throw new Error(`the species' texture variants ${expected} are not those of variants.json ` +
+      `${JSON.stringify(assets.textures.variants)}; make species/grass.mjs and the manifest equal`);
+  }
+
+  const canvas = /** @type {HTMLCanvasElement} */ (byId('view'));
+  const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: true }));
+  if (!gl) throw new Error('WebGL2 is not available in this browser');
+  const leaves = createLeafRenderer(gl, assets.vat, assets.textures);
+  const grass = createGrassRenderer(gl, grassVat);
+  const { tEnd } = grassParams(grassVat);
+  const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const grassInstance = new Float32Array(GRASS_INSTANCE_FLOATS);
+  writeGrowth(grassInstance, 0, grassVat.stageTimes, tEnd, 1);
+
+  const params = {
+    supply: 1, cut: false, speed: 1, seed: 1, plants: 1, autoRestart: false,
+    wind: false, speed_mps: 2, direction_deg: 30, gust_mps: 4,
+    view: 'oblique', zoom: 1, todaysGrass: false,
+  };
+  const windParams = { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
+
+  /** @type {import('./plant-row.mjs').Row} */
+  let row;
+  let field = windField(1);
+  let table = createPlantTable(1, maxSize);
+  let records = new Float32Array(64 * LEAF_FLOATS);
+  let windTime = 0;
+  let supplyBeforeCut = 1;
+
+  const places = () => params.plants + (params.todaysGrass ? 1 : 0);
+  const layOut = () => {
+    field = windField(places());
+    table = createPlantTable(places(), maxSize);
+  };
+  const restart = (seed = params.seed) => {
+    params.seed = seed;
+    row = createRow(species, { seed, count: params.plants, seedEnergy: active.seed_energy });
+    layOut();
+  };
+
+  const stepWind = (dt) => {
+    windParams.speed_mps = params.wind ? params.speed_mps : 0;
+    windParams.gust_mps = params.wind ? params.gust_mps : 0;
+    windParams.direction_deg = params.direction_deg;
+    stepPlants(field, windParams, dt);
+    windTime += dt;
+  };
+  const growBy = (dt) => advanceRow(row, species, dt,
+    { supply: params.supply, autoRestart: params.autoRestart, seedEnergy: active.seed_energy });
+
+  const render = () => {
+    const needed = rowLeafCount(row) * LEAF_FLOATS;
+    if (needed > records.length) records = new Float32Array(2 * needed);
+    for (let i = 0; i < field.count; i++) writePlacement(table.data, i * PLANT_FLOATS, field, i, MM_PER_MODEL_M);
+    const count = poseRow(row, species, records);
+    leaves.setPlants(table);
+    leaves.setLeaves(records, count);
+    const uniforms = {
+      viewProj: viewMatrix(params.view, places(), canvas.width / canvas.height, params.zoom),
+      time: windTime, ...windUniforms(windParams),
+    };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    leaves.draw(uniforms);
+    if (params.todaysGrass) {
+      writePlacement(grassInstance, 0, field, params.plants, MM_PER_MODEL_M);
+      grass.draw(grassInstance, 1, uniforms);
+    }
+  };
+
+  const format = (r) => [
+    `seed ${r.seed}: ${r.status}`,
+    `living leaves  ${r.livingLeaves}`,
+    `fading leaves  ${r.fadingLeaves}`,
+    `shoots         ${r.shoots}`,
+    `living size    ${r.sizeE.toFixed(3)} of ${r.fullSizeE.toFixed(3)} E`,
+    `reserve        ${r.reserveE.toFixed(3)} of ${r.reserveMaxE.toFixed(3)} E`,
+    `taken          ${r.takenPerS.toFixed(3)} E/s`,
+    `plant age      ${r.age.toFixed(1)} s`,
+    `leaf deaths    ${r.leafDeaths}`,
+    `plants died    ${r.plantDeaths}`,
+  ].join('\n');
+  const showReadout = () => {
+    const r = readout(row, species, active);
+    byId('readout').textContent = format(r);
+    byId('string').textContent = r.string;
+    byId('gone').hidden = !r.gone;
+  };
+
+  let rejection = '';
+  /** Makes the species of the current values the living one, or keeps the last valid one and shows why. */
+  const apply = () => {
+    try {
+      species = createGrass(values);
+      active = { ...values };
+      rejection = '';
+    } catch (err) {
+      if (err.name !== 'SpeciesError') throw err;
+      rejection = err.message;
+    }
+    byId('rejected').textContent = rejection;
+    byId('rejected').hidden = !rejection;
+  };
+
+  /** What a changed page control sets off, for the panel and for set(). */
+  const effects = {
+    cut: () => {
+      if (params.cut) supplyBeforeCut = params.supply;
+      params.supply = params.cut ? 0 : supplyBeforeCut;
+    },
+    seed: () => restart(),
+    plants: () => restart(),
+    todaysGrass: layOut,
+  };
+
+  const gui = new GUI({ title: 'Grass plant', container: byId('controls'), width: 280 });
+  const page = gui.addFolder('Plant');
+  page.add(params, 'supply', 0, 1, 0.01).name('supply (of demand)').listen();
+  page.add(params, 'cut').name('cut supply').listen().onChange(effects.cut);
+  page.add(params, 'speed', 0, 5, 0.1).name('speed (x)').listen();
+  page.add(params, 'seed', 0, 100000, 1).listen().onFinishChange(effects.seed);
+  page.add(params, 'plants', 1, 12, 1).name('plants in row').listen().onChange(effects.plants);
+  page.add(params, 'autoRestart').name('auto restart').listen();
+  const rates = (name) => () => {
+    Object.assign(values, GRASS_RATES[name]);
+    apply();
+  };
+  const buttons = { standing: rates('standing'), walking: rates('walking'), restart: () => restart() };
+  for (const name of Object.keys(buttons)) page.add(buttons, name);
+  const speciesFolder = gui.addFolder('Species');
+  for (const spec of GRASS_VALUES) {
+    speciesFolder.add(values, spec.key, spec.min, spec.max, spec.step)
+      .name(spec.unit ? `${spec.key} (${spec.unit})` : spec.key).listen().onChange(apply)
+      .domElement.title = spec.description;
+  }
+  const wind = gui.addFolder('Wind');
+  wind.add(params, 'wind').name('on').listen();
+  wind.add(params, 'speed_mps', 0, 20, 0.1).name('speed (m/s)').listen();
+  wind.add(params, 'direction_deg', 0, 360, 1).name('direction (deg)').listen();
+  wind.add(params, 'gust_mps', 0, 30, 0.1).name('gust peak (m/s)').listen();
+  const view = gui.addFolder('View');
+  view.add(params, 'view', ['top', 'oblique']).listen();
+  view.add(params, 'zoom', 0.2, 8, 0.05).listen();
+  view.add(params, 'todaysGrass').name("today's grass beside").listen().onChange(effects.todaysGrass);
+  byId('goneRestart').onclick = () => restart();
+
+  const resize = () => {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  };
+  window.addEventListener('resize', resize);
+  resize();
+  restart();
+
+  const draw = () => {
+    render();
+    showReadout();
+  };
+  window.__plantPage = {
+    /** @param {number} seconds of plant time; the wind runs as long */
+    advance(seconds) {
+      for (let left = seconds; left > 1e-9; left -= TICK_S) {
+        const dt = Math.min(TICK_S, left);
+        growBy(dt);
+        stepWind(dt);
+      }
+      draw();
+    },
+    /** @param {number} x share of the demand, 0 to 1 */
+    setSupply(x) {
+      if (!(x >= 0 && x <= 1)) throw new Error(`setSupply: supply is ${x}; give a number from 0 to 1`);
+      params.supply = x;
+      params.cut = false;
+    },
+    /** A species value or a page control, by its key. */
+    set(key, value) {
+      if (Object.hasOwn(values, key)) {
+        values[key] = value;
+        apply();
+      } else if (Object.hasOwn(params, key)) {
+        params[key] = value;
+        effects[key]?.();
+      } else {
+        throw new Error(`set: ${key} is neither a species value nor a control; use a key of ${Object.keys(values)
+          .concat(Object.keys(params)).join(', ')}`);
+      }
+      draw();
+    },
+    restart(seed) {
+      restart(seed);
+      draw();
+    },
+    state() {
+      return { rowTime: row.time, rejection, params: { ...params }, values: { ...active },
+        ...readout(row, species, active) };
+    },
+  };
+
+  let last = performance.now();
+  let lastReadout = -Infinity;
+  const frame = (now) => {
+    const real = Math.min(MAX_FRAME_S, Math.max(0, (now - last) / 1000));
+    last = now;
+    if (params.speed > 0) growBy(real * params.speed);
+    stepWind(real);
+    render();
+    if (now - lastReadout >= READOUT_PERIOD_MS) {
+      lastReadout = now;
+      showReadout();
+    }
+    requestAnimationFrame(guarded);
+  };
+  const guarded = (now) => {
+    try {
+      frame(now);
+    } catch (err) {
+      showError(err);
+    }
+  };
+  requestAnimationFrame(guarded);
+}
+
+start().catch(showError);
+</script>
+</body>
+</html>

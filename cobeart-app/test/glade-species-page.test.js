@@ -49,12 +49,17 @@ test('a starved plant goes, and grows again with the next seed only under auto r
   run(30, 0);
   const gone = m.readout(row, species, values, 0);
   assert.deepEqual([gone.status, gone.gone, gone.livingLeaves, gone.fadingLeaves, gone.plantDeaths],
-    ['gone', true, 0, 0, 0]);
+    ['gone', true, 0, 0, 1]);
   assert.ok(gone.leafDeaths > 10);
   run(1, 1, true);
   const next = m.readout(row, species, values, 0);
   assert.deepEqual([next.seed, next.gone, next.plantDeaths], [8, false, 1]);
   assert.ok(next.age <= 1 + 1e-9 && next.livingLeaves >= 1);
+  run(30, 0);
+  assert.equal(m.readout(row, species, values, 0).plantDeaths, 2);
+  run(1, 1, true);
+  const third = m.readout(row, species, values, 0);
+  assert.deepEqual([third.seed, third.gone, third.plantDeaths], [9, false, 2]);
 });
 
 test('the readout gives size against full size and what is being saved for', async () => {
@@ -65,6 +70,12 @@ test('the readout gives size against full size and what is being saved for', asy
   assert.ok(r.sizeE > 0.9 && r.sizeE < 1.1 && r.reserveE <= r.reserveMaxE + 1e-9 && r.shoots > 1);
   assert.match(r.status, /^(growing|saving for a (leaf|side shoot))$/);
   assert.ok(Math.abs(r.takenPerS - 0.15) < 0.01, `${r.takenPerS}`);
+});
+
+test('a reserve a rounding error below zero reads as zero', async () => {
+  const { m, values, species, row } = await setUp(1);
+  row.plants[0].plant.reserve[0] = -1e-18;
+  assert.ok(Object.is(m.readout(row, species, values, 0).reserveE, 0));
 });
 
 test('the readout is that of the plant asked for', async () => {

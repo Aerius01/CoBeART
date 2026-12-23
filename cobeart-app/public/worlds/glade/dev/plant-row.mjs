@@ -29,7 +29,7 @@ const TIME_TOLERANCE = 1e-9;
  * @property {number} time plant time in s
  * @property {RowPlant[]} plants
  * @property {number} nextSeed the seed an automatic restart takes
- * @property {number} plantDeaths plants that died and were replaced
+ * @property {number} plantDeaths plants that are gone, replaced or not
  */
 
 /** @returns {RowPlant} */
@@ -75,11 +75,11 @@ export function advanceRow(row, species, dt, { supply, autoRestart, seedEnergy }
       entry.deaths = deaths;
       entry.leafDeaths += deaths;
       entry.taken = taken[0];
+      if (entry.plant.gone) row.plantDeaths++;
     }
     if (entry.plant.gone && autoRestart) {
       entry = sow(species, seedEnergy, row.nextSeed++, row.time, entry.offset);
       row.plants[i] = entry;
-      row.plantDeaths++;
     }
   }
 }
@@ -137,7 +137,8 @@ export function readout(row, species, values, index) {
     shoots: plant.shoots.filter((shoot) => shoot.leaves.some((leaf) => leaf.death === null)).length,
     sizeE: living.reduce((sum, leaf) => sum + leaf.size, 0) * values.leaf_cost,
     fullSizeE: species.absorb_max[0] / (species.organs.leaf.upkeep[0] / species.organs.leaf.cost[0]),
-    reserveE: plant.reserve[0],
+    // A build that uses the reserve up can leave a rounding error below zero.
+    reserveE: Math.max(0, plant.reserve[0]),
     reserveMaxE: species.reserve_max[0],
     takenPerS: entry.taken / STEP_S,
     age: plant.time,

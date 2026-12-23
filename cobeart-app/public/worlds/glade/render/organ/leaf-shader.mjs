@@ -190,8 +190,9 @@ void main() {
   tf_opacity = opacity;
 #endif
 
-  // The wind's stem height of this vertex, from the leaf's own sheath and enclosed length.
-  float stemT = (blade ? ownSheath + enclosed : ownSheath * s) / u_stemHeight;
+  // The wind's stem height of this vertex, from the leaf's own sheath and enclosed length. The stem bends up to
+  // u_stemHeight and is straight above it, so that a taller one (GE40) does not bend past the plant's lean.
+  float stemT = min(1.0, (blade ? ownSheath + enclosed : ownSheath * s) / u_stemHeight);
 
   // The plant's table entry, named as the grass instance attributes GLSL_WIND reads.
   int plant = int(i_shape.x + 0.5);

@@ -37,6 +37,32 @@ test('the defaults give a valid species and the standing rates', async () => {
   assert.ok(m.GRASS_VALUES.find((spec) => spec.key === 'upkeep').min > 0, 'no slider reaches upkeep 0');
 });
 
+test('every value reaches the species and its offers', async () => {
+  const m = await load();
+  // seed_energy pays the first leaf at this leaf_cost, the default seed_energy does not.
+  const values = {
+    absorb_max: 0.4, upkeep: 0.6, phyllochron_s: 0.5, wilt_s: 2, fade_s: 3, transfer_share: 0.45,
+    shoot_lean_deg: 40, reserve: 0.3, leaf_cost: 0.08, seed_energy: 0.03, leaf_weight: 2, side_weight: 0.7,
+    generation_factor: 0.8,
+  };
+  for (const [key, def] of Object.entries(m.grassDefaults())) assert.notEqual(values[key], def, key);
+  const species = m.createGrass(values);
+  assert.deepEqual(
+    [species.absorb_max, species.reserve_max, species.phyllochron_s, species.shoot_lean_deg],
+    [[0.4], [0.3], 0.5, 40]);
+  const { cost, upkeep, wilt_s, fade_s, transfer_share } = species.organs.leaf;
+  assert.deepEqual([cost, wilt_s, fade_s, transfer_share], [[0.08], 2, 3, 0.45]);
+  close(upkeep[0], 0.6 * 0.08, 'upkeep of a full-size leaf');
+  const shoot = { kind: 'S', order: 2, base: [0, 0, 0], azimuth: 0, splay: 0 };
+  const ctx = { species, shoot, newestRank: 6, newestAge: 2 };
+  const leaf = species.rules.A({ kind: 'A', rank: 3 }, ctx);
+  close(leaf.weight, 2, 'leaf weight');
+  close(leaf.cost[0], 0.65 * 0.9 * 0.08, 'leaf cost');
+  const side = species.rules.B({ kind: 'B', rank: 1, azimuth: 0 }, ctx);
+  close(side.weight, 0.7 * 0.8 ** 2, 'side shoot weight');
+  close(side.cost[0], 0.3 * 0.9 * 0.08, 'side shoot cost');
+});
+
 test('values that are missing, unknown, not finite, out of range or in conflict are named', async () => {
   const m = await load();
   const values = m.grassDefaults();

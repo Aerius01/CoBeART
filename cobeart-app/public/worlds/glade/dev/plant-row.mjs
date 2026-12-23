@@ -122,9 +122,10 @@ export function statusOf({ plant, deaths }) {
  * @param {Row} row
  * @param {Species} species
  * @param {{leaf_cost: number}} values those of the species
+ * @param {number} index the plant in the row
  */
-export function readout(row, species, values) {
-  const entry = row.plants[0];
+export function readout(row, species, values, index) {
+  const entry = row.plants[index];
   const { plant } = entry;
   const living = plant.leaves.filter((leaf) => leaf.death === null);
   return {

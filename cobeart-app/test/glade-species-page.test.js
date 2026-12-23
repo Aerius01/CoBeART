@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const load = async () => ({
+  ...await import('../public/worlds/glade/engine/plant.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
   ...await import('../public/worlds/glade/dev/plant-row.mjs'),
   ...await import('../public/worlds/glade/dev/plant-view.mjs'),
@@ -46,12 +47,12 @@ test('a starved plant goes, and grows again with the next seed only under auto r
   run(1, 0);
   assert.equal(m.statusOf(row.plants[0]), 'starving');
   run(30, 0);
-  const gone = m.readout(row, species, values);
+  const gone = m.readout(row, species, values, 0);
   assert.deepEqual([gone.status, gone.gone, gone.livingLeaves, gone.fadingLeaves, gone.plantDeaths],
     ['gone', true, 0, 0, 0]);
   assert.ok(gone.leafDeaths > 10);
   run(1, 1, true);
-  const next = m.readout(row, species, values);
+  const next = m.readout(row, species, values, 0);
   assert.deepEqual([next.seed, next.gone, next.plantDeaths], [8, false, 1]);
   assert.ok(next.age <= 1 + 1e-9 && next.livingLeaves >= 1);
 });
@@ -59,11 +60,20 @@ test('a starved plant goes, and grows again with the next seed only under auto r
 test('the readout gives size against full size and what is being saved for', async () => {
   const { m, values, species, row, run } = await setUp(1);
   run(30);
-  const r = m.readout(row, species, values);
+  const r = m.readout(row, species, values, 0);
   assert.equal(r.fullSizeE, 1);
   assert.ok(r.sizeE > 0.9 && r.sizeE < 1.1 && r.reserveE <= r.reserveMaxE + 1e-9 && r.shoots > 1);
   assert.match(r.status, /^(growing|saving for a (leaf|side shoot))$/);
   assert.ok(Math.abs(r.takenPerS - 0.15) < 0.01, `${r.takenPerS}`);
+});
+
+test('the readout is that of the plant asked for', async () => {
+  const { m, values, species, row, run } = await setUp(3, 4);
+  run(10);
+  row.plants.forEach((entry, i) => {
+    const r = m.readout(row, species, values, i);
+    assert.deepEqual([r.seed, r.string], [4 + i, m.plantString(entry.plant)]);
+  });
 });
 
 test('the first place of a row is at the left of both views, and a plant stays in view', async () => {

@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GE`. Scope: replace Glade's shared grass recording with plants that grow live, organ by organ, from rules that belong to their species. Ends when engine-grown grass replaces today's grass. Decisions are numbered `GE1`, `GE2` and so on.
 
-**Status (2026-12-23):** complete. All three phases are merged; engine-grown grass has replaced the old grass. The next roadmap (see "Deferred") starts from `main` at the commit that adds the Phase 3 outcomes.
+**Status (2026-12-23):** complete. All three phases are merged; engine-grown grass has replaced the old grass. The next roadmap, the economy for the grass (see "Deferred"), starts from `main` at the commit that adds the Phase 3 outcomes.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It describes the engine grass since the start of Phase 3.
@@ -320,8 +320,11 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 ## Deferred (not in this roadmap)
 
 - **What the next roadmaps will have to change in the engine** (Phase 2 structure review): it knows one organ type, read in most of `plant.mjs` and `pose.mjs`; a shoot without living leaves is stripped, so a flower stalk cannot outlive its leaves; a rule returns one offer, so a place cannot offer a leaf or a flower; and an economy needs a yield on `Build`, must replace the save-up rule in `grow` as well as `chooseBuild`, and must drop the shortcut that asks only the pending place.
-- **Next roadmap: a flowering species,** the first with competing organ types and with an organ that changes shape as it opens and withers.
-- **Later: the economy** as the decision rule, replacing the draw and the saving of GE29 with discounted project values, more resources (leaf sugar, others in the ground), dormancy.
+- **Next: the economy, for the grass** (the user, 2026-12-23; it now comes before the flowering species). Bring the principles of `/home/david-james/Desktop/24-economy-simulator` into the engine more directly, with grass as the first plant that follows them. Ideas are borrowed, not code.
+  - **To decide with the user in a grill:** which resources a grass plant has (candidates: ground energy, leaf sugar, others in the ground), and which actions and projects it can take (today: a leaf or a side shoot; candidate: dormancy).
+  - **Then:** the orchestrator tunes the costs and yields to something reasonable, and the user judges the result.
+  - **Where it starts from:** the weighted draw and the saving of GE29 are a stand-in for discounted project values. A leaf yields nothing today: `absorb_max` is the same however many leaves a plant has. The first item of this list says what `Build`, `grow` and `chooseBuild` need.
+- **After that: a flowering species,** the first with competing organ types and with an organ that changes shape as it opens and withers.
 - **Painted textures** from the user (GE19).
 - **Carried over from GG:** wind gust tuning and hand-driven wind; the wind clock's loss of precision over long runs; on-site size, spacing, `foot_role`, `R` and `input_power`; spacing once more species exist; both feet, audio, an ellipsoid foot field, automatic preset switching.
 

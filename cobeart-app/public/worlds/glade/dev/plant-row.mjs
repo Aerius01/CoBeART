@@ -3,7 +3,6 @@
 
 import { createPlant, demand, plantString, stepPlant } from '../engine/plant.mjs';
 import { poseLeaves } from '../engine/pose.mjs';
-import { GRASS_ACTIONS } from '../species/grass.mjs';
 
 /** Plant time between two engine steps, s. */
 export const STEP_S = 1 / 6;
@@ -114,8 +113,7 @@ export function statusOf({ plant, deaths }) {
   if (deaths > 0 || plant.leaves.some((leaf) => leaf.death === null && leaf.health < leaf.prevHealth)) {
     return 'starving';
   }
-  const pending = plant.symbols.find((symbol) => symbol.seq === plant.pending);
-  return pending ? `saving for a ${GRASS_ACTIONS[pending.kind]}` : 'growing';
+  return plant.pending ? `saving for a ${plant.pending.action}` : 'growing';
 }
 
 /**

@@ -3,7 +3,7 @@
 
 import { nextFloat, seedRng } from '../sim/rng.mjs';
 import { chooseBuild } from './decision.mjs';
-import { dropEmptyShoots, formatString, indexShoots, isSpeciesSymbol } from './string.mjs';
+import { dropEmptyShoots, formatString, indexShoots, speciesSymbolsAfter } from './string.mjs';
 import { AMOUNT_TOLERANCE, checkBuild, checkSymbols, SpeciesError } from './species.mjs';
 
 /** A missed share of upkeep this small is rounding, not hunger. */
@@ -16,12 +16,13 @@ const TIME_TOLERANCE = 1e-9;
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').Build} Build */
 /** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
+/** @typedef {import('./species.mjs').Leaf} Leaf */
 
 /**
  * @typedef {object} Plant
  * @property {PlantSymbol[]} symbols the string
  * @property {import('./string.mjs').Shoot[]} shoots index of the string
- * @property {PlantSymbol[]} leaves every leaf of the string, youngest first
+ * @property {Leaf[]} leaves every leaf of the string, youngest first
  * @property {number[]} reserve
  * @property {number} time s since creation
  * @property {number} lastDt the last step's dt, for posing
@@ -30,7 +31,7 @@ const TIME_TOLERANCE = 1e-9;
  * @property {number} lastClock what the last step added to `clock`, for posing
  * @property {boolean} dead no living leaf
  * @property {boolean} gone dead and its last leaf removed
- * @property {number | null} pending place of the build being saved for
+ * @property {{place: number, action: string} | null} pending the build being saved for: its place and action
  * @property {Uint32Array} rng
  * @property {number} nextSeq
  */
@@ -44,7 +45,28 @@ const TIME_TOLERANCE = 1e-9;
 
 const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
 
-const isAlive = (leaf) => leaf.death === null;
+/**
+ * @param {Leaf} leaf
+ * @returns {boolean} false from its death on, while it still fades
+ */
+export const isAlive = (leaf) => leaf.death === null;
+
+/**
+ * @param {Plant} plant
+ * @returns {number} the summed size of the living leaves, in full-size leaves
+ */
+export function livingSize(plant) {
+  let size = 0;
+  for (const leaf of plant.leaves) {
+    if (isAlive(leaf)) size += leaf.size;
+  }
+  return size;
+}
+
+/** Whether `amounts` pay `cost` up to rounding, per resource; a resource that costs nothing never blocks. */
+function canPay(amounts, cost) {
+  return cost.every((c, i) => c === 0 || c <= amounts[i] * (1 + AMOUNT_TOLERANCE));
+}
 
 /** Replaces the plant's string and what is derived from it. */
 function rewrite(plant, symbols) {
@@ -56,14 +78,11 @@ function rewrite(plant, symbols) {
 /** Copies the produced symbols into engine symbols: numbered in order, leaves born now and healthy. */
 function adopt(plant, species, produced) {
   return produced.map((symbol) => {
-    const own = { ...symbol, seq: plant.nextSeq++ };
-    if (own.kind === 'L') {
-      Object.assign(own,
-        {
-        birth: plant.clock, death: null, health: 1, prevHealth: 1, missed: 0, credit: species.resources.map(() => 0),
-      });
-    }
-    return own;
+    const seq = plant.nextSeq++;
+    return symbol.kind !== 'L' ? { ...symbol, seq } : {
+      ...symbol, seq, birth: plant.clock, death: null, health: 1, prevHealth: 1, missed: 0,
+      credit: species.resources.map(() => 0),
+    };
   });
 }
 
@@ -93,9 +112,10 @@ function pay(plant, species, build, field, axiom = false) {
  * @returns {Plant}
  */
 export function createPlant(species, seed, energy) {
-  if (!Array.isArray(energy) || energy.length !== species.resources.length || !energy.every(Number.isFinite)) {
+  if (!Array.isArray(energy) || energy.length !== species.resources.length ||
+      !energy.every((v) => v >= 0 && Number.isFinite(v))) {
     throw new Error(`createPlant: energy is ${JSON.stringify(energy)}; ` +
-      `give ${species.resources.length} finite amounts`);
+      `give ${species.resources.length} finite amounts of at least 0`);
   }
   const plant = {
     symbols: [], shoots: [], leaves: [], reserve: [...energy], time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false,
@@ -103,20 +123,12 @@ export function createPlant(species, seed, energy) {
   };
   const build = species.axiom(drawFrom(plant));
   checkBuild(species, build, 'axiom');
-  if (build.cost.some((cost, i) => cost > energy[i] * (1 + AMOUNT_TOLERANCE))) {
+  if (!canPay(energy, build.cost)) {
     throw new Error(`createPlant: energy ${energy} cannot pay the axiom of ${species.name}, which costs ${build.cost}`);
   }
   rewrite(plant, pay(plant, species, build, 'axiom', true).symbols);
   return plant;
 }
-
-const livingSize = (plant) => {
-  let size = 0;
-  for (const leaf of plant.leaves) {
-    if (isAlive(leaf)) size += leaf.size;
-  }
-  return size;
-};
 
 /**
  * What the plant can take from the ground over `dt`, per resource.
@@ -186,7 +198,7 @@ function wilt(plant, species, dt) {
  */
 function kill(plant, species, consumed) {
   const { cost, transfer_share: share } = species.organs.leaf;
-  const gone = new Set();
+  const removed = new Set();
   let deaths = 0;
   for (const { leaves } of plant.shoots) {
     for (let k = 0; k < leaves.length; k++) {
@@ -202,30 +214,27 @@ function kill(plant, species, consumed) {
         consumed[i] += (1 - share) * cost[i] * leaf.size;
         leaf.credit[i] = 0;
       }
-      for (let j = plant.symbols.indexOf(leaf) + 1; j < plant.symbols.length; j++) {
-        if (!isSpeciesSymbol(plant.symbols[j])) break;
-        gone.add(plant.symbols[j]);
-      }
+      for (const symbol of speciesSymbolsAfter(plant.symbols, leaf)) removed.add(symbol);
     }
   }
-  if (deaths > 0) removeSymbols(plant, gone);
+  if (deaths > 0) removeSymbols(plant, removed);
   return deaths;
 }
 
-function removeSymbols(plant, gone) {
-  if (gone.size === 0) return;
-  rewrite(plant, plant.symbols.filter((s) => !gone.has(s)));
+function removeSymbols(plant, removed) {
+  if (removed.size === 0) return;
+  rewrite(plant, plant.symbols.filter((s) => !removed.has(s)));
 }
 
 /** Shoots without living leaves lose their species symbols; a plant without any is dead and loses what it holds. */
 function retire(plant, consumed) {
-  const gone = new Set();
+  const removed = new Set();
   let alive = false;
   for (const { leaves, others } of plant.shoots) {
     if (leaves.some(isAlive)) alive = true;
-    else for (const symbol of others) gone.add(symbol);
+    else for (const symbol of others) removed.add(symbol);
   }
-  removeSymbols(plant, gone);
+  removeSymbols(plant, removed);
   if (alive) return;
   plant.dead = true;
   plant.pending = null;
@@ -262,11 +271,9 @@ function collectOffers(plant, species) {
 function grow(plant, species, consumed) {
   let births = 0;
   for (;;) {
-    const offer = chooseBuild(collectOffers(plant, species), plant.pending, drawFrom(plant));
-    plant.pending = offer?.place ?? null;
-    if (!offer || offer.cost.some((cost, i) => cost > plant.reserve[i] * (1 + AMOUNT_TOLERANCE) && cost > 0)) {
-      return births;
-    }
+    const offer = chooseBuild(collectOffers(plant, species), plant.pending?.place ?? null, drawFrom(plant));
+    plant.pending = offer ? { place: offer.place, action: offer.action } : null;
+    if (!offer || !canPay(plant.reserve, offer.cost)) return births;
     const paid = pay(plant, species, offer, offer.field);
     rewrite(plant, plant.symbols.toSpliced(plant.symbols.indexOf(offer.symbol), 1, ...paid.symbols));
     paid.excess.forEach((amount, i) => {
@@ -279,7 +286,8 @@ function grow(plant, species, consumed) {
 
 /**
  * Advances the plant by `dt` with what the ground gave, changing it in place. For every step
- * `taken = change of plantEnergy + consumed`.
+ * `taken = change of plantEnergy + consumed`. It may be stepped with another species at any time; one with another
+ * `leaf.cost` reprices the living leaves, so `plantEnergy` changes with it.
  * @param {Plant} plant
  * @param {Species} species
  * @param {number[]} taken per resource

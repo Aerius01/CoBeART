@@ -123,17 +123,17 @@ test('a chosen build is kept until paid, and another is drawn once its place is 
     const plant = engine.createPlant(species, seed, [0.1]);
     run(engine, plant, species, 12);
     for (let i = 0; i < 600; i++) {
-      const before = plant.pending;
+      const before = plant.pending?.place ?? null;
       // Too little to build for a while at a time, then enough.
       feed(engine, plant, species, i % 90 < 45 ? 0.75 : 1.2, 1 / 6);
       if (before === null || plant.dead) continue;
       const stillThere = plant.symbols.some((s) => s.seq === before);
       if (!stillThere) {
-        assert.notEqual(plant.pending, before);
+        assert.notEqual(plant.pending?.place, before);
         if (plant.pending !== null) redrawn++;
       } else {
         // The place is still there, so the choice may only change by being built, which removes it.
-        assert.equal(plant.pending, before, `seed ${seed} step ${i}: the choice changed without being built`);
+        assert.equal(plant.pending?.place, before, `seed ${seed} step ${i}: the choice changed without being built`);
         kept++;
       }
     }
@@ -153,7 +153,7 @@ test('a build is paid once the reserve reaches its cost, and the choice is kept 
   const engine = await loadEngine();
   const short = apexCase(engine);
   const below = engine.stepPlant(short.plant, short.species, [short.cost * (1 - 1e-6)], short.species.phyllochron_s);
-  assert.deepEqual([below.births, short.plant.pending], [0, short.apex.seq]);
+  assert.deepEqual([below.births, short.plant.pending], [0, { place: short.apex.seq, action: 'leaf' }]);
   const exact = apexCase(engine);
   const equal = engine.stepPlant(exact.plant, exact.species, [exact.cost], exact.species.phyllochron_s);
   assert.equal(equal.births, 1);
@@ -408,6 +408,8 @@ test('createPlant and stepPlant reject amounts they cannot use', async () => {
   const species = makeSpecies();
   assert.throws(() => engine.createPlant(species, 1, [0.01]), /energy 0.01 cannot pay the axiom/);
   assert.throws(() => engine.createPlant(species, 1, 0.1), /energy is 0.1/);
+  assert.throws(() => engine.createPlant(species, 1, [-0.1]),
+    /energy is \[-0.1\]; give 1 finite amounts of at least 0/);
   const plant = engine.createPlant(species, 1, [0.1]);
   assert.throws(() => engine.stepPlant(plant, species, [0], -1), /dt is -1/);
   assert.throws(() => engine.stepPlant(plant, species, [NaN], 1), /taken is \[NaN\]/);

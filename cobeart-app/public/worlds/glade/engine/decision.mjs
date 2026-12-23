@@ -7,7 +7,8 @@
 
 /**
  * The offer to save up for: the pending one while its place still offers, else a weighted draw over all offers,
- * affordable or not. Null if no offer has a positive weight.
+ * affordable or not. Null if no offer has a positive weight. `grow` in plant.mjs holds the rule that the choice is
+ * saved for until it is affordable.
  * @param {Offer[]} offers
  * @param {number | null} pending place of the earlier choice
  * @param {() => number} draw next number in [0, 1); called only for a new draw

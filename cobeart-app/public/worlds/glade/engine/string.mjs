@@ -1,16 +1,33 @@
 // The plant's string of symbols: its per-shoot index, the removals and the readable form. Pure module.
 
+import { ENGINE_KINDS } from './species.mjs';
+
 /** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
+/** @typedef {import('./species.mjs').ShootSymbol} ShootSymbol */
+/** @typedef {import('./species.mjs').Leaf} Leaf */
+/** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 
 /**
  * @typedef {object} Shoot
- * @property {PlantSymbol} symbol its `S`
- * @property {PlantSymbol[]} leaves in birth order
- * @property {PlantSymbol[]} others species symbols, in string order
+ * @property {ShootSymbol} symbol its `S`
+ * @property {Leaf[]} leaves in birth order
+ * @property {SpeciesSymbol[]} others species symbols, in string order
  */
 
-/** Whether `symbol` belongs to the species (not one of the engine's kinds). */
-export const isSpeciesSymbol = ({ kind }) => kind !== 'S' && kind !== 'L' && kind !== '[' && kind !== ']';
+const isSpeciesSymbol = ({ kind }) => !ENGINE_KINDS.includes(kind);
+
+/**
+ * The species symbols right after `leaf`, up to the next symbol of the engine: what grows in its axil.
+ * @param {PlantSymbol[]} symbols
+ * @param {Leaf} leaf
+ * @returns {SpeciesSymbol[]}
+ */
+export function speciesSymbolsAfter(symbols, leaf) {
+  const start = symbols.indexOf(leaf) + 1;
+  let end = start;
+  while (end < symbols.length && isSpeciesSymbol(symbols[end])) end++;
+  return symbols.slice(start, end);
+}
 
 /**
  * The shoots of a string, in the order of their `S`.

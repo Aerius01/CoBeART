@@ -7,9 +7,45 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
 export const AMOUNT_TOLERANCE = 1e-9;
 
 /**
- * A symbol of a plant's string: `kind` and its parameters, as a flat object. The engine adds `seq` to every symbol
- * and `birth`, `health`, `prevHealth`, `credit` and `death` to leaves.
- * @typedef {{kind: string, [param: string]: any}} PlantSymbol
+ * The `S` that opens a shoot.
+ * @typedef {object} ShootSymbol
+ * @property {'S'} kind
+ * @property {number} order 0 is the main shoot
+ * @property {number[]} base [x, y, z] in m
+ * @property {number} azimuth rad
+ * @property {number} splay rad from vertical
+ * @property {number} seq the engine's: number of the symbol in order of creation
+ */
+
+/**
+ * The species gives the fields up to `variant`; the engine adds the others.
+ * @typedef {object} Leaf
+ * @property {'L'} kind
+ * @property {number} rank position on its shoot, from 1
+ * @property {number} size in full-size leaves, above 0 and at most 1; multiplies the organ's cost and upkeep
+ * @property {number} azimuth rad
+ * @property {number} angle_offset rad
+ * @property {number} scale in reference leaves
+ * @property {number} sheath_m full sheath length in m
+ * @property {number} phase wind sway phase from 0 to 1
+ * @property {number} variant index into the organ's `variants`
+ * @property {number} seq number of the symbol in order of creation
+ * @property {number} birth in phyllochrons on the plant's clock
+ * @property {number | null} death in s on the plant's time; null while alive
+ * @property {number} health from 1 (healthy) to 0 (dead)
+ * @property {number} prevHealth health before the last step, from 0 to 1
+ * @property {number[]} credit energy passed on to this leaf, per resource in the resource's unit
+ * @property {number} missed share of its upkeep left unpaid in the last step it lived, from 0 to 1
+ */
+
+/**
+ * A symbol of the species' own, as a flat object with its parameters. The engine adds `seq`.
+ * @typedef {{kind: string, seq: number, [param: string]: any}} SpeciesSymbol
+ */
+
+/**
+ * A symbol of a plant's string. A produced symbol does not have the engine's fields yet.
+ * @typedef {ShootSymbol | Leaf | SpeciesSymbol | {kind: '[' | ']', seq: number}} PlantSymbol
  */
 
 /**
@@ -23,7 +59,7 @@ export const AMOUNT_TOLERANCE = 1e-9;
 /**
  * @typedef {object} RuleContext
  * @property {Species} species
- * @property {PlantSymbol} shoot the `S` of the symbol's shoot
+ * @property {ShootSymbol} shoot the `S` of the symbol's shoot
  * @property {number} newestRank rank of the shoot's newest leaf
  * @property {number} newestAge its age in phyllochrons
  */
@@ -49,7 +85,7 @@ export const AMOUNT_TOLERANCE = 1e-9;
  * @property {number} shoot_lean_deg
  * @property {{leaf: LeafOrgan}} organs
  * @property {(draw: () => number) => Build} axiom
- * @property {Record<string, (symbol: PlantSymbol, ctx: RuleContext) => Build | null>} rules
+ * @property {Record<string, (symbol: SpeciesSymbol, ctx: RuleContext) => Build | null>} rules
  */
 
 export class SpeciesError extends Error {

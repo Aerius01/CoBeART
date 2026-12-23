@@ -86,6 +86,13 @@ Phase 2 grill (2026-12-23), backed by a throwaway simulation of the plant econom
 - **GE38 The engine writes the renderer's 16 floats per leaf** into a `Float32Array` (GE3), without objects per frame. A test holds the layout equal to `writeLeaf`.
 - **GE39 The page starts with standing rates,** with a button for walking. In the simulation 90% of full size took about 15 s standing and 4 s walking.
 
+**After the user's first look at the plant page** (they chose the look from four rendered variants; a cut plant regrew with 59% of its leaves less than 2 mm above the previous one of their shoot):
+
+- **GE40 Leaves climb:** past the rank plateau (5) the sheath grows by `leaf_rise_mm` (6) per rank, before the shoot's size factor and the jitter. A leaf's cost and size do not change.
+- **GE41 Old shoots slow down:** an apex offers its leaf with weight `leaf_weight * ageing_factor ^ max(0, rank - 5)`, `ageing_factor` 0.6. Defaults change to `side_weight` 0.2 and `generation_factor` 1. This is a weight, not a limit (GE8).
+- **GE42 Side shoots stand clear and point outward:** the distance to the parent's base is `crown_spacing_mm` (6.5) times 1 + 0.5 per round of side shoots. A shoot at the plant's origin keeps today's directions, a round being 4 ranks. A side shoot's own side shoots point away from the plant's origin, turned by the spread (50 degrees, jittered) to one side for odd and the other for even bud ranks, a round being 2 ranks. Simulated over 40 plants after a cut and regrowth: stems overlapping at the base fell from 90% to 9%.
+- **GE43 Round sheaths:** the full leaf mesh has 5 vertices across (40 in all) instead of 3, whose rolled-up edges met and made a flat double strip. The 15-vertex mesh stays as it is, and today's whole-clump grass too. Speed is measured again with the Phase 1 bench.
+
 ## Phase 1: Leaves drawn one by one (speed test)
 
 At the end of this phase a dev page draws thousands of separate leaves arranged as grass clumps, and the user knows whether the approach is fast enough. **It decides whether the roadmap continues (GE20).** Nothing in the world changes.
@@ -224,6 +231,18 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
   - A species with `upkeep` 0 grows without limit, so no slider may reach it.
   - `test/helpers/glade-engine-species.js` holds a small test species and the feeding helpers.
 - **Must pass:** species tests (valid definition, about 30 leaves at the default rates, every slider's ends valid or rejected with a clear message); clean console; screenshots of growth, full size, starvation and recovery for several seeds, next to today's grass at similar sizes.
+
+### 2.3 Growth rules after the user's look (Sonnet, wave 3)
+
+- **Owns:** `species/grass.mjs`, `test/glade-species-*.test.js`
+- **Scope:** GE40 to GE42, with `leaf_rise_mm`, `ageing_factor` and `crown_spacing_mm` as further values with sliders.
+- **Must pass:** hand-computed sheaths, weights and positions; stems per plant and overlap at the base near the simulated values over 40 seeds; growth times of both presets reported; `npm test`, fitness.
+
+### 2.4 Round sheaths (Sonnet, wave 3)
+
+- **Owns:** `dev/organ/`, `assets/organs/*.glb`, `dev/organ-check.html`, `dev/organ-bench.html`, `test/glade-organ-*.test.js`
+- **Scope:** GE43. The check page compares the vertices both meshes share.
+- **Must pass:** the organ tests and `organ-check.html`; the 15-vertex bake byte-identical; the cross-section of the sheath is not flat (a test that fails on the old mesh); bench numbers, old against new.
 
 **Phase gate:** the user judges the plant and its variety on the page.
 

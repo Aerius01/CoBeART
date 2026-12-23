@@ -269,6 +269,9 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 
 **From Phase 2:** `stepPlant` changes a plant in place, while the simulation's step copies `prev` into `next`; decide how engine plants fit the double buffer.
 
+- `createGpuTimer.poll()` in `render/gl.mjs` returns at most one result per frame, so a backlog never drains and a bench step can report an earlier step's GPU time. Make it drain all finished queries and return the latest before measuring speed; the Phase 1 figures may be affected.
+- The 40-vertex leaf (GE43) cost 2.7 ms GPU at 3,500 plants against 1.65 for 24 vertices (RTX 4070, headless Chromium, 2100x2100, 4x MSAA, wind on, timer patched to drain).
+
 **Open for the grill:** how the presets' rates (`r`, `r_maintain`, `decline_rate`) map to species values and what still differs between walking and standing.
 
 ## Deferred (not in this roadmap)

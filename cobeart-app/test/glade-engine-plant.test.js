@@ -220,6 +220,16 @@ test('a dying leaf passes its share and its credit to the next younger leaf of i
   assert.equal(third.health, 1);
 });
 
+test('a leaf paid half its upkeep wilts at half the rate', async () => {
+  const engine = await loadEngine();
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), L()], HAND);
+  // The energy is the leaf's cost, so no reserve is left.
+  const plant = engine.createPlant(species, 1, [HAND.cost]);
+  const dt = 0.5;
+  engine.stepPlant(plant, species, [0.5 * HAND.upkeep * dt], dt);
+  close(allLeaves(plant)[0].health, 1 - 0.5 * dt / HAND.wilt, 'health');
+});
+
 test('with no younger leaf in its shoot the share goes to the reserve', async () => {
   const engine = await loadEngine();
   const symbols = [shootSymbol(0, [0, 0, 0], 0, 0), L(), { kind: '[' }, shootSymbol(1, [0, 0, 0], 1, 0), L(0.5),

@@ -55,6 +55,33 @@ test('a leaf not yet born at the posed moment is not written', async () => {
   assert.equal(out[16 + 7], 0);
 });
 
+test('a leaf is enclosed by the older sheaths of its shoot only', async () => {
+  const engine = await loadEngine();
+  // The apex adds a leaf of size 1 once the leaf of size 0.5 is a phyllochron old.
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), { kind: 'L', size: 0.5 }, { kind: 'A', rank: 5 }]);
+  const plant = engine.createPlant(species, 1, [0.095]);
+  const step = (phyllochrons) => engine.stepPlant(plant, species, [0], phyllochrons * species.phyllochron_s);
+  assert.equal(step(1).births, 1);
+  const [older, younger] = plant.shoots[0].leaves;
+  assert.deepEqual([older.size, younger.size], [0.5, 1]);
+  older.sheath_m = 0.04;
+  younger.sheath_m = 0.08;
+  const out = new Float32Array(2 * 16);
+  const enclosed = (olderExpected, youngerExpected) => {
+    assert.equal(engine.poseLeaves(plant, species, 1, 0, out, 0), 2);
+    for (const [name, record, expected] of [['older', 0, olderExpected], ['younger', 1, youngerExpected]]) {
+      const actual = out[16 * record + 10];
+      assert.ok(Math.abs(actual - expected) < 1e-7, `${name} leaf: enclosed ${actual}, expected ${expected}`);
+    }
+  };
+  // Ages 1.5 and 0.5 of 2: extensions smoothstep(0.75) and smoothstep(0.25).
+  step(0.5);
+  enclosed(0, 0.04 * 0.84375 - 0.08 * 0.15625);
+  // Both extended: the younger sheath is the longer one.
+  step(2);
+  enclosed(0, 0);
+});
+
 test('a shoot never leans below horizontal', async () => {
   const engine = await loadEngine();
   const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 1.5), { kind: 'L', size: 1 }], { lean: 90, wilt: 1 });

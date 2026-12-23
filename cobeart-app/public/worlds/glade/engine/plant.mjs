@@ -98,8 +98,8 @@ export function createPlant(species, seed, energy) {
       `give ${species.resources.length} finite amounts`);
   }
   const plant = {
-    symbols: [], shoots: [], leaves: [], reserve: [...energy], time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false, gone: false,
-    pending: null, rng: seedRng(seed), nextSeq: 0,
+    symbols: [], shoots: [], leaves: [], reserve: [...energy], time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false,
+    gone: false, pending: null, rng: seedRng(seed), nextSeq: 0,
   };
   const build = species.axiom(drawFrom(plant));
   checkBuild(species, build, 'axiom');

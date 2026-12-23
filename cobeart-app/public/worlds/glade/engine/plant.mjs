@@ -78,17 +78,26 @@ function rewrite(plant, symbols) {
   plant.leaves = symbols.filter((s) => s.kind === 'L').sort((a, b) => b.seq - a.seq);
 }
 
+/** An engine leaf from a produced one. Every field by name, not spread, so that all leaves share one memory layout. */
+function createLeaf({ kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant }, seq, birth, health,
+  missed, credit) {
+  return {
+    kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant, seq,
+    birth, death: null, health, prevHealth: health, missed, credit,
+  };
+}
+// Holds fractions and is made before any plant, so V8 stores these fields as doubles from the start and the first
+// hungry leaf does not change the layout of all leaves. Exported to stay referenced: otherwise V8 may drop the layout
+// in a garbage collection when no leaf is left.
+export const LAYOUT_LEAF = createLeaf({ kind: 'L', rank: 1, size: 0.5, azimuth: 0.5, angle_offset: 0.5, scale: 0.5,
+  sheath_m: 0.5, phase: 0.5, variant: 0 }, 0, 0.5, 0.5, 0.5, [0.5]);
+
 /** Copies the produced symbols into engine symbols: numbered in order, leaves born now and healthy. */
 function adopt(plant, species, produced) {
   return produced.map((symbol) => {
     const seq = plant.nextSeq++;
     if (symbol.kind !== 'L') return { ...symbol, seq };
-    // Every field by name, not spread, so that all leaves share one memory layout.
-    const { kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant } = symbol;
-    return {
-      kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant, seq,
-      birth: plant.clock, death: null, health: 1, prevHealth: 1, missed: 0, credit: species.resources.map(() => 0),
-    };
+    return createLeaf(symbol, seq, plant.clock, 1, 0, species.resources.map(() => 0));
   });
 }
 

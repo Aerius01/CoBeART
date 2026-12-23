@@ -14,9 +14,11 @@ const SHOOT_LEAVES = 0;
 const SHOOT_X = 1;
 const SHOOT_Y = 2;
 const SHOOT_Z = 3;
-const SHOOT_AZIMUTH = 4;
-const SHOOT_SPLAY = 5;
-const SHOOT_STRIDE = 6;
+/** Cosine and sine of the shoot's azimuth, which never changes. */
+const SHOOT_COS = 4;
+const SHOOT_SIN = 5;
+const SHOOT_SPLAY = 6;
+const SHOOT_STRIDE = 7;
 const LEAF_BIRTH = 0;
 /** Infinity while the leaf lives. */
 const LEAF_DEATH = 1;
@@ -79,7 +81,8 @@ export function snapshotPose(plant) {
     pose[o + SHOOT_X] = base[0];
     pose[o + SHOOT_Y] = base[1];
     pose[o + SHOOT_Z] = base[2];
-    pose[o + SHOOT_AZIMUTH] = azimuth;
+    pose[o + SHOOT_COS] = Math.cos(azimuth);
+    pose[o + SHOOT_SIN] = Math.sin(azimuth);
     pose[o + SHOOT_SPLAY] = splay;
     o += SHOOT_STRIDE;
     for (const leaf of leaves) {
@@ -150,8 +153,8 @@ export function poseLeaves(plant, species, alpha, plantIndex, out, index) {
     const health = weights > 0 ? weighted / weights : healthSum / count;
     const splay = Math.min(HALF_PI, pose[shoot + SHOOT_SPLAY] + lean * (1 - health));
     const outward = Math.sin(splay);
-    const axisX = outward * Math.cos(pose[shoot + SHOOT_AZIMUTH]);
-    const axisY = outward * Math.sin(pose[shoot + SHOOT_AZIMUTH]);
+    const axisX = outward * pose[shoot + SHOOT_COS];
+    const axisY = outward * pose[shoot + SHOOT_SIN];
     if ((next + count) * LEAF_FLOATS > out.length) {
       throw new Error(`poseLeaves: record ${next + count - 1} does not fit ${out.length} floats; allocate ` +
         `${LEAF_FLOATS} per leaf, leafCount(plant) per plant`);

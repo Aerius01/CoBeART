@@ -17,7 +17,7 @@ const REGENERATE = 'restore it from git or regenerate with dev/organ/ (bake_gras
 
 /**
  * @typedef {object} LeafAssets
- * @property {Vat} vat 24 vertices per leaf
+ * @property {Vat} vat 40 vertices per leaf
  * @property {Vat} lightVat 15 vertices per leaf
  * @property {LeafTextures} textures
  */

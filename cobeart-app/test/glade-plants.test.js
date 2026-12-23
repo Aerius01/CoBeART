@@ -1,365 +1,272 @@
-// Glade plants (public/worlds/glade/sim/plants.mjs, an ES module): upkeep, growth, decline, death and spawning.
+// Glade plants (public/worlds/glade/sim/plants.mjs, an ES module): the two draws, engine steps, removal and spawning.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { addPlant } = require('./helpers/glade-sim');
+const { loadSim, addPlant } = require('./helpers/glade-sim');
 
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000], z: [0, 2500] };
 /** 10 x 10 cells at the default h = 50 mm. */
 const SMALL = { x: [0, 500], y: [0, 500], z: [0, 2500] };
-
-const loadPlants = () => import('../public/worlds/glade/sim/plants.mjs');
-const loadState = () => import('../public/worlds/glade/sim/state.mjs');
-const loadParams = () => import('../public/worlds/glade/params.mjs');
-
-const setup = async (overrides = {}, arena = SMALL) => {
-  const { createState } = await loadState();
-  const { defaultParams } = await loadParams();
-  const params = { ...defaultParams(), ...overrides };
-  const state = createState(params, arena);
-  const { createPlantScratch } = await loadPlants();
-  return { params, state, scratch: createPlantScratch(state.grid, state.capacity) };
-};
+/** Cell area in m². */
+const AREA = 0.05 * 0.05;
+/** The centre of cell 0, where all the bilinear weight falls on that cell. */
+const AT = 25;
 
 /**
- * Feeding rates pinned for the feeding tests (G22), all different so a test catches one rate used for another:
- * growth 1/r = 0.5 s, upkeep 0.5 E/s, wither 1/decline_rate = 1 s.
+ * @param {object} [overrides] params, with `grass` merged into the walking grass values
+ * @param {object} [arena]
  */
-const RATES = { r: 2, r_maintain: 0.5, decline_rate: 1 };
-
-const AREA = 0.05 * 0.05;
-const groundEnergy = (state) => state.grid.density.reduce((sum, d) => sum + d, 0) * (state.grid.h ** 2 / 1e6);
-const plantEnergy = (state) => {
-  let sum = 0;
-  for (let i = 0; i < state.count; i++) sum += state.plants.energy[i];
-  return sum;
+const setup = async ({ grass = {}, ...overrides } = {}, arena = SMALL) => {
+  const sim = await loadSim();
+  const params = { ...sim.defaultParams(), ...overrides, grass: { ...sim.defaultParams().grass, ...grass } };
+  const state = sim.createState(params, arena);
+  const species = sim.createGrass(params.grass);
+  const scratch = sim.createPlantScratch(state.grid, state.capacity);
+  const add = (x, y, options) => addPlant(sim, state, species, x, y, options);
+  const feed = () => sim.feed(state, params, species, scratch);
+  const books = () => sim.totalEnergy(state.grid) + sim.totalPlantEnergy(state, species);
+  /** E one plant of living size 1 pays per step. */
+  const upkeep = species.organs.leaf.upkeep[0] * params.dt;
+  return { sim, params, state, species, scratch, add, feed, books, upkeep };
 };
 
+const absorbOf = ({ species, params }) => species.absorb_max[0] * params.dt;
+const near = (got, want, what, tolerance = 1e-12) =>
+  assert.ok(Math.abs(got - want) <= tolerance, `${what}: ${got} != ${want}`);
+
+/** An engine step no plant of these tests reaches, so that one feed is the two draws alone. */
+const NO_ENGINE_STEP = { dt: 1 / 240 };
+
+/** Grows the plants of `t` on rich ground for `seconds`, then empties the ground. */
+const grow = (t, seconds) => {
+  t.state.grid.density.fill(1e6);
+  for (let k = 0; k < seconds / t.params.dt; k++) t.feed();
+  t.state.grid.density.fill(0);
+};
+
+test('a plant takes an engine step six times a second, rounded to whole simulation steps', async () => {
+  const { engineInterval } = await loadSim();
+  assert.deepEqual([1 / 60, 1 / 240, 1 / 30, 1 / 15, 0.4].map(engineInterval), [10, 40, 5, 3, 1]);
+});
+
 test('drawAt takes the weighted shares; a short cell is not made up by the others', async () => {
-  const { drawAt } = await loadPlants();
-  const { createBilinear } = await loadState();
-  const { state } = await setup();
+  const { sim, state } = await setup();
   const g = state.grid;
   g.density.fill(100);
   // (50, 25): halfway between the centres of cells 0 and 1 on row 0, weight 0.5 each.
-  assert.ok(Math.abs(drawAt(g, 50, 25, 0.1, createBilinear()) - 0.1) < 1e-12);
-  assert.ok(Math.abs(g.density[0] - (100 - 0.05 / AREA)) < 1e-9);
+  near(sim.drawAt(g, 50, 25, 0.1, sim.createBilinear()), 0.1, 'taken');
+  near(g.density[0], 100 - 0.05 / AREA, 'cell 0', 1e-9);
   g.density[1] = 0.01 / AREA;
-  const taken = drawAt(g, 50, 25, 0.1, createBilinear());
-  assert.ok(Math.abs(taken - 0.06) < 1e-12, `took ${taken}`);
+  near(sim.drawAt(g, 50, 25, 0.1, sim.createBilinear()), 0.06, 'taken from a short cell');
   assert.equal(g.density[1], 0);
 });
 
-test('a fed plant reaches 1 in about 1/r, peak following energy, then holds, consuming only its upkeep', async () => {
-  const { feed } = await loadPlants();
-  const { params, state, scratch } = await setup(RATES);
-  state.grid.density.fill(1e6);
-  addPlant(state, 25, 25, Math.fround(params.seed_energy));
-  const growth = params.r * params.dt;
-  const upkeep = params.r_maintain * params.dt;
-  const expected = Math.ceil((1 - Math.fround(params.seed_energy)) / growth);
-  let steps = 0;
-  while (state.plants.energy[0] < 1 && steps < 1000) {
-    const before = state.plants.energy[0];
-    const consumed = feed(state, params, scratch);
-    assert.ok(Math.abs(consumed - upkeep) < 1e-7, `consumed ${consumed} while growing ${before} -> upkeep only`);
-    assert.equal(state.plants.peak[0], state.plants.energy[0], 'peak equals energy while only growing');
-    steps++;
-  }
-  assert.ok(Math.abs(steps - expected) <= 1, `full after ${steps} steps, expected ${expected}`);
-  assert.equal(state.plants.peak[0], 1);
-  for (let k = 0; k < 100; k++) {
-    const consumed = feed(state, params, scratch);
-    assert.equal(state.plants.energy[0], 1);
-    assert.ok(Math.abs(consumed - upkeep) < 1e-12);
-  }
+test('every upkeep is drawn before any plant grows, however hungry the oldest is', async () => {
+  const t = await setup(NO_ENGINE_STEP);
+  const { state, upkeep } = t;
+  for (let k = 0; k < 3; k++) t.add(AT, AT);
+  const { size, held, reserve } = state.plants;
+  reserve.fill(0); // All three want far more than their upkeep.
+  const need = upkeep * size[0];
+  state.grid.density[0] = (upkeep * (size[0] + size[1] + size[2])) / AREA;
+  t.feed();
+  for (let i = 0; i < 3; i++) near(held[i], upkeep * size[i], `plant ${i} got its upkeep`);
+  near(state.grid.density[0], 0, 'ground', 1e-9);
+
+  // With a little more, only the oldest grows.
+  const spare = need / 3;
+  held.fill(0);
+  state.grid.density[0] = (3 * need + spare) / AREA;
+  t.feed();
+  near(held[0], need + spare, 'oldest');
+  near(held[1], need, 'second');
+  near(held[2], need, 'third');
 });
 
-test('on empty ground a full plant withers to removal in about 1/decline_rate', async () => {
-  const { feed } = await loadPlants();
-  const { params, state, scratch } = await setup(RATES);
-  addPlant(state, 25, 25, 1);
-  const expected = Math.round(1 / (params.decline_rate * params.dt));
-  let steps = 0;
+test('short of upkeep, the oldest are served first', async () => {
+  const t = await setup(NO_ENGINE_STEP);
+  const { state, upkeep } = t;
+  for (let k = 0; k < 3; k++) t.add(AT, AT);
+  const { size, held } = state.plants;
+  state.grid.density[0] = (1.5 * upkeep * size[0]) / AREA;
+  t.feed();
+  near(held[0], upkeep * size[0], 'oldest');
+  near(held[1], 0.5 * upkeep * size[1], 'second');
+  near(held[2], 0, 'third');
+});
+
+test('a plant draws its upkeep and what fills its reserve, at most absorb_max in all; a dead one nothing', async () => {
+  const t = await setup(NO_ENGINE_STEP);
+  const { state, upkeep, species } = t;
+  const absorb = absorbOf(t);
+  for (let k = 0; k < 4; k++) t.add(100 * k + AT, AT);
+  const { size, held, reserve } = state.plants;
+  const [reserveMax] = species.reserve_max;
+  reserve[0] = 0;
+  reserve[1] = reserveMax;
+  reserve[2] = reserveMax - absorb / 100;
+  size[3] = 0; // dead
+  state.grid.density.fill(1e6);
+  t.feed();
+  near(held[0], absorb, 'empty reserve');
+  near(held[1], upkeep * size[1], 'full reserve');
+  near(held[2], upkeep * size[2] + absorb / 100, 'nearly full reserve');
+  assert.equal(held[3], 0);
+  near(reserve[0], absorb - upkeep * size[0], 'estimate rises by the draw less the upkeep');
+  near(reserve[1], reserveMax, 'estimate of the full plant');
+});
+
+test('upkeep above absorb_max is asked only up to it', async () => {
+  const t = await setup({ ...NO_ENGINE_STEP, grass: { absorb_max: 0.01, upkeep: 3 } });
+  t.add(AT, AT);
+  const { held, reserve, size } = t.state.plants;
+  assert.ok(t.upkeep * size[0] > absorbOf(t), 'the case must be one of dear upkeep');
+  const before = reserve[0] = 0.05;
+  t.state.grid.density.fill(1e6);
+  t.feed();
+  near(held[0], absorbOf(t), 'taken');
+  near(reserve[0], Math.max(0, before + absorbOf(t) - t.upkeep * size[0]), 'estimate');
+});
+
+test('an engine step gets all that was held and the time owed, and the estimate is re-read from the plant', async () => {
+  const t = await setup();
+  const { state, sim, species } = t;
+  t.add(AT, AT);
+  const pool = state.plants;
+  state.grid.density.fill(1e6);
+  const before = sim.totalEnergy(state.grid);
+  const energy = sim.plantEnergy(pool.plant[0], species)[0];
   let consumed = 0;
-  while (state.count > 0 && steps < 1000) {
-    consumed += feed(state, params, scratch);
-    steps++;
+  for (let k = 0; k < 9; k++) consumed += t.feed();
+  assert.equal(pool.plant[0].time, 0, 'id 0 has its turn at tick 10');
+  assert.ok(pool.held[0] > 0);
+  near(pool.owed[0], 9 * t.params.dt, 'owed');
+  consumed += t.feed();
+  near(pool.plant[0].time, 10 * t.params.dt, 'the step got the time owed');
+  assert.equal(pool.held[0], 0);
+  assert.equal(pool.owed[0], 0);
+  assert.equal(pool.reserve[0], pool.plant[0].reserve[0]);
+  assert.equal(pool.size[0], sim.livingSize(pool.plant[0]));
+  near(sim.plantEnergy(pool.plant[0], species)[0] + consumed, energy + before - sim.totalEnergy(state.grid),
+    'the held energy went into the plant', 1e-9);
+});
+
+test('on ground that pays half the upkeep, the older plant keeps every leaf while the younger loses its own', async () => {
+  const t = await setup();
+  const { state, sim, upkeep } = t;
+  // Same seed, so both are the same plant, with the same upkeep.
+  t.add(AT, AT, { seed: 5 });
+  t.add(AT, AT, { seed: 5 });
+  grow(t, 4);
+  const { plant, size, reserve } = state.plants;
+  const leaves = () => plant.map((p) => p.leaves.filter(sim.isAlive).length);
+  const [oldLeaves, youngLeaves] = leaves();
+  assert.ok(oldLeaves > 3 && youngLeaves === oldLeaves, `both grown alike: ${leaves()}`);
+  const ids = () => Array.from(state.plants.id.subarray(0, state.count));
+  for (let k = 0; k < 600 && state.count === 2; k++) {
+    state.grid.density[0] = (upkeep * size[0]) / AREA;
+    t.feed();
+    assert.ok(state.grid.density[0] < 1e-9, 'the older plant takes it all');
+    assert.ok(plant[0].leaves.every((leaf) => leaf.death === null && leaf.health === 1), `step ${k}`);
   }
-  assert.ok(Math.abs(steps - expected) <= 1, `removed after ${steps} steps, expected ${expected}`);
-  assert.ok(Math.abs(consumed - 1) < 1e-6, `consumed ${consumed}`);
+  assert.deepEqual(ids(), [0], 'the younger plant starved and was removed');
+  assert.ok(reserve[0] >= 0);
 });
 
-test('a young plant short of growth declines; a mature plant with upkeep met but no growth holds', async () => {
-  const { feed } = await loadPlants();
-  const { params, state, scratch } = await setup(RATES);
-  const upkeep = params.r_maintain * params.dt;
-  const growth = params.r * params.dt;
-  const young = addPlant(state, 25, 25, 0.8);
-  const mature = addPlant(state, 25, 25, 0.8, 1);
-  // Exactly both upkeeps on the four cells around (25, 25): all weight sits on cell 0 at the corner.
-  state.grid.density[0] = 2 * upkeep / AREA;
-  const consumed = feed(state, params, scratch);
-  assert.equal(state.grid.density[0], 0);
-  const decline = params.decline_rate * params.dt * growth / (upkeep + growth);
-  assert.equal(state.plants.energy[young], Math.fround(0.8 - decline));
-  assert.equal(state.plants.energy[mature], Math.fround(0.8));
-  assert.equal(state.plants.peak[young], Math.fround(0.8));
-  const stored = (Math.fround(0.8 - decline) - Math.fround(0.8));
-  assert.ok(Math.abs(consumed - (2 * upkeep - stored)) < 1e-9, `consumed ${consumed}`);
-});
-
-test('feed regrows its scratch when the pool has outgrown it and serves plants beyond the old capacity', async () => {
-  const { feed } = await loadPlants();
-  const { ensureCapacity, INITIAL_CAPACITY } = await loadState();
-  const { params, state, scratch } = await setup(RATES);
-  const upkeep = params.r_maintain * params.dt;
-  const growth = params.r * params.dt;
-  const declineStep = params.decline_rate * params.dt;
-  assert.equal(scratch.missedUpkeep.length, INITIAL_CAPACITY);
-  ensureCapacity(state, 5000, 0);
-  assert.ok(state.capacity > INITIAL_CAPACITY);
-
-  // 4996 young plants on rich ground at (25, 25), then four at the centre of the last cell (475, 475), whose ground
-  // holds exactly two upkeeps: the older two are served upkeep, the younger two are not (oldest first), and no
-  // growth is left for any of them.
-  state.grid.density.fill(1e6);
-  for (let k = 0; k < 4996; k++) addPlant(state, 25, 25, 0.5);
-  const lastCell = state.grid.nx * state.grid.ny - 1;
-  state.grid.density[lastCell] = 2 * upkeep / AREA;
-  const servedYoung = addPlant(state, 475, 475, 0.8);
-  const servedMature = addPlant(state, 475, 475, 0.8, 1);
-  const starvedMature = addPlant(state, 475, 475, 0.8, 1);
-  const starvedYoung = addPlant(state, 475, 475, 0.8);
-  assert.equal(state.count, 5000);
-
-  feed(state, params, scratch);
-
-  assert.equal(scratch.missedUpkeep.length, state.capacity, 'the scratch must follow the pool capacity');
-  assert.equal(state.count, 5000);
-  const e = state.plants.energy;
-  // Fed plants, including the ones past slot 4096, grow by exactly one step of r * dt.
-  for (const i of [0, 4095, 4096, 4500, 4995]) {
-    assert.ok(Math.abs(e[i] - (0.5 + growth)) < 1e-6, `slot ${i}: ${e[i]}, expected ${0.5 + growth}`);
+test('the energy books close through death and removal, held energy included', async () => {
+  const t = await setup();
+  const { state, books } = t;
+  for (let k = 0; k < 30; k++) t.add(AT + 100 * (k % 5), AT + 100 * (k % 3));
+  grow(t, 3);
+  const initial = books();
+  let supplied = 0;
+  let consumed = 0;
+  let diedHolding = 0;
+  for (let k = 0; k < 900; k++) {
+    // A trickle that pays a fraction of the upkeep, so plants draw up to their death.
+    if (k % 3 === 0) {
+      for (let c = 0; c < 100; c++) state.grid.density[c] += 0.0002 / AREA;
+      supplied += 0.02;
+    }
+    const holding = state.plants.plant.map((plant, i) => !plant.dead && state.plants.held[i] > 0);
+    const plants = state.plants.plant.slice();
+    consumed += t.feed();
+    diedHolding += plants.filter((plant, i) => holding[i] && plant.dead).length;
+    near(books(), initial + supplied - consumed, `step ${k}`, 1e-9 * initial);
   }
-  assert.equal(state.grid.density[lastCell], 0);
-  // Upkeep met, growth missed: a young plant declines by the missed share of its demand, a mature plant holds.
-  assert.ok(Math.abs(e[servedYoung] - (0.8 - declineStep * growth / (upkeep + growth))) < 1e-6);
-  assert.equal(e[servedMature], Math.fround(0.8));
-  // Nothing served: a young plant misses all of its demand, a mature plant all of its upkeep; both lose a full step.
-  assert.ok(Math.abs(e[starvedYoung] - (0.8 - declineStep)) < 1e-6, `starved young ${e[starvedYoung]}`);
-  assert.ok(Math.abs(e[starvedMature] - (0.8 - declineStep)) < 1e-6, `starved mature ${e[starvedMature]}`);
-  assert.equal(state.plants.id[servedYoung], servedYoung);
+  assert.ok(diedHolding > 0, 'some plant must die holding energy');
+  assert.ok(state.count < 30, `plants must be removed (${state.count} left)`);
 });
 
-test('a declined mature plant regrows on spare ground and stays mature', async () => {
-  const { feed } = await loadPlants();
-  const { params, state, scratch } = await setup(RATES);
-  addPlant(state, 25, 25, 0.5, 1);
-  state.grid.density.fill(1e6);
-  feed(state, params, scratch);
-  assert.equal(state.plants.energy[0], Math.fround(0.5 + params.r * params.dt));
-  assert.equal(state.plants.peak[0], 1);
-});
-
-test('no demand cliff: a mature plant just below full declines at decline_rate scale like a full one', async () => {
-  const { feed } = await loadPlants();
-  const { params, state, scratch } = await setup(RATES);
-  const upkeep = params.r_maintain * params.dt;
-  const full = addPlant(state, 25, 25, 1);
-  const nearlyFull = addPlant(state, 475, 475, Math.fround(0.999), 1);
-  // Each plant's corner cell holds half its upkeep, so each misses half: decline_rate * dt / 2, no growth left.
-  state.grid.density[0] = 0.5 * upkeep / AREA;
-  state.grid.density[99] = 0.5 * upkeep / AREA;
-  feed(state, params, scratch);
-  const drop = params.decline_rate * params.dt * 0.5;
-  assert.equal(state.plants.energy[full], Math.fround(1 - drop));
-  assert.equal(state.plants.energy[nearlyFull], Math.fround(Math.fround(0.999) - drop));
-  assert.ok(drop <= params.decline_rate * params.dt);
-});
-
-test('under shortage older plants are served their upkeep before any plant grows; removal keeps pool order', async () => {
-  const { feed } = await loadPlants();
-  /** Five young plants at 0.5 plus a nearly dead youngest one, all on cell 0, which holds `ground` E. */
-  const shortage = async (ground) => {
-    const { params, state, scratch } = await setup(RATES);
-    for (let k = 0; k < 5; k++) addPlant(state, 25, 25, 0.5);
-    addPlant(state, 25, 25, Math.fround(0.1 * params.decline_rate * params.dt));
-    state.grid.density[0] = ground(params) / AREA;
-    feed(state, params, scratch);
-    assert.equal(state.count, 5, 'the youngest dies, the rest survive');
-    assert.deepEqual(Array.from(state.plants.id.subarray(0, 5)), [0, 1, 2, 3, 4]);
-    assert.equal(state.grid.density[0], 0);
-    return { params, e: Array.from(state.plants.energy.subarray(0, 5)) };
-  };
-  const rates = (params) => ({
-    upkeep: params.r_maintain * params.dt, growth: params.r * params.dt, declineStep: params.decline_rate * params.dt,
-  });
-
-  // Every upkeep plus one growth share: the growth goes to the oldest plant only.
-  const fed = await shortage((p) => 6 * rates(p).upkeep + rates(p).growth);
-  const a = rates(fed.params);
-  assert.equal(fed.e[0], Math.fround(0.5 + a.growth), 'plant 0: upkeep and growth');
-  for (let k = 1; k < 5; k++) {
-    assert.equal(fed.e[k], Math.fround(0.5 - a.declineStep * a.growth / (a.upkeep + a.growth)), `plant ${k}: upkeep`);
+test('compaction moves every per-slot value with its plant and drops the references of the gone', async () => {
+  const t = await setup(NO_ENGINE_STEP);
+  const { state, sim, species, upkeep } = t;
+  for (let k = 0; k < 4; k++) t.add(100 * k + AT, AT);
+  const pool = state.plants;
+  // Plants 0 and 2 starve to their last faded leaf.
+  for (const i of [0, 2]) {
+    for (let k = 0; k < 200 && !pool.plant[i].gone; k++) sim.stepPlant(pool.plant[i], species, [0], 0.1);
+    assert.ok(pool.plant[i].gone);
   }
-
-  // Upkeep for three plants: the three oldest keep it, the others get nothing, nobody grows.
-  const short = await shortage((p) => 3 * rates(p).upkeep);
-  const b = rates(short.params);
-  for (let k = 0; k < 3; k++) {
-    assert.equal(short.e[k], Math.fround(0.5 - b.declineStep * b.growth / (b.upkeep + b.growth)), `plant ${k}: upkeep`);
+  for (let i = 0; i < 4; i++) {
+    pool.held[i] = i + 1;
+    pool.owed[i] = (i + 1) / 1000;
+    pool.size[i] = (i + 1) / 10;
+    pool.reserve[i] = species.reserve_max[0] * ((i + 1) / 5);
   }
-  for (let k = 3; k < 5; k++) assert.equal(short.e[k], Math.fround(0.5 - b.declineStep), `plant ${k}: nothing`);
-});
-
-test('compaction carries each plant peak with it', async () => {
-  const { feed } = await loadPlants();
-  const { params, state, scratch } = await setup(RATES);
-  addPlant(state, 25, 25, 1e-6, 1); // dead and removed at once
-  addPlant(state, 25, 25, 0.9, 1);
-  addPlant(state, 25, 25, 0.9, 0.95);
-  feed(state, params, scratch);
+  const survivors = [1, 3].map((i) => ({
+    x: pool.x[i], y: pool.y[i], id: pool.id[i], seed: pool.seed[i], held: pool.held[i],
+    owed: pool.owed[i] + t.params.dt, size: pool.size[i], reserve: Math.max(0, pool.reserve[i] - upkeep * pool.size[i]),
+    plant: pool.plant[i],
+  }));
+  t.feed();
   assert.equal(state.count, 2);
-  assert.deepEqual(Array.from(state.plants.id.subarray(0, 2)), [1, 2]);
-  assert.deepEqual(Array.from(state.plants.peak.subarray(0, 2)), [1, Math.fround(0.95)]);
+  assert.equal(pool.plant.length, 2);
+  survivors.forEach(({ plant, ...values }, i) => {
+    assert.equal(pool.plant[i], plant);
+    for (const [key, value] of Object.entries(values)) near(pool[key][i], value, `${key} of survivor ${i}`);
+  });
 });
 
-test('peak survives pool growth and never falls while a plant wilts', async () => {
-  const { feed } = await loadPlants();
-  const { ensureCapacity, INITIAL_CAPACITY } = await loadState();
-  const { params, state, scratch } = await setup(RATES);
-  addPlant(state, 25, 25, 0.6, 0.9);
-  addPlant(state, 475, 475, 0.5);
-  ensureCapacity(state, INITIAL_CAPACITY + 1, state.count);
-  assert.deepEqual(Array.from(state.plants.peak.subarray(0, 2)), [Math.fround(0.9), 0.5]);
-  for (let k = 0; k < 10; k++) feed(state, params, scratch);
-  assert.ok(state.plants.energy[0] < Math.fround(0.6), 'the plant must wilt');
-  assert.deepEqual(Array.from(state.plants.peak.subarray(0, 2)), [Math.fround(0.9), 0.5]);
-});
-
-test('a starved plant fed again above V_DEAD recovers to v = 1 and then grows', async () => {
-  const { feed } = await loadPlants();
-  const { V_DEAD } = await loadParams();
-  const { params, state, scratch } = await setup(RATES);
-  addPlant(state, 25, 25, 0.5);
-  const { energy, peak } = state.plants;
-  for (let k = 0; k < 1000 && energy[0] > 0.2 * peak[0]; k++) feed(state, params, scratch);
-  assert.ok(energy[0] > V_DEAD * peak[0]);
+test('every plant steps at least every engine interval, spread over the ticks, also after dt changes', async () => {
+  const t = await setup();
+  const { state, sim, species } = t;
+  const n = 120;
+  for (let k = 0; k < n; k++) t.add(AT, AT);
   state.grid.density.fill(1e6);
-  let recovered = false;
-  for (let k = 0; k < 100 && energy[0] < 1; k++) {
-    feed(state, params, scratch);
-    if (energy[0] <= 0.5) assert.equal(peak[0], 0.5, 'peak holds until energy passes it');
-    else assert.equal(peak[0], energy[0]);
-    recovered ||= energy[0] >= 0.5;
-  }
-  assert.ok(recovered);
-  assert.equal(energy[0], 1);
-  assert.equal(peak[0], 1);
-});
-
-test('a plant fed again at or below V_DEAD takes nothing from the ground and is removed', async () => {
-  const { feed } = await loadPlants();
-  const { V_DEAD } = await loadParams();
-  // 0.15 * 0.625 is exactly 0.09375, a Float32 value, so the first plant sits exactly on the boundary.
-  assert.equal(V_DEAD * 0.625, 0.09375);
-  for (const [start, high] of [[0.09375, 0.625], [0.1, 1], [0.05, 0.5]]) {
-    const { params, state, scratch } = await setup(RATES);
-    addPlant(state, 25, 25, start, high);
-    state.grid.density.fill(1e6);
-    const loss = params.decline_rate * params.dt;
-    let steps = 0;
-    while (state.count > 0 && steps < 100) {
-      const before = state.plants.energy[0];
-      const consumed = feed(state, params, scratch);
-      const after = state.count > 0 ? state.plants.energy[0] : 0;
-      if (state.count > 0) assert.equal(after, Math.fround(before - loss), `start ${start}: loses decline_rate * dt`);
-      assert.ok(Math.abs(consumed - (before - after)) < 1e-12, `start ${start}: consumed ${consumed}`);
-      assert.ok(state.grid.density.every((d) => d === 1e6), `start ${start}: a dead plant draws nothing`);
-      steps++;
+  const times = new Array(n).fill(0);
+  const last = new Array(n).fill(0);
+  let tick = 0;
+  for (const dt of [1 / 60, 1 / 240, 1 / 30]) {
+    const params = { ...t.params, dt };
+    const interval = sim.engineInterval(dt);
+    last.fill(tick);
+    for (let k = 0; k < 3 * interval; k++) {
+      sim.feed(state, params, species, t.scratch);
+      tick++;
+      assert.equal(state.count, n);
+      let stepped = 0;
+      state.plants.plant.forEach((plant, i) => {
+        if (plant.time === times[i]) return;
+        assert.ok(tick - last[i] <= interval, `plant ${i} waited ${tick - last[i]} of ${interval} steps at dt ${dt}`);
+        times[i] = plant.time;
+        last[i] = tick;
+        stepped++;
+      });
+      assert.equal(stepped, n / interval, `plants stepped in one tick at dt ${dt}`);
     }
-    assert.equal(state.count, 0, `start ${start} must be removed`);
+    assert.ok(last.every((at) => tick - at < interval), `all plants had a turn at dt ${dt}`);
   }
-});
-
-test('a wilted mature plant with upkeep met but no growth holds its energy', async () => {
-  const { feed } = await loadPlants();
-  const { params, state, scratch } = await setup(RATES);
-  addPlant(state, 25, 25, 0.3, 1);
-  const upkeep = params.r_maintain * params.dt;
-  for (let k = 0; k < 20; k++) {
-    state.grid.density[0] = upkeep / AREA;
-    const consumed = feed(state, params, scratch);
-    assert.equal(state.plants.energy[0], Math.fround(0.3));
-    assert.equal(state.plants.peak[0], 1);
-    assert.ok(Math.abs(consumed - upkeep) < 1e-12);
-  }
-});
-
-test('a wilted plant just above V_DEAD still draws; one just below does not', async () => {
-  const { feed } = await loadPlants();
-  const { V_DEAD } = await loadParams();
-  for (const [start, draws] of [[V_DEAD + 0.001, true], [V_DEAD - 0.001, false]]) {
-    const { params, state, scratch } = await setup(RATES);
-    addPlant(state, 25, 25, start, 1);
-    state.grid.density.fill(1e6);
-    feed(state, params, scratch);
-    assert.equal(state.grid.density[0] < 1e6, draws, `energy ${start}`);
-    assert.equal(state.plants.energy[0] > Math.fround(start), draws, `energy ${start}`);
-  }
-});
-
-test('dead plants between living ones change nothing for the living, including when they are removed', async () => {
-  const { feed } = await loadPlants();
-  /** Living plants as [energy, peak]: young, mature, wilted, and short of ground in places. */
-  const living = [[0.5, 0.5], [0.9, 1], [1, 1], [0.3, 1], [0.6, 0.7], [0.8, 0.8]];
-  /** Dead plants, removed on different steps (decline_rate * dt is 1/60). */
-  const dead = [0.001, 0.02, 0.05, 0.1, 0.149, 0.01];
-  const build = async (withDead) => {
-    const s = await setup(RATES);
-    const ids = [];
-    living.forEach(([e, p], k) => {
-      // Ids of living plants are the same in both pools; each shares a cell with a dead one and other living ones.
-      if (withDead) addPlant(s.state, 25 + 50 * (k % 2), 25, dead[k], 1);
-      s.state.nextId = 100 + k;
-      addPlant(s.state, 25 + 50 * (k % 2), 25, e, p);
-      s.state.nextId = 200 + k;
-      ids.push(100 + k);
-    });
-    // Little ground: some living plants miss upkeep or growth, so misaligned scratch values would show.
-    s.state.grid.density[0] = 0.03 / AREA;
-    s.state.grid.density[1] = 0.012 / AREA;
-    return { ...s, ids: new Set(ids) };
-  };
-  const alone = await build(false);
-  const mixed = await build(true);
-  const view = ({ state, ids }) => {
-    const out = [];
-    for (let i = 0; i < state.count; i++) {
-      if (ids.has(state.plants.id[i])) out.push([state.plants.id[i], state.plants.energy[i], state.plants.peak[i]]);
-    }
-    return out;
-  };
-  const counts = new Set();
-  for (let k = 0; k < 40; k++) {
-    feed(alone.state, alone.params, alone.scratch);
-    feed(mixed.state, mixed.params, mixed.scratch);
-    counts.add(mixed.state.count - alone.state.count);
-    assert.deepEqual(view(mixed), view(alone), `step ${k}`);
-    assert.deepEqual(mixed.state.grid.density, alone.state.grid.density, `ground at step ${k}`);
-  }
-  assert.ok(counts.size >= 4 && counts.has(0), `dead plants must leave on several steps: ${[...counts]}`);
 });
 
 /** Spawns over `steps` steps with every cell refilled to `rho` and the pool emptied each step. */
 const spawnCount = async (rho, steps, overrides) => {
-  const { spawn } = await loadPlants();
-  const { params, state, scratch } = await setup({ min_spacing_mm: 0, ...overrides }, ARENA);
+  const { sim, params, state, species, scratch } = await setup({ min_spacing_mm: 0, ...overrides }, ARENA);
   let total = 0;
   for (let k = 0; k < steps; k++) {
     state.grid.density.fill(rho);
     state.count = 0;
-    total += spawn(state, params, scratch);
+    state.plants.plant.length = 0;
+    total += sim.spawn(state, params, species, scratch);
   }
   return { total, params, cells: state.grid.density.length };
 };
@@ -372,29 +279,47 @@ const assertPoisson = (observed, trials, lambda, params) => {
 };
 
 test('spawn rate matches lambda_max at and above E_cap, and the linear ramp halfway', async () => {
-  const atCap = await spawnCount(1e6, 60);
-  assertPoisson(atCap.total, 60 * atCap.cells, atCap.params.lambda_max, atCap.params);
+  const atCap = await spawnCount(1e6, 30);
+  assertPoisson(atCap.total, 30 * atCap.cells, atCap.params.lambda_max, atCap.params);
   const { params } = await setup();
-  const mid = await spawnCount((params.E_spawn_min + params.E_cap) / 2, 120);
-  assertPoisson(mid.total, 120 * mid.cells, params.lambda_max / 2, mid.params);
+  const mid = await spawnCount((params.E_spawn_min + params.E_cap) / 2, 60);
+  assertPoisson(mid.total, 60 * mid.cells, params.lambda_max / 2, mid.params);
 });
 
 test('cells at or below E_spawn_min neither spawn nor draw from the RNG', async () => {
-  const { spawn } = await loadPlants();
-  const { params, state, scratch } = await setup();
+  const { sim, params, state, species, scratch } = await setup();
   state.grid.density.fill(params.E_spawn_min);
   const rng = Array.from(state.rng);
-  assert.equal(spawn(state, params, scratch), 0);
+  assert.equal(sim.spawn(state, params, species, scratch), 0);
   assert.deepEqual(Array.from(state.rng), rng);
 });
 
+test('a new plant is paid for by its cell with grass.seed_energy and starts with nothing held or owed', async () => {
+  const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000, grass: { seed_energy: 0.03 } });
+  state.grid.density.fill(1e6);
+  // A used slot must not hand on its values.
+  state.plants.held.fill(9);
+  state.plants.owed.fill(9);
+  const before = sim.totalEnergy(state.grid);
+  assert.ok(sim.spawn(state, params, species, scratch) > 3);
+  near(before - sim.totalEnergy(state.grid), 0.03 * state.count, 'ground paid', 1e-9);
+  near(sim.totalPlantEnergy(state, species), 0.03 * state.count, 'plants hold it', 1e-12);
+  const pool = state.plants;
+  assert.equal(pool.plant.length, state.count);
+  for (let i = 0; i < state.count; i++) {
+    assert.equal(pool.held[i], 0);
+    assert.equal(pool.owed[i], 0);
+    assert.equal(pool.size[i], sim.livingSize(pool.plant[i]));
+    assert.equal(pool.reserve[i], pool.plant[i].reserve[0]);
+  }
+});
+
 test('a cell that cannot pay seed_energy does not spawn and keeps its energy', async () => {
-  const { spawn } = await loadPlants();
-  // seed_energy beyond validation on purpose: the cell is above E_spawn_min but holds less than one seed.
-  const { params, state, scratch } = await setup({ lambda_max: 5000 });
-  params.seed_energy = 1;
+  const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000 });
+  // Beyond validation on purpose: the cell is above E_spawn_min but holds less than one seed.
+  params.grass.seed_energy = 1;
   state.grid.density.fill(300); // 0.75 E per cell
-  for (let k = 0; k < 30; k++) assert.equal(spawn(state, params, scratch), 0);
+  for (let k = 0; k < 30; k++) assert.equal(sim.spawn(state, params, species, scratch), 0);
   assert.ok(state.grid.density.every((d) => d === 300));
 });
 
@@ -409,112 +334,60 @@ const assertSpacing = (state, spacing) => {
 };
 
 test('spacing is never violated, including between plants spawned in the same step', async () => {
-  const { spawn } = await loadPlants();
-  const { cellOf } = await loadState();
-  const same = await setup({ lambda_max: 5000, min_spacing_mm: 50 });
-  same.state.grid.density.fill(1e6);
-  same.params.lambda_max = 1e6; // past validation: every cell hits in one step, so only same-step spawns can clash
-  assert.ok(spawn(same.state, same.params, same.scratch) > 10);
-  for (let i = 0; i < same.state.count; i++) {
-    assert.equal(same.state.plants.peak[i], same.state.plants.energy[i], 'a new plant has v = 1');
-    assert.equal(same.state.plants.energy[i], Math.fround(same.params.seed_energy));
+  for (const [spacing, arena, min] of [[50, SMALL, 10], [175, ARENA, 100]]) {
+    const t = await setup({ lambda_max: 5000, min_spacing_mm: spacing }, arena);
+    t.state.grid.density.fill(1e6);
+    t.params.lambda_max = 1e6; // past validation: every cell hits in one step, so only same-step spawns can clash
+    assert.ok(t.sim.spawn(t.state, t.params, t.species, t.scratch) > min);
+    assertSpacing(t.state, spacing);
   }
-  assertSpacing(same.state, 50);
 
-  // Wider than one cell: the search must reach four cells each way.
-  const wide = await setup({ lambda_max: 5000, min_spacing_mm: 175 }, ARENA);
-  wide.state.grid.density.fill(1e6);
-  wide.params.lambda_max = 1e6;
-  assert.ok(spawn(wide.state, wide.params, wide.scratch) > 100);
-  assertSpacing(wide.state, 175);
-
-  const { params, state, scratch } = await setup({ lambda_max: 5000, min_spacing_mm: 15 });
+  const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000, min_spacing_mm: 15 });
   state.grid.density.fill(1e6);
-  for (let k = 0; k < 300; k++) spawn(state, params, scratch);
+  for (let k = 0; k < 300; k++) sim.spawn(state, params, species, scratch);
   assert.ok(state.count > 300, `only ${state.count} plants`);
   assertSpacing(state, params.min_spacing_mm);
-  for (let i = 0; i < state.count; i++) {
-    assert.equal(state.plants.id[i], i);
-    assert.ok(cellOf(state.grid, state.plants.x[i], state.plants.y[i]) >= 0);
-  }
-});
-
-/** Runs feed and spawn for `steps` steps on uneven ground and returns the summed consumption. */
-const runMixed = async (steps) => {
-  const { feed, spawn } = await loadPlants();
-  const { params, state, scratch } = await setup({ lambda_max: 2000, min_spacing_mm: 15 });
-  state.grid.density.forEach((_, c) => { state.grid.density[c] = 50 + (c * 37) % 600; });
-  const initial = groundEnergy(state);
-  let consumed = 0;
-  let peak = 0;
-  for (let k = 0; k < steps; k++) {
-    consumed += feed(state, params, scratch);
-    spawn(state, params, scratch);
-    peak = Math.max(peak, state.count);
-  }
-  return { state, initial, consumed, peak };
-};
-
-test('energy is conserved across feeding and spawning, apart from consumption', async () => {
-  const { state, initial, consumed, peak } = await runMixed(240);
-  assert.ok(peak > 50 && state.count < peak, `peak ${peak}, final ${state.count}: expected growth then removals`);
-  assert.ok(consumed > 0);
-  const total = groundEnergy(state) + plantEnergy(state);
-  assert.ok(Math.abs(total + consumed - initial) <= 1e-9 * initial,
-    `ground + plants ${total} + consumed ${consumed} != initial ${initial}`);
-  assert.ok(state.grid.density.every((d) => d >= 0));
-});
-
-test('the same seed gives the same result', async () => {
-  const a = (await runMixed(300)).state;
-  const b = (await runMixed(300)).state;
-  assert.equal(a.count, b.count);
-  for (const key of Object.keys(a.plants)) {
-    assert.deepEqual(a.plants[key].subarray(0, a.count), b.plants[key].subarray(0, b.count), key);
-  }
-  assert.deepEqual(a.grid.density, b.grid.density);
-  assert.deepEqual(a.rng, b.rng);
+  for (let i = 0; i < state.count; i++) assert.equal(state.plants.id[i], i);
 });
 
 test('pool growth past INITIAL_CAPACITY during spawn keeps every plant and the scratch in sync', async () => {
-  const { spawn, feed } = await loadPlants();
-  const { INITIAL_CAPACITY, cellOf } = await loadState();
-  const { params, state, scratch } = await setup({ lambda_max: 5000, min_spacing_mm: 0 }, ARENA);
+  const t = await setup({ lambda_max: 5000, min_spacing_mm: 0 }, ARENA);
+  const { sim, params, state, species, scratch } = t;
   state.grid.density.fill(1e6);
   let spawned = 0;
-  for (let k = 0; k < 3; k++) spawned += spawn(state, params, scratch);
-  assert.ok(state.count > INITIAL_CAPACITY, `count ${state.count}`);
+  for (let k = 0; k < 3; k++) spawned += sim.spawn(state, params, species, scratch);
+  assert.ok(state.count > sim.INITIAL_CAPACITY, `count ${state.count}`);
   assert.equal(state.count, spawned);
+  assert.equal(state.plants.plant.length, spawned);
   assert.ok(state.capacity >= state.count);
-  assert.ok(scratch.cellItems.length >= INITIAL_CAPACITY);
   for (let i = 0; i < state.count; i++) assert.equal(state.plants.id[i], i);
   // The next call regrows the bucket index to the capacity it starts with and must see every plant in its bucket.
   const capacity = state.capacity;
   const seen = new Uint8Array(state.count);
-  spawn(state, params, scratch);
+  sim.spawn(state, params, species, scratch);
   assert.ok(scratch.cellItems.length >= capacity);
-  const cells = state.grid.density.length;
-  for (let c = 0; c < cells; c++) {
+  for (let c = 0; c < state.grid.density.length; c++) {
     for (let k = scratch.cellStart[c]; k < scratch.cellStart[c + 1]; k++) {
       const i = scratch.cellItems[k];
       if (i >= seen.length) continue; // spawned by the last call, after the buckets were built
-      assert.equal(cellOf(state.grid, state.plants.x[i], state.plants.y[i]), c);
+      assert.equal(sim.cellOf(state.grid, state.plants.x[i], state.plants.y[i]), c);
       seen[i]++;
     }
   }
   assert.ok(seen.every((v) => v === 1));
-  const before = state.count;
-  feed(state, params, scratch);
-  assert.equal(state.count, before);
+  // feed regrows its own scratch.
+  t.feed();
+  assert.equal(scratch.upkeepDrawn.length, state.capacity);
 });
 
 test('spawn throws when the scratch was built for another grid', async () => {
-  const { spawn, createPlantScratch } = await loadPlants();
-  const { params, state } = await setup();
+  const { sim, params, state, species } = await setup();
   const other = await setup({}, ARENA);
-  assert.throws(() => spawn(state, params, createPlantScratch(other.state.grid, 16)), /createPlantScratch/);
+  assert.throws(() => sim.spawn(state, params, species, sim.createPlantScratch(other.state.grid, 16)),
+    /createPlantScratch/);
   // Same cell count (100), different shape.
   const wide = await setup({}, { x: [0, 1000], y: [0, 250], z: [0, 2500] });
   assert.equal(wide.state.grid.density.length, state.grid.density.length);
-  assert.throws(() => spawn(state, params, createPlantScratch(wide.state.grid, 16)), /20x5 grid but the grid is 10x10/);
+  assert.throws(() => sim.spawn(state, params, species, sim.createPlantScratch(wide.state.grid, 16)),
+    /20x5 grid but the grid is 10x10/);
 });

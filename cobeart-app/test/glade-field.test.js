@@ -302,7 +302,7 @@ const radialProfile = (grid, x, y, rMax) => {
 test('h = 25 and h = 50 give matching totals and radial profiles', async () => {
   const { createState, createFieldScratch, deposit, diffuse, spill, totalEnergy, defaultParams } = await load();
   const runs = [25, 50].map((h) => {
-    const p = paramsWith(defaultParams, { h, seed_energy: 0.02 });
+    const p = paramsWith(defaultParams, { h });
     const { grid } = createState(p, ARENA);
     const scratch = createFieldScratch(grid);
     const foot = { x: 410, y: -330, z: 100 };

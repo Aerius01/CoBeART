@@ -2,6 +2,7 @@
 // Pure module: no DOM, window or WebGL, so node --test can import it.
 // sim/field.mjs must import only types from this module, or the two form an ES module cycle.
 import { K_MAX, substeps } from './sim/field.mjs';
+import { GRASS_RATES, createGrass, grassDefaults } from './species/grass.mjs';
 
 /**
  * Contract roles, a literal copy of contract/frame.schema.json $defs/role (the browser cannot read the contract).
@@ -10,15 +11,6 @@ import { K_MAX, substeps } from './sim/field.mjs';
 export const ROLES = Object.freeze([
   'left_hand', 'right_hand', 'head', 'chest_front', 'chest_back', 'left_foot', 'right_foot', 'stick',
 ]);
-
-/** Full energy of one grown plant: the energy unit (1 E), fixed, so not a tunable parameter. */
-export const PLANT_MAX = 1;
-
-/**
- * Vitality (energy / peak) at or below which a plant is dead: it takes nothing from the ground and is removed.
- * Equals the V_DEAD the grass bake was made with, which the world checks at start.
- */
-export const V_DEAD = 0.15;
 
 /**
  * @typedef {'number' | 'int' | 'enum'} ParamType
@@ -31,11 +23,11 @@ export const V_DEAD = 0.15;
  * @typedef {'left_hand' | 'right_hand' | 'head' | 'chest_front' | 'chest_back' | 'left_foot' | 'right_foot' | 'stick'} Role
  * @typedef {{
  *   foot_role: Role, h: number, R: number, input_power: number, foot_timeout_ms: number, E_cap: number,
- *   ground_half_life_s: number, D: number, D_spill: number, r: number, r_maintain: number, decline_rate: number,
- *   seed_energy: number, E_spawn_min: number, lambda_max: number, min_spacing_mm: number, plant_scale: number,
- *   size_jitter: number, wind_speed_mps: number, wind_direction_deg: number, gust_mps: number, dt: number,
- *   max_steps_per_frame: number, seed: number
- * }} GladeParams  one value per PARAMS entry, keyed by `key`
+ *   ground_half_life_s: number, D: number, D_spill: number, E_spawn_min: number, lambda_max: number,
+ *   min_spacing_mm: number, plant_scale: number, size_jitter: number, wind_speed_mps: number,
+ *   wind_direction_deg: number, gust_mps: number, dt: number, max_steps_per_frame: number, seed: number,
+ *   grass: Readonly<import('./species/grass.mjs').GrassValues>
+ * }} GladeParams  one value per PARAMS entry, keyed by `key`, plus the values of the grass species
  * @typedef {{ x: readonly number[], y: readonly number[], z: readonly number[] }} Arena  arena bounds in mm
  */
 
@@ -65,16 +57,8 @@ export const PARAMS = Object.freeze([
     kind: 'live', description: 'background diffusion coefficient' }),
   param({ key: 'D_spill', type: 'number', default: 100000, min: 10000, max: 1000000, step: 1000, unit: 'mm²/s',
     kind: 'live', description: 'spill (excess above E_cap) diffusion coefficient' }),
-  param({ key: 'r', type: 'number', default: 0.5, min: 0.02, max: 5, step: 0.01, unit: 'E/s',
-    kind: 'live', description: 'growth rate of a plant below full, stored 1:1; growth time 1/r' }),
-  param({ key: 'r_maintain', type: 'number', default: 1.5, min: 0.001, max: 5, step: 0.001, unit: 'E/s',
-    kind: 'live', description: 'upkeep every plant consumes, served before any growth' }),
-  param({ key: 'decline_rate', type: 'number', default: 0.5, min: 0.05, max: 10, step: 0.01, unit: 'E/s',
-    kind: 'live', description: 'energy loss of a plant whose needs go entirely unmet; wither time 1/decline_rate' }),
-  param({ key: 'seed_energy', type: 'number', default: 0.02, min: 0.001, max: 0.5, step: 0.001, unit: 'E',
-    kind: 'live', description: 'energy a new plant takes from the ground' }),
   param({ key: 'E_spawn_min', type: 'number', default: 40, min: 1, max: 4000, step: 1, unit: 'E/m²',
-    kind: 'live', description: 'spawn threshold; below E_cap, and ground at it must pay seed_energy per cell' }),
+    kind: 'live', description: 'spawn threshold; below E_cap, and ground at it must pay grass.seed_energy per cell' }),
   param({ key: 'lambda_max', type: 'number', default: 400, min: 1, max: 5000, step: 1, unit: 'spawns/(m²·s)',
     kind: 'live', description: 'spawn rate at E_cap' }),
   param({ key: 'min_spacing_mm', type: 'number', default: 75, min: 0, max: 400, step: 1, unit: 'mm',
@@ -118,7 +102,12 @@ export class GladeParamError extends Error {
 
 /** @typedef {'walking' | 'standing'} PresetName */
 
-const WALKING = Object.freeze(/** @type {GladeParams} */ (Object.fromEntries(PARAMS.map((spec) => [spec.key, spec.default]))));
+/** The grass values of a preset: the species defaults with its rates. */
+const presetGrass = (name) => Object.freeze({ ...grassDefaults(), ...GRASS_RATES[name] });
+
+const WALKING = Object.freeze(/** @type {GladeParams} */ ({
+  ...Object.fromEntries(PARAMS.map((spec) => [spec.key, spec.default])), grass: presetGrass('walking'),
+}));
 
 /**
  * Operator-switched parameter sets (GL grill G40, G44): walking is the PARAMS defaults, standing overrides only what
@@ -128,7 +117,7 @@ const WALKING = Object.freeze(/** @type {GladeParams} */ (Object.fromEntries(PAR
 export const PRESETS = Object.freeze({
   walking: WALKING,
   standing: Object.freeze({
-    ...WALKING, input_power: 3000, r: 0.25, r_maintain: 0.15, ground_half_life_s: 15, lambda_max: 150,
+    ...WALKING, input_power: 3000, ground_half_life_s: 15, lambda_max: 150, grass: presetGrass('standing'),
   }),
 });
 
@@ -191,7 +180,8 @@ function nearbyDivisors(h, spanX, spanY) {
 }
 
 /**
- * Throws GladeParamError unless `p` holds exactly the PARAMS keys, each valid and all cross rules satisfied.
+ * Throws GladeParamError unless `p` holds exactly the PARAMS keys and `grass`, each valid and all cross rules
+ * satisfied. A grass value the species rejects throws its SpeciesError.
  * @param {Record<string, unknown>} p
  * @param {Arena} arena
  */
@@ -200,7 +190,9 @@ export function validateParams(p, arena) {
     throw new GladeParamError('params', p, 'must be an object holding every Glade parameter');
   }
   for (const key of Object.keys(p)) {
-    if (!SPEC_BY_KEY.has(key)) throw new GladeParamError(key, p[key], 'is not a Glade parameter; remove it');
+    if (key !== 'grass' && !SPEC_BY_KEY.has(key)) {
+      throw new GladeParamError(key, p[key], 'is not a Glade parameter; remove it');
+    }
   }
   for (const spec of PARAMS) {
     if (!(spec.key in p)) {
@@ -208,6 +200,10 @@ export function validateParams(p, arena) {
     }
     checkEntry(spec, p[spec.key]);
   }
+  if (!('grass' in p)) {
+    throw new GladeParamError('grass', undefined, 'is missing; it holds the values of the grass species');
+  }
+  createGrass(/** @type {GladeParams['grass']} */ (p.grass));
 
   const v = /** @type {GladeParams} */ (/** @type {unknown} */ (p));
   const spanX = arena.x[1] - arena.x[0];
@@ -221,9 +217,9 @@ export function validateParams(p, arena) {
     throw new GladeParamError('E_spawn_min', v.E_spawn_min, `must be below E_cap (${v.E_cap})`);
   }
   const cellPayable = v.E_spawn_min * (v.h * v.h) / 1e6;
-  if (cellPayable < v.seed_energy) {
-    throw new GladeParamError('seed_energy', v.seed_energy, `exceeds what one cell at E_spawn_min can pay ` +
-      `(E_spawn_min * h² = ${cellPayable} E); lower seed_energy or raise E_spawn_min or h`);
+  if (cellPayable < v.grass.seed_energy) {
+    throw new GladeParamError('grass.seed_energy', v.grass.seed_energy, `exceeds what one cell at E_spawn_min can pay ` +
+      `(E_spawn_min * h² = ${cellPayable} E); lower grass.seed_energy or raise E_spawn_min or h`);
   }
   const cells = (spanX / v.h) * (spanY / v.h);
   for (const key of /** @type {const} */ (['D', 'D_spill'])) {

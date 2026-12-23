@@ -1,17 +1,18 @@
 // Glade world wiring (BRIEF.md "Runtime"): frame messages, the fixed-step loop, rendering, the panel and keys.
 // Simulation and rendering live in sim/ and render/; this file only connects them.
-import { PRESETS, V_DEAD, defaultParams, switchedParams, validateParams } from './params.mjs';
+import { PRESETS, defaultParams, switchedParams, validateParams } from './params.mjs';
+import { engineInterval } from './sim/plants.mjs';
 import { resetState, resolveFoot, step } from './sim/step.mjs';
+import { createGrass } from './species/grass.mjs';
 import {
-  WIND_MAX_DT_S, clearGrassField, createGrassField, packGrassInstances, stepGrassWind, syncGrassField,
+  WIND_MAX_DT_S, clearGrassField, createGrassField, packLeaves, stepGrassWind, syncGrassField,
 } from './render/grass/field.mjs';
-import { loadVat } from './render/grass/vat.mjs';
-import { assertBakeDeath, checkGrassVat, grassParams } from './render/grass/vat-textures.mjs';
+import { loadLeafAssets } from './render/organ/leaf-assets.mjs';
 import { createRenderer } from './render/renderer.mjs';
 import { createPanel } from './panel.mjs';
 
-/** The grass bake, relative to this module. */
-const BAKE_PATH = 'assets/grass.vat.glb';
+/** The leaf bake and its textures, relative to this module. */
+const ASSETS_PATH = 'assets/organs/';
 /** Time between two readout updates, in ms. */
 const READOUT_INTERVAL_MS = 250;
 /** Shortest interval between two dropped-time warnings, in ms. */
@@ -26,19 +27,14 @@ function showError(err) {
 }
 
 /**
- * The grass bake, checked against the simulation; any failure names the file and the fix.
- * @returns {Promise<import('./render/grass/vat.mjs').Vat>}
+ * Throws unless the textures hold the variants the species' leaves pick from, in the same order.
+ * @param {readonly string[]} species variants of the grass species
+ * @param {readonly string[]} textures variants of variants.json
  */
-async function loadBake() {
-  try {
-    const vat = await loadVat(new URL(BAKE_PATH, import.meta.url).href);
-    checkGrassVat(vat);
-    assertBakeDeath(grassParams(vat).decline.V_DEAD, V_DEAD);
-    return vat;
-  } catch (err) {
-    throw new Error(`glade: cannot use the grass bake ${BAKE_PATH}: ${err instanceof Error ? err.message : err}\n` +
-      'Restore it from git, or re-bake it with the commands in dev/grass-demo.html.', { cause: err });
-  }
+function assertVariants(species, textures) {
+  if (JSON.stringify(species) === JSON.stringify(textures)) return;
+  throw new Error(`glade: species/grass.mjs has the texture variants ${JSON.stringify(species)} but ` +
+    `${ASSETS_PATH}grass_leaf/variants.json lists ${JSON.stringify(textures)}; make the two equal`);
 }
 
 /** @param {EventTarget | null} target */
@@ -50,11 +46,13 @@ async function start() {
 
   /** @type {Readonly<import('./params.mjs').GladeParams>} */
   let params = defaultParams();
+  let species = createGrass(params.grass);
   let sim = resetState(params, arena);
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
-  const vat = await loadBake();
-  const renderer = createRenderer(canvas, arena, vat);
-  const field = createGrassField();
+  const assets = await loadLeafAssets(new URL(ASSETS_PATH, import.meta.url));
+  assertVariants(species.organs.leaf.variants, assets.textures.variants);
+  const renderer = createRenderer(canvas, arena, assets);
+  const field = createGrassField(renderer.maxTextureSize);
   new ResizeObserver(() => renderer.resize()).observe(canvas);
   console.info(`glade: seed ${params.seed}`);
 
@@ -66,11 +64,21 @@ async function start() {
   let windTime = 0;
   let readoutMs = -Infinity;
   let readoutFrames = 0;
-  let loggedCapacity = sim.a.capacity;
+  let loggedCapacity = sim.state.capacity;
   let lastMs = /** @type {number | null} */ (null);
   let owedS = 0;
   let droppedMs = 0;
   let lastWarnMs = -Infinity;
+
+  /**
+   * Makes `nextParams` the live params; the species is rebuilt when its values change, and every living plant goes on
+   * with it.
+   * @param {Readonly<import('./params.mjs').GladeParams>} nextParams
+   */
+  const commit = (nextParams) => {
+    if (nextParams.grass !== params.grass) species = createGrass(nextParams.grass);
+    params = nextParams;
+  };
 
   /**
    * Commits `nextParams` with a fresh glade; owed time and the capacity baseline restart with it, and the grass field
@@ -79,11 +87,12 @@ async function start() {
    */
   const commitReset = (nextParams) => {
     // Built first, so a throw leaves everything as it was.
-    sim = resetState(nextParams, arena);
-    params = nextParams;
+    const next = resetState(nextParams, arena);
+    commit(nextParams);
+    sim = next;
     clearGrassField(field);
     owedS = 0;
-    loggedCapacity = sim.a.capacity;
+    loggedCapacity = sim.state.capacity;
     console.info(`glade: reset, seed ${params.seed}`);
   };
 
@@ -115,7 +124,7 @@ async function start() {
         return;
       }
       if (key === 'foot_role') sighting = null;
-      params = next;
+      commit(next);
     },
   });
 
@@ -129,7 +138,7 @@ async function start() {
     const next = switchedParams(name === presetName ? params : storedPresets[name], params);
     validateParams(next, arena);
     storedPresets[presetName] = params;
-    params = next;
+    commit(next);
     presetName = name;
     panel.reload(name);
     console.info(`glade: preset ${name}`);
@@ -184,12 +193,9 @@ async function start() {
 
   /** @param {import('./sim/field.mjs').Foot} foot */
   const stepOnce = (foot) => {
-    step(sim.a, sim.b, foot, params, sim.scratch);
-    const t = sim.a;
-    sim.a = sim.b;
-    sim.b = t;
-    if (sim.a.capacity > loggedCapacity) {
-      loggedCapacity = sim.a.capacity;
+    step(sim.state, foot, params, species, sim.scratch);
+    if (sim.state.capacity > loggedCapacity) {
+      loggedCapacity = sim.state.capacity;
       console.info(`glade: plant capacity grew to ${loggedCapacity}`);
     }
   };
@@ -219,15 +225,16 @@ async function start() {
       }
       const windStepS = Math.min(frameS, WIND_MAX_DT_S);
       windTime += windStepS;
-      syncGrassField(field, sim.a.plants, sim.a.count, params.size_jitter);
+      syncGrassField(field, sim.state.plants, sim.state.count, params.size_jitter);
       stepGrassWind(field, params, wind, windStepS);
-      packGrassInstances(field, sim.a.plants, params.plant_scale, vat.stageTimes);
-      renderer.render(sim.a, params, field, windTime, { heatmap });
+      packLeaves(field, sim.state.plants, species, engineInterval(params.dt) * params.dt, params.plant_scale);
+      renderer.render(sim.state, params, field, windTime, { heatmap });
 
       readoutFrames++;
       if (nowMs - readoutMs >= READOUT_INTERVAL_MS) {
         if (Number.isFinite(readoutMs)) {
-          panel.readout(sim.a.count, (readoutFrames * 1000) / (nowMs - readoutMs), renderer.gpuMs());
+          panel.readout(sim.state.count, field.leafCount, (readoutFrames * 1000) / (nowMs - readoutMs),
+            renderer.gpuMs());
         }
         readoutMs = nowMs;
         readoutFrames = 0;
@@ -242,7 +249,7 @@ async function start() {
 
   window.__glade = {
     get params() { return params; },
-    get state() { return sim.a; },
+    get state() { return sim.state; },
     get heatmap() { return heatmap; },
     get wind() { return wind; },
     get field() { return field; },

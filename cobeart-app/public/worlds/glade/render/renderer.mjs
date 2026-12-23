@@ -1,14 +1,10 @@
 // Glade WebGL2 renderer (BRIEF.md "Rendering"): the context, an optional blocky energy heatmap and, over it on black,
-// one instanced draw of the grass in the top-down view.
-import { linkProgram } from './gl.mjs';
-import { createGrassRenderer } from './grass/renderer.mjs';
-import { maxModelZ } from './grass/vat-textures.mjs';
+// one instanced draw of the grass leaves in the top-down view.
+import { createGpuTimer, linkProgram } from './gl.mjs';
 import { GRASS_WIND, windUniforms } from './grass/wind.mjs';
+import { createLeafRenderer } from './organ/leaf-renderer.mjs';
 import { HEATMAP_FRAGMENT_SHADER, HEATMAP_VERTEX_SHADER } from './shaders.mjs';
 import { topDownMatrix } from './view.mjs';
-
-/** Depth range above the tallest upright plant, for leaning ones. */
-const LEAN_MARGIN = 1.5;
 
 /** Raised when the browser cannot create a WebGL2 context. */
 export class GladeWebGL2Error extends Error {
@@ -28,7 +24,8 @@ export class GladeWebGL2Error extends Error {
  * @typedef {object} GladeRenderer
  * @property {(state: import('../sim/state.mjs').GladeState, params: import('../params.mjs').GladeParams,
  *   field: import('./grass/field.mjs').GrassField, time: number, options?: RenderOptions) => void} render draws one
- *   frame; `field` holds the packed instances, `time` (s) drives the sway
+ *   frame; `field` holds the packed plant table and leaf records, `time` (s) drives the sway
+ * @property {number} maxTextureSize what createGrassField needs
  * @property {() => number | null} gpuMs newest GPU time of the grass draw, null until one is measured or without the
  *   timer extension
  * @property {() => void} resize matches the drawing buffer to client size x devicePixelRatio
@@ -70,10 +67,10 @@ function uniformLocations(gl, program, names) {
  * Creates the Glade renderer on `canvas`. Throws GladeWebGL2Error when WebGL2 is unavailable.
  * @param {HTMLCanvasElement} canvas
  * @param {import('../params.mjs').Arena} arena bounds in mm, from window.__COBEART_CONFIG__.arena
- * @param {import('./grass/vat.mjs').Vat} vat the grass bake
+ * @param {import('./organ/leaf-assets.mjs').LeafAssets} assets the leaf bake and textures
  * @returns {GladeRenderer}
  */
-export function createRenderer(canvas, arena, vat) {
+export function createRenderer(canvas, arena, assets) {
   assertArena(arena);
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, depth: true });
   if (!gl) {
@@ -104,8 +101,8 @@ export function createRenderer(canvas, arena, vat) {
     }
   }
 
-  const grass = createGrassRenderer(gl, vat);
-  const modelHeightMm = maxModelZ(vat) * 1000;
+  const leaves = createLeafRenderer(gl, assets.vat, assets.textures);
+  const gpuTimer = createGpuTimer(gl);
   /** @type {import('./gl.mjs').ViewWindUniforms} */
   const uniforms = {
     viewProj: new Float32Array(16),
@@ -190,23 +187,24 @@ export function createRenderer(canvas, arena, vat) {
       gl.bindVertexArray(null);
     }
 
-    const nextZMaxMm = modelHeightMm * params.plant_scale * (1 + params.size_jitter) * LEAN_MARGIN;
-    if (nextZMaxMm !== zMaxMm) {
-      zMaxMm = nextZMaxMm;
+    if (field.heightMm !== zMaxMm) {
+      zMaxMm = field.heightMm;
       uniforms.viewProj = topDownMatrix(arena, 1, zMaxMm);
     }
     uniforms.time = time;
-    grass.gpuTimer?.begin();
-    grass.draw(field.instances, field.count, uniforms);
-    grass.gpuTimer?.end();
-    gpuMs = grass.gpuTimer?.poll() ?? gpuMs;
+    leaves.setPlants(field.table);
+    leaves.setLeaves(field.records, field.leafCount);
+    gpuTimer?.begin();
+    leaves.draw(uniforms);
+    gpuTimer?.end();
+    gpuMs = gpuTimer?.poll() ?? gpuMs;
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
     canvas.removeEventListener('webglcontextlost', onContextLost);
-    grass.dispose();
+    leaves.dispose();
     gl.deleteProgram(heatProgram);
     gl.deleteVertexArray(heatVao);
     if (densityTexture) gl.deleteTexture(densityTexture);
@@ -214,5 +212,5 @@ export function createRenderer(canvas, arena, vat) {
   }
 
   resize();
-  return { render, gpuMs: () => gpuMs, resize, dispose };
+  return { render, maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE), gpuMs: () => gpuMs, resize, dispose };
 }

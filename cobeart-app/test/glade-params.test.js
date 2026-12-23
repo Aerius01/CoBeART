@@ -30,15 +30,13 @@ test('foot_role options match the contract role enum', async () => {
   assert.deepEqual(PARAMS.find((s) => s.key === 'foot_role').options, ROLES);
 });
 
-test('PARAMS covers the brief table without plant_max; only h is structural', async () => {
-  const { PARAMS, PLANT_MAX } = await loadParams();
+test('PARAMS covers the brief table without the grass values; only h is structural', async () => {
+  const { PARAMS } = await loadParams();
   assert.deepEqual(PARAMS.map((s) => s.key), [
-    'foot_role', 'h', 'R', 'input_power', 'foot_timeout_ms', 'ground_half_life_s', 'E_cap', 'D', 'D_spill', 'r',
-    'r_maintain', 'decline_rate', 'seed_energy',
+    'foot_role', 'h', 'R', 'input_power', 'foot_timeout_ms', 'ground_half_life_s', 'E_cap', 'D', 'D_spill',
     'E_spawn_min', 'lambda_max', 'min_spacing_mm', 'plant_scale', 'size_jitter', 'wind_speed_mps',
     'wind_direction_deg', 'gust_mps', 'dt', 'max_steps_per_frame', 'seed',
   ]);
-  assert.equal(PLANT_MAX, 1);
   assert.deepEqual(PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key), ['h']);
   for (const spec of PARAMS) {
     assert.ok(['number', 'int', 'enum'].includes(spec.type), spec.key);
@@ -71,10 +69,9 @@ test('each numeric bound validates alone, or fails only on its documented cross 
   const { PARAMS, GladeParamError, validateParams } = await loadParams();
   // Bounds that, with every other parameter at its default, break a cross rule: key:bound -> param named.
   const expected = new Map([
-    ['h:min', 'seed_energy'],
+    ['h:min', 'grass.seed_energy'],
     ['E_cap:min', 'E_spawn_min'],
-    ['seed_energy:max', 'seed_energy'],
-    ['E_spawn_min:min', 'seed_energy'],
+    ['E_spawn_min:min', 'grass.seed_energy'],
     ['E_spawn_min:max', 'E_spawn_min'],
   ]);
   for (const spec of PARAMS.filter((s) => s.type !== 'enum')) {
@@ -91,9 +88,8 @@ test('each numeric bound validates alone, or fails only on its documented cross 
   }
 });
 
-test('V_DEAD, spacing, size and wind hold the brief values; spacing beyond h is valid', async () => {
-  const { PARAMS, V_DEAD, validateParams } = await loadParams();
-  assert.equal(V_DEAD, 0.15);
+test('spacing, size and wind hold the brief values; spacing beyond h is valid', async () => {
+  const { PARAMS, validateParams } = await loadParams();
   for (const [key, def, min, max, step] of [
     ['min_spacing_mm', 75, 0, 400, 1],
     ['plant_scale', 1, 0.1, 5, 0.01],
@@ -114,7 +110,7 @@ test('type and range violations name the parameter', async () => {
     ['R', -1, '[50, 1000]'],
     ['foot_timeout_ms', 60.5, 'integer'],
     ['dt', Number.NaN, 'dt = NaN'],
-    ['r', '0.3', 'r = "0.3"'],
+    ['E_cap', '400', 'E_cap = "400"'],
     ['foot_role', 'left_knee', 'left_foot'],
     ['max_steps_per_frame', 0, '[1, 16]'],
   ]) {
@@ -136,7 +132,7 @@ test('every cross-parameter rule throws with the parameter named', async () => {
   const { validateParams } = await loadParams();
   const cases = [
     [{ E_spawn_min: 400 }, 'E_spawn_min', 'E_cap'],
-    [{ E_spawn_min: 7 }, 'seed_energy', 'E_spawn_min'],
+    [{ E_spawn_min: 7 }, 'grass.seed_energy', 'E_spawn_min'],
     [{ max_steps_per_frame: 0 }, 'max_steps_per_frame', '[1, 16]'],
     [{ h: 35 }, 'h', '6000 x 6000', 'nearby valid values: 25, 30, 40, 50'],
     [{ h: 15, E_spawn_min: 100 }, 'D_spill', 'h = 15 mm', 'dt = ', 'budget 2000000', 'lower D_spill to at most'],
@@ -184,7 +180,8 @@ test('both presets are complete, frozen, valid and share every structural value'
   assert.equal(defaultParams(), PRESETS.walking);
   for (const [name, preset] of Object.entries(PRESETS)) {
     assert.ok(Object.isFrozen(preset), name);
-    assert.deepEqual(Object.keys(preset), PARAMS.map((s) => s.key), name);
+    assert.deepEqual(Object.keys(preset), [...PARAMS.map((s) => s.key), 'grass'], name);
+    assert.ok(Object.isFrozen(preset.grass), name);
     validateParams(preset, ARENA);
   }
   for (const spec of PARAMS.filter((s) => s.kind === 'structural')) {
@@ -204,7 +201,30 @@ test('switchedParams carries foot_role, seed, wind and every structural value fr
     const from = carried.includes(spec.key) ? current : PRESETS.standing;
     assert.equal(result[spec.key], from[spec.key], spec.key);
   }
+  assert.equal(result.grass, PRESETS.standing.grass, 'the grass values come with the preset');
   assert.ok(Object.isFrozen(result));
   assert.notEqual(result, PRESETS.standing);
   assert.equal(current.input_power, 333);
+});
+
+test('each preset holds the grass defaults with its rates', async () => {
+  const { PRESETS } = await loadParams();
+  const { GRASS_RATES, grassDefaults } = await import('../public/worlds/glade/species/grass.mjs');
+  for (const name of ['walking', 'standing']) {
+    assert.deepEqual(PRESETS[name].grass, { ...grassDefaults(), ...GRASS_RATES[name] }, name);
+  }
+});
+
+test('a faulty grass value passes the species error through; missing grass is named', async () => {
+  const { defaultParams, validateParams } = await loadParams();
+  const { SpeciesError } = await import('../public/worlds/glade/engine/species.mjs');
+  const p = defaultParams();
+  const bad = (grass) => ({ ...p, grass: { ...p.grass, ...grass } });
+  assert.throws(() => validateParams(bad({ reserve: 0.02, leaf_cost: 0.05 }), ARENA),
+    (err) => err instanceof SpeciesError && err.field === 'reserve' && err.message.includes('leaf_cost'));
+  assert.throws(() => validateParams(bad({ upkeep: 0 }), ARENA), SpeciesError);
+  assert.throws(() => validateParams(bad({ r: 1 }), ARENA), SpeciesError);
+  const { grass, ...without } = p;
+  assert.ok(grass);
+  await assertParamError(() => validateParams(without, ARENA), 'grass', 'missing');
 });

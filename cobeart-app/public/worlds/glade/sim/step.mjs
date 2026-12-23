@@ -1,21 +1,23 @@
-// Glade simulation step: one fixed tick of the field and plant operators on the double buffer (GL grill G21).
+// Glade simulation step: one fixed tick of the field and plant operators on the state (GL grill G21, GE47).
 // Pure module: no DOM, window or WebGL, so node --test can import it.
 import { createFieldScratch, decay, deposit, diffuse, spill } from './field.mjs';
+import { plantEnergy } from '../engine/plant.mjs';
 import { createPlantScratch, feed, spawn } from './plants.mjs';
-import { cloneInto, createState } from './state.mjs';
+import { createState } from './state.mjs';
 
 /**
- * Per-operator scratch for one grid shape, not double-buffered (G13).
+ * Per-operator scratch for one grid shape, not part of the state (G13).
  * @typedef {object} StepScratch
  * @property {import('./field.mjs').FieldScratch} field
  * @property {import('./plants.mjs').PlantScratch} plants
  */
 
 /**
- * Energy accounting of one step, in E.
+ * Energy accounting of one step, in E. Ground + plantEnergy of all plants + what is held for them changes by
+ * `deposited - decayed - consumed`.
  * @typedef {object} StepStats
  * @property {number} deposited energy the foot added to the ground
- * @property {number} consumed energy that left the system through plants (upkeep and decline)
+ * @property {number} consumed energy that left the system through plants (upkeep, leaf costs and deaths)
  * @property {number} decayed energy that left the ground through its half-life
  * @property {number} spawned plants appended this step
  */
@@ -26,10 +28,8 @@ import { cloneInto, createState } from './state.mjs';
  */
 
 /**
- * The two double-buffered states and their shared scratch.
- * @typedef {object} SimBuffers
- * @property {import('./state.mjs').GladeState} a
- * @property {import('./state.mjs').GladeState} b
+ * @typedef {object} Simulation
+ * @property {import('./state.mjs').GladeState} state
  * @property {StepScratch} scratch
  */
 
@@ -43,50 +43,45 @@ export function createStepScratch(grid, capacity) {
 }
 
 /**
- * One step: copies `prev` into `next`, then runs deposit, diffuse, spill, decay, feed and spawn on `next`.
- * `prev` is never modified.
- * @param {import('./state.mjs').GladeState} prev
- * @param {import('./state.mjs').GladeState} next overwritten
+ * One step on `state`, changed in place: deposit, diffuse, spill, decay, feed and spawn.
+ * @param {import('./state.mjs').GladeState} state
  * @param {import('./field.mjs').Foot} foot
  * @param {import('../params.mjs').GladeParams} params
+ * @param {import('../engine/species.mjs').Species} species built from `params.grass`
  * @param {StepScratch} scratch
  * @returns {StepStats}
  */
-export function step(prev, next, foot, params, scratch) {
-  if (prev === next) {
-    throw new Error('step: prev and next are the same state; pass the two buffers from resetState and swap them');
-  }
-  cloneInto(prev, next);
-  const deposited = deposit(next.grid, foot, params, scratch.field);
-  diffuse(next.grid, params, scratch.field);
-  spill(next.grid, params, scratch.field);
-  const decayed = decay(next.grid, params);
-  const consumed = feed(next, params, scratch.plants);
-  const spawned = spawn(next, params, scratch.plants);
+export function step(state, foot, params, species, scratch) {
+  const deposited = deposit(state.grid, foot, params, scratch.field);
+  diffuse(state.grid, params, scratch.field);
+  spill(state.grid, params, scratch.field);
+  const decayed = decay(state.grid, params);
+  const consumed = feed(state, params, species, scratch.plants);
+  const spawned = spawn(state, params, species, scratch.plants);
   return { deposited, consumed, spawned, decayed };
 }
 
 /**
- * Two fresh states seeded from `params.seed` plus their scratch; for start, `R` and structural edits.
+ * A fresh state seeded from `params.seed` plus its scratch; for start, `R` and structural edits.
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../params.mjs').Arena} arena
- * @returns {SimBuffers}
+ * @returns {Simulation}
  */
 export function resetState(params, arena) {
-  const a = createState(params, arena);
-  const b = createState(params, arena);
-  return { a, b, scratch: createStepScratch(a.grid, a.capacity) };
+  const state = createState(params, arena);
+  return { state, scratch: createStepScratch(state.grid, state.capacity) };
 }
 
 /**
- * Energy stored in the live plants, in E.
+ * Energy stored in the plants and held for them, in E.
  * @param {import('./state.mjs').GladeState} state
+ * @param {import('../engine/species.mjs').Species} species
  * @returns {number}
  */
-export function totalPlantEnergy(state) {
-  const { energy } = state.plants;
+export function totalPlantEnergy(state, species) {
+  const { plant, held } = state.plants;
   let sum = 0;
-  for (let i = 0; i < state.count; i++) sum += energy[i];
+  for (let i = 0; i < state.count; i++) sum += plantEnergy(plant[i], species)[0] + held[i];
   return sum;
 }
 

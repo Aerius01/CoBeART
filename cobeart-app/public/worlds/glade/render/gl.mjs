@@ -176,7 +176,8 @@ export function captureVertices(gl, { feedback, buffer, vertexCount, instanceCou
  * @typedef {object} GpuTimer
  * @property {() => void} begin starts timing the next GL commands (no-op while a query is open)
  * @property {() => void} end
- * @property {() => number | null} poll the oldest finished measurement in ms, or null when none is ready
+ * @property {() => number | null} poll takes every finished measurement and returns the latest valid one in ms, or
+ *   null when there is none
  */
 
 /**
@@ -204,15 +205,15 @@ export function createGpuTimer(gl) {
     },
     poll() {
       const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT);
-      while (pending.length) {
-        const query = pending[0];
-        if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return null;
-        pending.shift();
+      let latest = null;
+      // Queries finish in order, so the first unfinished one ends the drain.
+      while (pending.length && gl.getQueryParameter(pending[0], gl.QUERY_RESULT_AVAILABLE)) {
+        const query = /** @type {WebGLQuery} */ (pending.shift());
         const ns = gl.getQueryParameter(query, gl.QUERY_RESULT);
         gl.deleteQuery(query);
-        if (!disjoint) return ns / 1e6;
+        if (!disjoint) latest = ns / 1e6;
       }
-      return null;
+      return latest;
     },
   };
 }

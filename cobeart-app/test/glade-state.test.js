@@ -14,16 +14,6 @@ const freshState = async (overrides = {}) => {
   return createState({ ...defaultParams(), ...overrides }, ARENA);
 };
 
-/** Appends `n` plants with ascending ids and recognisable field values (test helper, writes `state`). */
-const addPlants = (state, n) => {
-  const p = state.plants;
-  for (let k = 0; k < n; k++) {
-    const i = state.count++;
-    p.x[i] = i; p.y[i] = -i; p.energy[i] = 0.5; p.id[i] = state.nextId++; p.seed[i] = 7 * i;
-    p.peak[i] = i % 3 === 0 ? 1 : 0.75;
-  }
-};
-
 test('seed 1 gives a stable sequence; the same seed repeats it, another differs', async () => {
   const { seedRng, nextU32 } = await loadRng();
   const draw = (seed, n) => {
@@ -57,18 +47,17 @@ test('seedRng rejects a seed outside the uint32 range', async () => {
 });
 
 test('createState builds an empty 120 x 120 grid and pool, seeded from params.seed', async () => {
-  const { INITIAL_CAPACITY } = await loadState();
+  const { INITIAL_CAPACITY, TYPED_KEYS } = await loadState();
   const { seedRng } = await loadRng();
   const s = await freshState();
   assert.deepEqual([s.grid.nx, s.grid.ny, s.grid.h, s.grid.x0, s.grid.y0], [120, 120, 50, -3000, -3000]);
   assert.equal(s.grid.density.length, 120 * 120);
   assert.ok(s.grid.density.every((d) => d === 0));
   assert.equal(s.capacity, INITIAL_CAPACITY);
-  assert.equal(s.count, 0);
-  assert.equal(s.nextId, 0);
-  assert.deepEqual(Object.keys(s.plants), ['x', 'y', 'energy', 'peak', 'id', 'seed']);
-  assert.ok(s.plants.peak instanceof Float32Array);
-  for (const arr of Object.values(s.plants)) assert.equal(arr.length, INITIAL_CAPACITY);
+  assert.deepEqual([s.count, s.nextId, s.tick], [0, 0, 0]);
+  assert.deepEqual(Object.keys(s.plants).sort(), [...TYPED_KEYS, 'plant'].sort());
+  assert.deepEqual(s.plants.plant, []);
+  for (const key of TYPED_KEYS) assert.equal(s.plants[key].length, INITIAL_CAPACITY, key);
   assert.deepEqual([...s.rng], [...seedRng(1)]);
 });
 
@@ -146,73 +135,31 @@ test('bilinear on a 1 x N grid keeps every index in the single row', async () =>
   assert.ok(Math.abs(weightOn(out, 1) - 0.5) < 1e-12 && Math.abs(weightOn(out, 2) - 0.5) < 1e-12);
 });
 
-test('ensureCapacity doubles, keeps the live prefix in id order and the state object', async () => {
-  const { ensureCapacity, INITIAL_CAPACITY } = await loadState();
+test('ensureCapacity doubles, keeps every per-slot value of the live plants and the state object', async () => {
+  const { ensureCapacity, INITIAL_CAPACITY, TYPED_KEYS } = await loadState();
   const s = await freshState();
-  addPlants(s, 10);
+  TYPED_KEYS.forEach((key, k) => {
+    for (let i = 0; i < 10; i++) s.plants[key][i] = 100 * k + i;
+  });
+  const refs = Array.from({ length: 10 }, (_, i) => ({ i }));
+  s.plants.plant.push(...refs);
+  s.count = 10;
   const oldX = s.plants.x;
-  assert.equal(ensureCapacity(s, INITIAL_CAPACITY, s.count), s);
+  assert.equal(ensureCapacity(s, INITIAL_CAPACITY), s);
   assert.equal(s.plants.x, oldX, 'no reallocation when the capacity suffices');
-  assert.equal(ensureCapacity(s, INITIAL_CAPACITY * 2 + 1, s.count), s);
+  assert.equal(ensureCapacity(s, INITIAL_CAPACITY * 2 + 1), s);
   assert.equal(s.capacity, INITIAL_CAPACITY * 4);
-  for (const arr of Object.values(s.plants)) assert.equal(arr.length, INITIAL_CAPACITY * 4);
-  assert.deepEqual([...s.plants.id.subarray(0, 10)], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  assert.deepEqual([...s.plants.seed.subarray(0, 10)], [0, 7, 14, 21, 28, 35, 42, 49, 56, 63]);
-  assert.deepEqual([...s.plants.peak.subarray(0, 4)], [1, 0.75, 0.75, 1]);
+  TYPED_KEYS.forEach((key, k) => {
+    assert.equal(s.plants[key].length, INITIAL_CAPACITY * 4, key);
+    assert.deepEqual([...s.plants[key].subarray(0, 10)], Array.from({ length: 10 }, (_, i) => 100 * k + i), key);
+  });
+  assert.ok(s.plants.plant.every((plant, i) => plant === refs[i]));
   assert.equal(s.count, 10);
 });
 
-test('ensureCapacity keeps the explicit live prefix even when count is stale', async () => {
-  const { ensureCapacity, INITIAL_CAPACITY } = await loadState();
+test('ensureCapacity rejects an invalid size', async () => {
+  const { ensureCapacity } = await loadState();
   const s = await freshState();
-  addPlants(s, 100);
-  s.count = 3; // stale, as in a next buffer mid-step
-  ensureCapacity(s, INITIAL_CAPACITY + 1, 100);
-  assert.deepEqual([...s.plants.id.subarray(0, 100)], Array.from({ length: 100 }, (_, i) => i));
-  assert.deepEqual([...s.plants.x.subarray(0, 100)], Array.from({ length: 100 }, (_, i) => i));
-});
-
-test('ensureCapacity rejects invalid needed and live', async () => {
-  const { ensureCapacity, INITIAL_CAPACITY } = await loadState();
-  const s = await freshState();
-  assert.throws(() => ensureCapacity(s, -1, 0), RangeError);
-  assert.throws(() => ensureCapacity(s, 1.5, 0), RangeError);
-  assert.throws(() => ensureCapacity(s, 10, -1), RangeError);
-  assert.throws(() => ensureCapacity(s, 10, INITIAL_CAPACITY + 1), /live 4097/);
-});
-
-test('cloneInto copies density, the pool prefix, count, nextId and rng, growing dst', async () => {
-  const { cloneInto, ensureCapacity, INITIAL_CAPACITY } = await loadState();
-  const src = await freshState({ seed: 9 });
-  const dst = await freshState();
-  ensureCapacity(src, INITIAL_CAPACITY + 1, 0);
-  addPlants(src, 5);
-  src.grid.density[17] = 3.5;
-  assert.equal(cloneInto(src, dst), dst);
-  assert.equal(dst.capacity, src.capacity);
-  assert.equal(dst.count, 5);
-  assert.equal(dst.nextId, 5);
-  assert.deepEqual([...dst.rng], [...src.rng]);
-  assert.equal(dst.grid.density[17], 3.5);
-  for (const key of Object.keys(src.plants)) {
-    assert.deepEqual([...dst.plants[key].subarray(0, 5)], [...src.plants[key].subarray(0, 5)], key);
-    assert.notEqual(dst.plants[key], src.plants[key], `${key} must be a copy, not shared`);
-  }
-  assert.notEqual(dst.grid.density, src.grid.density);
-  assert.notEqual(dst.rng, src.rng);
-});
-
-test('cloneInto throws on a grid shape mismatch, naming both shapes', async () => {
-  const { cloneInto } = await loadState();
-  const a = await freshState({ h: 50 });
-  const b = await freshState({ h: 25 });
-  assert.throws(() => cloneInto(a, b), /src 120x120 at h 50, dst 240x240 at h 25/);
-});
-
-test('cloneInto throws on a grid origin mismatch, naming both origins', async () => {
-  const { createState, cloneInto } = await loadState();
-  const { defaultParams } = await loadParams();
-  const a = createState(defaultParams(), ARENA);
-  const b = createState(defaultParams(), { x: [0, 6000], y: [-3000, 3000], z: [0, 2500] });
-  assert.throws(() => cloneInto(a, b), /src \(-3000, -3000\) mm, dst \(0, -3000\) mm/);
+  assert.throws(() => ensureCapacity(s, -1), RangeError);
+  assert.throws(() => ensureCapacity(s, 1.5), RangeError);
 });

@@ -1,16 +1,16 @@
-// Glade plants: upkeep and growth feeding, decline, death, removal and spawning (BRIEF.md sections 3, 4).
-// Operators mutate only the state they are handed, which the step has already filled with cloneInto (GL grill G11).
-import { PLANT_MAX, V_DEAD } from '../params.mjs';
+// Glade plants: feeding, engine steps, removal and spawning (BRIEF.md sections 3, 4). Operators change the state they
+// are handed in place.
+import { createPlant, livingSize, stepPlant } from '../engine/plant.mjs';
 import { nextFloat, nextU32 } from './rng.mjs';
-import { bilinear, cellOf, createBilinear, ensureCapacity } from './state.mjs';
+import { TYPED_KEYS, bilinear, cellOf, createBilinear, ensureCapacity } from './state.mjs';
 
-/** Relative tolerance under which a bilinear draw counts as the full ask (weights sum to 1 only to rounding). */
-const FULL_DEMAND_TOLERANCE = 1e-9;
+/** Engine steps a plant takes per second, rounded to a whole number of simulation steps. */
+const PLANT_STEPS_PER_S = 6;
 
 /**
- * Per-module scratch (G13), not double-buffered. The bucket index lists the pool slots per cell (counting sort of
- * the stored Float32 positions); `spawned` holds the slot of the plant a cell spawned this step, or -1.
- * `missedUpkeep` carries each plant's unmet upkeep from feed's first pass to its second.
+ * Per-module scratch (G13). The bucket index lists the pool slots per cell (counting sort of the stored Float32
+ * positions); `spawned` holds the slot of the plant a cell spawned this step, or -1. `upkeepDrawn` carries what each
+ * plant drew for upkeep from feed's first pass to its second.
  * @typedef {object} PlantScratch
  * @property {number} nx grid shape the scratch was built for
  * @property {number} ny
@@ -19,7 +19,7 @@ const FULL_DEMAND_TOLERANCE = 1e-9;
  * @property {Int32Array} cellItems pool slots grouped by cell, length >= the pool capacity
  * @property {Int32Array} plantCell cell of each pool slot while building the index, same length as cellItems
  * @property {Int32Array} spawned per cell: the pool slot spawned there this step, or -1
- * @property {Float64Array} missedUpkeep per pool slot: E of upkeep the ground could not serve this step
+ * @property {Float64Array} upkeepDrawn per pool slot: E
  */
 
 /**
@@ -40,9 +40,16 @@ export function createPlantScratch(grid, capacity) {
     cellItems: new Int32Array(capacity),
     plantCell: new Int32Array(capacity),
     spawned: new Int32Array(cells),
-    missedUpkeep: new Float64Array(capacity),
+    upkeepDrawn: new Float64Array(capacity),
   };
 }
+
+/**
+ * Simulation steps between two engine steps of a plant.
+ * @param {number} dt s
+ * @returns {number}
+ */
+export const engineInterval = (dt) => Math.max(1, Math.round(1 / (PLANT_STEPS_PER_S * dt)));
 
 /** @param {import('./state.mjs').Grid} grid @returns {number} cell area in m² */
 const cellArea = (grid) => (grid.h * grid.h) / 1e6;
@@ -80,71 +87,94 @@ export function drawAt(grid, x, y, amount, bil) {
 }
 
 /**
- * Feeding (G36 to G38, G43). Pass 1 serves every plant's upkeep `r_maintain * dt` oldest first (pool order), consumed;
- * pass 2 serves every plant's growth `min(r * dt, PLANT_MAX - energy)` oldest first, stored 1:1. Then each plant
- * declines by `decline_rate * dt` times its missed fraction: of upkeep and growth while young, of upkeep only once
- * mature (`peak >= PLANT_MAX`), so a mature plant short of growth holds. `peak` follows the highest stored energy. A
- * plant at `energy <= V_DEAD * peak` at the start of the step is dead: it skips both draws and loses
- * `decline_rate * dt`. Plants at energy 0 are removed by order-preserving compaction. Writes `state` (density, pool,
- * count) and `scratch.missedUpkeep`.
+ * The two draws of one simulation step (GE48), each oldest first: the upkeep of every plant's living leaves, then what
+ * fills its estimated reserve, together at most `absorb_max * dt`. A dead plant (no living leaf) draws nothing. What
+ * is drawn is held for the plant.
  * @param {import('./state.mjs').GladeState} state
- * @param {import('../params.mjs').GladeParams} params
+ * @param {number} dt s
+ * @param {import('../engine/species.mjs').Species} species
  * @param {PlantScratch} scratch
- * @returns {number} E that left the system (upkeep plus decline), from the stored Float32 energies
  */
-export function feed(state, params, scratch) {
-  const { grid, plants } = state;
-  const { x, y, energy, peak, id, seed } = plants;
-  const count = state.count;
-  if (scratch.missedUpkeep.length < state.capacity) scratch.missedUpkeep = new Float64Array(state.capacity);
-  const { missedUpkeep, bil } = scratch;
-  const upkeep = params.r_maintain * params.dt;
-  const growthRate = params.r * params.dt;
-  const declineStep = params.decline_rate * params.dt;
-  let consumed = 0;
+function draw(state, dt, species, scratch) {
+  const { grid, count } = state;
+  const { x, y, held, size, reserve } = state.plants;
+  if (scratch.upkeepDrawn.length < state.capacity) scratch.upkeepDrawn = new Float64Array(state.capacity);
+  const { upkeepDrawn, bil } = scratch;
+  const upkeep = species.organs.leaf.upkeep[0] * dt;
+  const absorb = species.absorb_max[0] * dt;
+  const reserveMax = species.reserve_max[0];
 
   for (let i = 0; i < count; i++) {
-    if (energy[i] <= V_DEAD * peak[i]) continue;
-    const taken = drawAt(grid, x[i], y[i], upkeep, bil);
-    consumed += taken;
-    const missed = upkeep - taken;
-    missedUpkeep[i] = missed > upkeep * FULL_DEMAND_TOLERANCE ? missed : 0;
+    if (size[i] === 0) continue;
+    const taken = drawAt(grid, x[i], y[i], Math.min(upkeep * size[i], absorb), bil);
+    upkeepDrawn[i] = taken;
+    held[i] += taken;
   }
-
-  // Decline touches no ground, so applying it right after a plant's growth draw equals applying it after the pass.
-  // Compaction only writes slots below i, so slot i is still this plant's when it is read.
-  let write = 0;
   for (let i = 0; i < count; i++) {
-    const before = energy[i];
-    const high = peak[i];
-    const dead = before <= V_DEAD * high;
-    const growth = dead ? 0 : Math.min(growthRate, PLANT_MAX - before);
-    let taken = 0;
-    let missedGrowth = 0;
-    if (growth > 0) {
-      taken = drawAt(grid, x[i], y[i], growth, bil);
-      if (growth - taken > growth * FULL_DEMAND_TOLERANCE) missedGrowth = growth - taken;
-    }
-    let missedFraction = 1;
-    if (!dead) {
-      missedFraction = high >= PLANT_MAX
-        ? missedUpkeep[i] / upkeep
-        : (missedUpkeep[i] + missedGrowth) / (upkeep + growth);
-    }
-    const stored = Math.fround(Math.min(PLANT_MAX, Math.max(0, before + taken - declineStep * missedFraction)));
-    consumed += taken - (stored - before);
-    if (stored <= 0) continue;
+    if (size[i] === 0) continue;
+    const need = upkeep * size[i];
+    const ask = Math.min(absorb - Math.min(need, absorb), reserveMax - reserve[i]);
+    const taken = ask > 0 ? drawAt(grid, x[i], y[i], ask, bil) : 0;
+    held[i] += taken;
+    reserve[i] = Math.max(0, reserve[i] + upkeepDrawn[i] + taken - need);
+  }
+}
+
+/**
+ * Gives every plant whose turn it is its engine step, with the energy held for it and the time it is owed.
+ * @param {import('./state.mjs').GladeState} state
+ * @param {number} dt s
+ * @param {import('../engine/species.mjs').Species} species
+ * @returns {number} E consumed by the plants
+ */
+function stepDue(state, dt, species) {
+  const { plant, id, held, owed, size, reserve } = state.plants;
+  const n = engineInterval(dt);
+  let consumed = 0;
+  for (let i = 0; i < state.count; i++) {
+    owed[i] += dt;
+    if ((id[i] + state.tick) % n !== 0) continue;
+    consumed += stepPlant(plant[i], species, [held[i]], owed[i]).consumed[0];
+    held[i] = 0;
+    owed[i] = 0;
+    size[i] = livingSize(plant[i]);
+    reserve[i] = plant[i].reserve[0];
+  }
+  return consumed;
+}
+
+/** Drops the plants that are gone, keeping the order of the others. */
+function removeGone(state) {
+  const pool = state.plants;
+  const { plant } = pool;
+  let write = 0;
+  for (let i = 0; i < state.count; i++) {
+    if (plant[i].gone) continue;
     if (write !== i) {
-      x[write] = x[i];
-      y[write] = y[i];
-      id[write] = id[i];
-      seed[write] = seed[i];
+      for (const key of TYPED_KEYS) pool[key][write] = pool[key][i];
+      plant[write] = plant[i];
     }
-    peak[write] = Math.max(high, stored);
-    energy[write] = stored;
     write++;
   }
+  // The dropped plants must not stay referenced.
+  plant.length = write;
   state.count = write;
+}
+
+/**
+ * One step of feeding: the draws, the engine steps that are due (every plant takes one each `engineInterval(dt)`
+ * steps, staggered by `id`), then the removal of gone plants. Advances `state.tick`.
+ * @param {import('./state.mjs').GladeState} state
+ * @param {import('../params.mjs').GladeParams} params
+ * @param {import('../engine/species.mjs').Species} species
+ * @param {PlantScratch} scratch
+ * @returns {number} E that left the system
+ */
+export function feed(state, params, species, scratch) {
+  state.tick++;
+  draw(state, params.dt, species, scratch);
+  const consumed = stepDue(state, params.dt, species);
+  removeGone(state);
   return consumed;
 }
 
@@ -219,13 +249,15 @@ function tooClose(state, scratch, ix, iy, px, py, spacing) {
  * Spawning (BRIEF.md section 4, G17): cells in index order; a cell above E_spawn_min draws one float against
  * p = 1 - exp(-lambda * h² * dt), with lambda ramping linearly to lambda_max at E_cap. A hit draws a uniform position
  * in the cell, is rejected (no charge) within min_spacing_mm of another plant, and spawns only if its own
- * cell can pay seed_energy. New plants are appended with nextId. Writes `state` and `scratch`.
+ * cell can pay grass.seed_energy, which the new plant starts with. New plants are appended with nextId. Writes `state`
+ * and `scratch`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
+ * @param {import('../engine/species.mjs').Species} species
  * @param {PlantScratch} scratch
  * @returns {number} plants spawned
  */
-export function spawn(state, params, scratch) {
+export function spawn(state, params, species, scratch) {
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0, density } = grid;
   const cells = nx * ny;
@@ -236,7 +268,7 @@ export function spawn(state, params, scratch) {
 
   const area = cellArea(grid);
   const { E_spawn_min: eMin, E_cap: eCap, lambda_max: lambdaMax, dt, min_spacing_mm: spacing } = params;
-  const seedEnergy = Math.fround(params.seed_energy);
+  const seedEnergy = params.grass.seed_energy;
   const seedDensity = seedEnergy / area;
   let spawned = 0;
   // The bucket index is built when the first candidate reaches the spacing check, before any spawn this step,
@@ -262,14 +294,19 @@ export function spawn(state, params, scratch) {
     if (density[c] < seedDensity) continue;
     density[c] -= seedDensity;
     const i = state.count;
-    ensureCapacity(state, i + 1, i);
-    const plants = state.plants;
-    plants.x[i] = px;
-    plants.y[i] = py;
-    plants.energy[i] = seedEnergy;
-    plants.peak[i] = seedEnergy;
-    plants.id[i] = state.nextId;
-    plants.seed[i] = nextU32(rng, rng);
+    ensureCapacity(state, i + 1);
+    const pool = state.plants;
+    const seed = nextU32(rng, rng);
+    const plant = createPlant(species, seed, [seedEnergy]);
+    pool.x[i] = px;
+    pool.y[i] = py;
+    pool.id[i] = state.nextId;
+    pool.seed[i] = seed;
+    pool.plant[i] = plant;
+    pool.held[i] = 0;
+    pool.owed[i] = 0;
+    pool.size[i] = livingSize(plant);
+    pool.reserve[i] = plant.reserve[0];
     state.nextId++;
     state.count = i + 1;
     scratch.spawned[c] = i;

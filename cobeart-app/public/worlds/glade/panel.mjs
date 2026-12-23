@@ -2,9 +2,11 @@
 // The controls are bound to a candidate copy, since lil-gui writes into its object on every drag tick; a value
 // reaches the live params only after validateParams accepts it. Live keys commit on change while valid and snap
 // back on finish when invalid; structural keys (they reset the glade) commit on finish only.
-// The readout (plant count, frame rate, GPU time) shows and hides with the panel.
+// The grass species' values sit in a folder `grass`. The readout (plants, leaves, frame rate, GPU time) shows and
+// hides with the panel.
 import GUI from './vendor/lil-gui.esm.min.js';
 import { PARAMS, validateParams } from './params.mjs';
+import { GRASS_VALUES } from './species/grass.mjs';
 
 /** Number ranges wider than this get a plain number box instead of a slider (e.g. `seed`). */
 const MAX_SLIDER_SPAN = 1e6;
@@ -25,8 +27,8 @@ const MAX_SLIDER_SPAN = 1e6;
  * @typedef {object} Panel
  * @property {(visible: boolean) => void} show
  * @property {() => boolean} visible
- * @property {(plants: number, fps: number, gpuMs: number | null) => void} readout writes the readout; a null `gpuMs`
- *   (no timer extension, or nothing measured yet) leaves the GPU part out
+ * @property {(plants: number, leaves: number, fps: number, gpuMs: number | null) => void} readout writes the readout;
+ *   a null `gpuMs` (no timer extension, or nothing measured yet) leaves the GPU part out
  * @property {(presetName: import('./params.mjs').PresetName) => void} reload re-reads every control from the committed params and shows the
  *   preset name, discarding unapplied candidate values and any shown error
  */
@@ -43,8 +45,10 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
   errorBox.hidden = true;
   gui.domElement.insertBefore(errorBox, gui.domElement.children[1] ?? null);
 
+  // Controls write into these copies on every drag tick; the committed params are frozen.
   /** @type {Record<string, unknown>} */
   const candidate = { ...getParams() };
+  const grassCandidate = /** @type {Record<string, number>} */ ({ ...getParams().grass });
 
   /** @param {unknown} err */
   const showError = (err) => {
@@ -54,15 +58,42 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
   const clearError = () => { errorBox.hidden = true; };
 
   /**
-   * Validates the committed params with `key` set to the candidate's value and commits them; null on success.
-   * @param {string} key
+   * @typedef {object} Field
+   * @property {string} key as `apply` receives it
+   * @property {() => unknown} committed the live value
+   * @property {() => unknown} wanted the control's value
+   * @property {() => object} next the committed params with the control's value
+   * @property {() => void} restore puts the live value back into the control's object
+   */
+
+  /** @param {string} key a PARAMS key @returns {Field} */
+  const paramField = (key) => ({
+    key,
+    committed: () => getParams()[key],
+    wanted: () => candidate[key],
+    next: () => ({ ...getParams(), [key]: candidate[key] }),
+    restore: () => { candidate[key] = getParams()[key]; },
+  });
+
+  /** @param {string} key a GRASS_VALUES key @returns {Field} */
+  const grassField = (key) => ({
+    key: `grass.${key}`,
+    committed: () => getParams().grass[key],
+    wanted: () => grassCandidate[key],
+    next: () => ({ ...getParams(), grass: Object.freeze({ ...getParams().grass, [key]: grassCandidate[key] }) }),
+    restore: () => { grassCandidate[key] = getParams().grass[key]; },
+  });
+
+  /**
+   * Validates and commits the params with the field's new value; null on success.
+   * @param {Field} field
    * @returns {unknown} the error, or null
    */
-  const tryCommit = (key) => {
+  const tryCommit = (field) => {
     try {
-      const next = Object.freeze({ ...getParams(), [key]: candidate[key] });
+      const next = Object.freeze(field.next());
       validateParams(next, arena);
-      apply(next, key);
+      apply(next, field.key);
       clearError();
       return null;
     } catch (err) {
@@ -71,15 +102,33 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
   };
 
   /**
-   * @param {string} key
+   * @param {Field} field
    * @param {{ updateDisplay(): unknown }} controller lil-gui controller
    * @param {unknown} err
    */
-  const reject = (key, controller, err) => {
-    console.error(`glade panel: rejected ${key}: ${err instanceof Error ? err.message : String(err)}`);
+  const reject = (field, controller, err) => {
+    console.error(`glade panel: rejected ${field.key}: ${err instanceof Error ? err.message : String(err)}`);
     showError(err);
-    candidate[key] = getParams()[key];
+    field.restore();
     controller.updateDisplay();
+  };
+
+  /**
+   * @param {any} controller lil-gui controller
+   * @param {Field} field
+   * @param {boolean} live whether valid values apply while dragging or typing
+   */
+  const connect = (controller, field, live) => {
+    // Invalid values wait for the finish to be rejected.
+    if (live) controller.onChange(() => { tryCommit(field); });
+    controller.onFinishChange(() => {
+      if (field.wanted() === field.committed()) {
+        clearError();
+        return;
+      }
+      const err = tryCommit(field);
+      if (err !== null) reject(field, controller, err);
+    });
   };
 
   // Not a PARAMS entry: the dropdown is bound to its own object, so it never reaches the candidate.
@@ -115,20 +164,14 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
     const unit = spec.unit ? ` (${spec.unit})` : '';
     controller.name(structural ? `${spec.key} ⟳` : spec.key);
     controller.domElement.title = `${spec.description}${unit}${structural ? '; resets the glade' : ''}`;
+    connect(controller, paramField(spec.key), !structural);
+  }
 
-    const ctl = controller;
-    if (!structural) {
-      // While dragging or typing, valid values apply at once; invalid ones wait for the finish to be rejected.
-      ctl.onChange(() => { tryCommit(spec.key); });
-    }
-    ctl.onFinishChange(() => {
-      if (candidate[spec.key] === getParams()[spec.key]) {
-        clearError();
-        return;
-      }
-      const err = tryCommit(spec.key);
-      if (err !== null) reject(spec.key, ctl, err);
-    });
+  const grassFolder = gui.addFolder('grass');
+  for (const spec of GRASS_VALUES) {
+    const controller = grassFolder.add(grassCandidate, spec.key, spec.min, spec.max, spec.step);
+    controller.domElement.title = `${spec.description}${spec.unit ? ` (${spec.unit})` : ''}`;
+    connect(controller, grassField(spec.key), true);
   }
 
   let shown = false;
@@ -141,12 +184,13 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
       readout.hidden = !visible;
     },
     visible() { return shown; },
-    readout(plants, fps, gpuMs) {
+    readout(plants, leaves, fps, gpuMs) {
       const gpu = gpuMs === null ? '' : ` · ${gpuMs.toFixed(1)} ms GPU`;
-      readout.textContent = `${plants} plants · ${fps.toFixed(0)} fps${gpu}`;
+      readout.textContent = `${plants} plants · ${leaves} leaves · ${fps.toFixed(0)} fps${gpu}`;
     },
     reload(presetName) {
       Object.assign(candidate, getParams());
+      Object.assign(grassCandidate, getParams().grass);
       committedPreset = presetName;
       presetState.preset = presetName;
       for (const controller of gui.controllersRecursive()) controller.updateDisplay();

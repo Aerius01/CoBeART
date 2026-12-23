@@ -1,5 +1,5 @@
 // Glade simulation state: the energy grid, the struct-of-arrays plant pool and the RNG (GL grill G1, G3, G9, G10).
-// The loop double-buffers two states; functions write only into the state they are given as output.
+// There is one state, which the step operators change in place (GE47).
 import { validateParams } from '../params.mjs';
 import { RNG_WORDS, seedRng } from './rng.mjs';
 
@@ -19,21 +19,25 @@ export const INITIAL_CAPACITY = 4096;
 /**
  * Plant pool in struct-of-arrays layout; slots [0, count) are live and in ascending `id` order.
  * @typedef {object} PlantPool
- * @property {Float32Array} x position in mm
+ * @property {Float32Array} x position in mm, where the plant was sown (GE46)
  * @property {Float32Array} y position in mm
- * @property {Float32Array} energy internal energy in [0, PLANT_MAX]
- * @property {Float32Array} peak highest energy reached, never falls; a plant is mature once it is PLANT_MAX
  * @property {Uint32Array} id birth order, ascending through the pool
  * @property {Uint32Array} seed per-plant randomness
+ * @property {import('../engine/plant.mjs').Plant[]} plant the engine plant of each slot; its length is `count`
+ * @property {Float64Array} held E drawn from the ground since the plant's last engine step
+ * @property {Float64Array} owed s passed since the plant's last engine step
+ * @property {Float64Array} size living size in full-size leaves, as of the last engine step; 0 for a dead plant
+ * @property {Float64Array} reserve estimated reserve in E, re-read from the plant at each engine step
  */
 
 /**
  * @typedef {object} GladeState
  * @property {Grid} grid
  * @property {PlantPool} plants
- * @property {number} capacity length of every pool array
+ * @property {number} capacity length of every typed pool array
  * @property {number} count live plants
  * @property {number} nextId id of the next plant to spawn
+ * @property {number} tick feeds done, which decides whose turn it is to take an engine step
  * @property {Uint32Array} rng sfc32 state (RNG_WORDS words)
  */
 
@@ -44,32 +48,23 @@ export const INITIAL_CAPACITY = 4096;
  * @property {Float64Array} weight four weights
  */
 
-/** Keys of the PlantPool arrays. */
-const POOL_KEYS = /** @type {readonly (keyof PlantPool)[]} */ (
-  Object.freeze(['x', 'y', 'energy', 'peak', 'id', 'seed']));
+/** The typed arrays of the pool; `plant` is a plain array beside them. */
+export const TYPED_KEYS = Object.freeze(/** @type {const} */ (
+  ['x', 'y', 'id', 'seed', 'held', 'owed', 'size', 'reserve']));
 
 /** @param {number} capacity @returns {PlantPool} */
 function allocatePool(capacity) {
   return {
     x: new Float32Array(capacity),
     y: new Float32Array(capacity),
-    energy: new Float32Array(capacity),
-    peak: new Float32Array(capacity),
     id: new Uint32Array(capacity),
     seed: new Uint32Array(capacity),
+    plant: [],
+    held: new Float64Array(capacity),
+    owed: new Float64Array(capacity),
+    size: new Float64Array(capacity),
+    reserve: new Float64Array(capacity),
   };
-}
-
-/**
- * Copies the live prefix [0, count) of every pool array from `src` into `dst`.
- * @param {PlantPool} src
- * @param {PlantPool} dst
- * @param {number} count
- */
-function copyPrefix(src, dst, count) {
-  for (const key of POOL_KEYS) {
-    dst[key].set(src[key].subarray(0, count));
-  }
 }
 
 /**
@@ -89,61 +84,31 @@ export function createState(params, arena) {
     capacity: INITIAL_CAPACITY,
     count: 0,
     nextId: 0,
+    tick: 0,
     rng: seedRng(params.seed, new Uint32Array(RNG_WORDS)),
   };
 }
 
 /**
- * Grows `state`'s pool by doubling until it holds `needed` plants, keeping slots [0, live). `live` is passed
- * explicitly because `state.count` is stale while a step is filling `state` as the next buffer. Replaces the
- * arrays inside `state` (the object stays the same); a no-op when the capacity already suffices.
+ * Grows `state`'s pool by doubling until it holds `needed` plants, keeping slots [0, count). Replaces the pool
+ * inside `state` (the object stays the same); a no-op when the capacity already suffices.
  * @param {GladeState} state
  * @param {number} needed
- * @param {number} live slots already written that must survive the growth
  * @returns {GladeState} `state`
  */
-export function ensureCapacity(state, needed, live) {
+export function ensureCapacity(state, needed) {
   if (!Number.isSafeInteger(needed) || needed < 0) {
     throw new RangeError(`ensureCapacity: needed ${needed} must be a non-negative safe integer`);
-  }
-  if (!Number.isSafeInteger(live) || live < 0 || live > state.capacity) {
-    throw new RangeError(`ensureCapacity: live ${live} must be an integer in [0, capacity ${state.capacity}]`);
   }
   if (needed <= state.capacity) return state;
   let capacity = state.capacity;
   while (capacity < needed) capacity *= 2;
   const plants = allocatePool(capacity);
-  copyPrefix(state.plants, plants, live);
+  for (const key of TYPED_KEYS) plants[key].set(state.plants[key].subarray(0, state.count));
+  plants.plant = state.plants.plant;
   state.plants = plants;
   state.capacity = capacity;
   return state;
-}
-
-/**
- * Copies `src` into `dst` (density, live pool prefix, count, nextId, rng), growing `dst` to `src`'s capacity.
- * Throws when the grids differ in shape; a structural change needs a new state instead.
- * @param {GladeState} src
- * @param {GladeState} dst
- * @returns {GladeState} `dst`
- */
-export function cloneInto(src, dst) {
-  const a = src.grid;
-  const b = dst.grid;
-  if (a.x0 !== b.x0 || a.y0 !== b.y0) {
-    throw new Error(`cloneInto: grid origins differ (src (${a.x0}, ${a.y0}) mm, dst (${b.x0}, ${b.y0}) mm); ` +
-      'after an arena change, build a new state with createState instead');
-  }
-  if (a.nx !== b.nx || a.ny !== b.ny || a.h !== b.h) {
-    throw new Error(`cloneInto: grid shapes differ (src ${a.nx}x${a.ny} at h ${a.h}, dst ${b.nx}x${b.ny} ` +
-      `at h ${b.h}); after changing h, build a new state with createState instead`);
-  }
-  b.density.set(a.density);
-  ensureCapacity(dst, src.capacity, 0);
-  copyPrefix(src.plants, dst.plants, src.count);
-  dst.count = src.count;
-  dst.nextId = src.nextId;
-  dst.rng.set(src.rng);
-  return dst;
 }
 
 /**

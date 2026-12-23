@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GE`. Scope: replace Glade's shared grass recording with plants that grow live, organ by organ, from rules that belong to their species. Ends when engine-grown grass replaces today's grass. Decisions are numbered `GE1`, `GE2` and so on.
 
-**Status (2026-12-23):** Phase 1 done and merged; the speed target is met. Phase 2 is next and starts from `main` at the commit that records the Phase 1 outcomes.
+**Status (2026-12-23):** Phases 1 and 2 done and merged. Phase 3 is next and starts from `main` at the commit that records the Phase 2 outcomes.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It still describes the GG grass; Phase 3 updates it before its WPs start.
@@ -90,7 +90,7 @@ Phase 2 grill (2026-12-23), backed by a throwaway simulation of the plant econom
 
 - **GE40 Leaves climb:** past the rank plateau (5) the sheath grows by `leaf_rise_mm` (6) per rank, before the shoot's size factor and the jitter. A leaf's cost and size do not change.
 - **GE41 Old shoots slow down:** an apex offers its leaf with weight `leaf_weight * ageing_factor ^ max(0, rank - 5)`, `ageing_factor` 0.6. Defaults change to `side_weight` 0.2 and `generation_factor` 1. This is a weight, not a limit (GE8).
-- **GE42 Side shoots stand clear and point outward:** the distance to the parent's base is `crown_spacing_mm` (6.5) times 1 + 0.5 per round of side shoots. A shoot at the plant's origin keeps today's directions, a round being 4 ranks. A side shoot's own side shoots point away from the plant's origin, turned by the spread (50 degrees, jittered) to one side for odd and the other for even bud ranks, a round being 2 ranks. Simulated over 40 plants after a cut and regrowth: stems overlapping at the base fell from 90% to 9%.
+- **GE42 Side shoots stand clear and point outward:** the distance to the parent's base is `crown_spacing_mm` (6.5) times 1 + 0.5 per round of side shoots. A shoot at the plant's origin keeps today's directions, a round being 4 ranks. A side shoot's own side shoots point away from the plant's origin, turned by the spread (50 degrees, jittered) to one side for odd and the other for even bud ranks, a round being 2 ranks. Simulated over 40 plants after a cut and regrowth: stems overlapping at the base fell from 90% to 9%. Under repeated starving and feeding the clump creeps from its place, about 12 cm in 10 minutes of 20 s fed and 3 s cut, because regrowth comes from the outer shoots. The user accepted this: such cycles are unlikely for one plant, and some creep looks wilder.
 - **GE43 Round sheaths:** the full leaf mesh has 5 vertices across (40 in all) instead of 3, whose rolled-up edges met and made a flat double strip. The 15-vertex mesh stays as it is, and today's whole-clump grass too. Speed is measured again with the Phase 1 bench.
 
 ## Phase 1: Leaves drawn one by one (speed test)
@@ -223,7 +223,7 @@ At the end of this phase the user can watch one grass plant grow, starve and rec
 - **Scope, species:** `GRASS_VALUES` (metadata like `PARAMS`: key, default, range, step, unit, description), `GRASS_RATES` (`standing`: `absorb_max` 0.15, `upkeep` 0.15 per E of leaf, `phyllochron_s` 0.33; `walking`: 1.5, 1.5, 0.16, just under one engine step) and `createGrass(values)`, which returns a validated species.
   - Angles, sizes, rank progression, shoot positions and jitters come from `dev/lpy/grass.lpy`. A leaf's `size` is its unjittered blade length over 0.20 m; the jitter changes its look, not its cost.
   - Kinds `A` (apex: offers the next leaf once the newest is one phyllochron old; produces leaf, bud, apex) and `B` (bud in a leaf's axil: offers a side shoot once the shoot has `TILLER_DELAY` = 3 younger leaves; dies with its leaf).
-  - A side shoot's base is its parent's base moved by the crown radius along its azimuth. Weights: leaf 1, side shoot 0.1, times 0.5 per generation.
+  - A side shoot's base is its parent's base moved by the crown radius along its azimuth. Weights: leaf 1, side shoot 0.1, times 0.5 per generation. (Placement and weights were replaced by GE41 and GE42.)
 - **Scope, page:** one plant or a row of seeds; sliders for the species values, supply (0 to 1 of demand), speed, seed and wind; buttons for standing, walking and restart; top and oblique view with zoom; the string, reserve, leaf and shoot counts and energy of the selected plant; a switch that shows today's grass beside it. Species sliders act on the living plant.
 - **From 2.1** (`d2f18ce`):
   - `createPlant` takes its energy as an array. `births` and `deaths` are counts.
@@ -267,8 +267,12 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 
 **Phase gate:** the user plays both presets, still and moving, and tunes them. The orchestrator updates the Glade paragraph of `CLAUDE.md`.
 
-**From Phase 2:** `stepPlant` changes a plant in place, while the simulation's step copies `prev` into `next`; decide how engine plants fit the double buffer.
-
+**From Phase 2:** `stepPlant` changes a plant in place, while the simulation's step copies `prev` into `next`; decide how engine plants fit the double buffer. `shoots`, `leaves` and `pose` are derived from the string, so a copy needs the symbols and scalars only.
+- A plant can creep from its place (GE42), so grass may stand a few cm from the ground cell that feeds it; decide whether it feeds where it was sown.
+- Measure step and pose with plants grown together, not one after the other: interleaved memory doubled the cost.
+- New leaves come at whole engine steps, so changing the step length changes growth rates in jumps of `phyllochron_s`.
+- Posing and uploading can be skipped for plants whose leaves are all mature and unchanged (GE22); clamping `age` at the bake's last stage would make their records constant. Measure the upload first.
+- At `leaf_rise_mm` 20 with few side shoots, long older sheaths can hide whole blades (up to 11% of mature leaves); the defaults show none.
 - `createGpuTimer.poll()` in `render/gl.mjs` returns at most one result per frame, so a backlog never drains and a bench step can report an earlier step's GPU time. Make it drain all finished queries and return the latest before measuring speed; the Phase 1 figures may be affected.
 - The 40-vertex leaf (GE43) cost 2.7 ms GPU at 3,500 plants against 1.65 for 24 vertices (RTX 4070, headless Chromium, 2100x2100, 4x MSAA, wind on, timer patched to drain).
 
@@ -276,6 +280,7 @@ At the end of this phase Glade grows only engine grass, in both presets, and the
 
 ## Deferred (not in this roadmap)
 
+- **What the next roadmaps will have to change in the engine** (Phase 2 structure review): it knows one organ type, read in most of `plant.mjs` and `pose.mjs`; a shoot without living leaves is stripped, so a flower stalk cannot outlive its leaves; a rule returns one offer, so a place cannot offer a leaf or a flower; and an economy needs a yield on `Build`, must replace the save-up rule in `grow` as well as `chooseBuild`, and must drop the shortcut that asks only the pending place.
 - **Next roadmap: a flowering species,** the first with competing organ types and with an organ that changes shape as it opens and withers.
 - **Later: the economy** as the decision rule, replacing the draw and the saving of GE29 with discounted project values, more resources (leaf sugar, others in the ground), dormancy.
 - **Painted textures** from the user (GE19).
@@ -311,3 +316,27 @@ At 5,000 clumps the 24-vertex leaf took 2.25 ms at 185 fps. Rewriting all record
 - Break the thing a check guards and see the check fail. The check page passed with wrong axes and with a reversed slide until each was judged.
 - A brief that asked for byte-identical shader text forced a clumsy double switch; ask for an unchanged result instead.
 - Fixer model: every fix used Sonnet and none needed rework, although `jev_fix_model.py` said `opus` three times (reach 0.73 to 0.92, mostly for the number of files) and `judge` once; one run failed on the brief's format.
+
+### Phase 2 (2026-12-23): merged
+
+**Commits** on `ge-2-engine`, from `4b3a1c3`: 2.1 `d2f18ce`, `810a9a5`, `59b9483`, `97f3fba`, `731511e`, `07d099f`, `b293442`; 2.2 `68a38c1`, `7baadcb`, `95dbe9f`, `223e4b1`, `5a7d6df`, `6dcfce5`, `b06729f`; 2.3 `4dfc5d4`, `9669e3c`; 2.4 `4b086f3`, `94c32ca`, `0b14023`; the rest are roadmap commits.
+
+**Gate, by the user,** on `dev/plant.html`: a regrown plant crowded its new leaves at the top, sheaths looked folded and stems could not be told apart. GE40 to GE43 answer that, chosen from rendered variants; the user then approved the look.
+
+**Checks on `9669e3c`:** npm 251, fitness 0 violations and its 16 tests, organ pytest 35; `organ-check.html` passed on `4b086f3`.
+
+**Numbers** (defaults, means of 10 seeds at 30 s): standing 34 leaves on 8.6 shoots, 90% of full size in 15.2 s, gone 15 s after a cut; walking 32.7 leaves, 2.4 s, 8.4 s.
+
+**Speed,** Node, i9-14900HX, 3,500 plants grown together, before GE40 to GE43: pose 11.4 to 3.3 ms per frame, a step of all plants 26 to 19.8 ms (one tenth of it per frame), demand 3.1 ms, after the typed snapshot `plant.pose`. With GE40 to GE43 (32.8 leaves and 8 shoots per plant): pose 3.7 to 3.9, step 26.1, demand 3.6, so about 6.7 ms per frame in all. Not measured in Electron.
+
+**Decisions after the grill:** walking `phyllochron_s` 0.16, because 0.17 just missed the 1/6 s step; plant age runs on a clock in phyllochrons, so changing rates never re-ages leaves; an owed build is kept as place and action. Dropped: a running maximum for emergence (0.4 ms, depends on the order of deaths) and stricter checks in the page's script API.
+
+**Review:** correctness twice, structure, optimization, final correctness, and one more on the late changes. The last found the wind bending stems taller than the reference sheath past the lean (fixed) and the creep (accepted).
+
+**Lessons:**
+- Simulate a grill's economy before asking: it showed GE9 as planned made the weights useless.
+- A rule about where things grow needs a test over many cycles, not one cut.
+- Show the user rendered variants side by side; a slider could not have fixed the crowding, and that took minutes to prove.
+- Jev flagged both first WPs `opus`; Sonnet with stronger checks did them well. Fixer check: fix 1 `opus` (substance 0.00, reach 0.98, hidden 0.08), fix 2 `opus` (0.01, 0.91, 0.06), fix 5 `judge` (0.00, 0.61, 0.15); my prior choice was Sonnet each time, and all went well. Fixes 3, 4 and 6 and WPs 2.3 and 2.4 were not checked with it.
+
+**Phase 3 starts** from `main` at the commit that adds this section.

@@ -63,7 +63,7 @@ test('leaves of ranks 1, 3, 5 and 8 have the hand-computed size, cost, scale and
   for (const [rank, order, size, sheath] of cases) {
     const what = `rank ${rank} order ${order}`;
     const shoot = { kind: 'S', order, base: [0, 0, 0], azimuth: 1, splay: 0 };
-    const ctx = { species, time: 10, shoot, newestRank: rank - 1, newestBirth: 0 };
+    const ctx = { species, shoot, newestRank: rank - 1, newestAge: 30 };
     const build = species.rules.A({ kind: 'A', rank }, ctx);
     close(build.cost[0], size * 0.05, `${what} cost`);
     const [low, bud, apex] = build.produce(() => 0);
@@ -87,9 +87,9 @@ test('an apex waits one phyllochron, a bud for three younger leaves', async () =
   const m = await load();
   const species = m.createGrass(m.grassDefaults());
   const shoot = { kind: 'S', order: 0, base: [0, 0, 0], azimuth: 0, splay: 0 };
-  const ctx = { species, time: 1, shoot, newestRank: 4, newestBirth: 1 - 0.3 };
+  const ctx = { species, shoot, newestRank: 4, newestAge: 0.3 / 0.33 };
   assert.equal(species.rules.A({ kind: 'A', rank: 5 }, ctx), null);
-  assert.ok(species.rules.A({ kind: 'A', rank: 5 }, { ...ctx, newestBirth: 1 - 0.33 }));
+  assert.ok(species.rules.A({ kind: 'A', rank: 5 }, { ...ctx, newestAge: 1 }));
   assert.equal(species.rules.B({ kind: 'B', rank: 2, azimuth: 0 }, ctx), null);
   const bud = species.rules.B({ kind: 'B', rank: 1, azimuth: 0 }, ctx);
   close(bud.weight, 0.1, 'side weight off the main shoot');
@@ -104,7 +104,7 @@ test('side shoots turn off their leaf, alternating, splayed, on the crown', asyn
   const shoot = { kind: 'S', order: 0, base: [0.01, 0.02, 0], azimuth: 0, splay: 0 };
   const rad = Math.PI / 180;
   for (const [rank, sign] of [[1, 1], [2, 1], [3, -1], [4, -1], [5, 1], [7, -1]]) {
-    const ctx = { species, time: 9, shoot, newestRank: rank + 3, newestBirth: 0 };
+    const ctx = { species, shoot, newestRank: rank + 3, newestAge: 27 };
     const build = species.rules.B({ kind: 'B', rank, azimuth: 0.2 }, ctx);
     for (const [u, end] of [[0, -1], [1 - 1e-13, 1]]) {
       const [open, side, leaf, bud, apex, shut] = build.produce(() => u);

@@ -25,6 +25,9 @@ const TIME_TOLERANCE = 1e-9;
  * @property {number[]} reserve
  * @property {number} time s since creation
  * @property {number} lastDt the last step's dt, for posing
+ * @property {number} clock age in phyllochrons: the sum of dt / phyllochron_s of its steps. A leaf's `birth` is on it,
+ *   so stepping with another phyllochron_s does not re-age the leaves.
+ * @property {number} lastClock what the last step added to `clock`, for posing
  * @property {boolean} dead no living leaf
  * @property {boolean} gone dead and its last leaf removed
  * @property {number | null} pending place of the build being saved for
@@ -57,7 +60,7 @@ function adopt(plant, species, produced) {
     if (own.kind === 'L') {
       Object.assign(own,
         {
-        birth: plant.time, death: null, health: 1, prevHealth: 1, missed: 0, credit: species.resources.map(() => 0),
+        birth: plant.clock, death: null, health: 1, prevHealth: 1, missed: 0, credit: species.resources.map(() => 0),
       });
     }
     return own;
@@ -95,7 +98,7 @@ export function createPlant(species, seed, energy) {
       `give ${species.resources.length} finite amounts`);
   }
   const plant = {
-    symbols: [], shoots: [], leaves: [], reserve: [...energy], time: 0, lastDt: 0, dead: false, gone: false,
+    symbols: [], shoots: [], leaves: [], reserve: [...energy], time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false, gone: false,
     pending: null, rng: seedRng(seed), nextSeq: 0,
   };
   const build = species.axiom(drawFrom(plant));
@@ -240,7 +243,7 @@ function collectOffers(plant, species) {
     // A shoot produced without a leaf offers nothing and loses its symbols at the next step.
     if (others.length === 0 || leaves.length === 0) continue;
     const newest = leaves[leaves.length - 1];
-    const ctx = { species, time: plant.time, shoot, newestRank: newest.rank, newestBirth: newest.birth };
+    const ctx = { species, shoot, newestRank: newest.rank, newestAge: plant.clock - newest.birth };
     for (const symbol of others) {
       const field = `rules.${symbol.kind}`;
       if (!Object.hasOwn(species.rules, symbol.kind)) {
@@ -294,6 +297,8 @@ export function stepPlant(plant, species, taken, dt) {
   });
   plant.time += dt;
   plant.lastDt = dt;
+  plant.lastClock = dt / species.phyllochron_s;
+  plant.clock += plant.lastClock;
   for (const leaf of plant.leaves) leaf.prevHealth = leaf.health;
   const consumed = plant.reserve.map(() => 0);
   payUpkeep(plant, species, dt, consumed);

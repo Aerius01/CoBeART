@@ -142,3 +142,51 @@ test('sampled at 60 Hz with steps at 6 Hz, no value of a leaf jumps through birt
     assert.ok(plant.gone);
   }
 });
+
+test('switching phyllochron_s on a growing plant keeps every leaf where it is', async () => {
+  const engine = await loadEngine();
+  const rates = [makeSpecies({ phyllochron: 0.33 }), makeSpecies({ phyllochron: 0.16 })];
+  const limits = bounds(rates[1]);
+  const kept = limits.filter(([name]) => ['age', 'enclosed', 'sheath offset'].includes(name));
+  const out = new Float32Array(16 * 400);
+  // Records keyed by the phase, which is drawn once per leaf and identifies it.
+  const pose = (plant, species, alpha) => {
+    const end = engine.poseLeaves(plant, species, alpha, 0, out, 0);
+    return new Map(Array.from({ length: end }, (_, i) => [out[16 * i + 11], out.slice(16 * i, 16 * i + 16)]));
+  };
+  for (const seed of SEEDS) {
+    const plant = engine.createPlant(rates[0], seed, [0.1]);
+    let species = rates[0];
+    let shown = pose(plant, species, 1);
+    let switched = 0;
+    for (let step = 0; step < 90; step++) {
+      // Five steps at each rate.
+      const next = rates[Math.floor(step / 5) % 2];
+      feed(engine, plant, next, 1, 1 / 6);
+      for (let frame = 0; frame <= 10; frame++) {
+        const now = pose(plant, next, frame / 10);
+        for (const [key, record] of now) {
+          const before = shown.get(key);
+          if (!before) continue;
+          for (const [name, slot, most] of limits) {
+            const change = Math.abs(record[slot] - before[slot]);
+            assert.ok(change <= most + 1e-5, `seed ${seed} step ${step}: ${name} jumped by ${change}, most ${most}`);
+          }
+        }
+        if (frame === 0 && next !== species) {
+          switched++;
+          for (const [key, before] of shown) {
+            for (const [name, slot] of kept) {
+              const change = Math.abs(now.get(key)[slot] - before[slot]);
+              assert.ok(change <= 1e-6, `seed ${seed} step ${step}: ${name} changed by ${change} at the switch`);
+            }
+          }
+        }
+        shown = now;
+      }
+      species = next;
+    }
+    assert.equal(switched, 17, `seed ${seed}`);
+    assert.ok(!plant.dead && shown.size > 10, `seed ${seed}: ${shown.size} leaves`);
+  }
+});

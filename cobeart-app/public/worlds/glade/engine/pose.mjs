@@ -4,7 +4,8 @@
 /** Floats per leaf record. */
 const LEAF_FLOATS = 16;
 const HALF_PI = Math.PI / 2;
-const TIME_TOLERANCE = 1e-9;
+/** Phyllochrons by which the posed clock may fall short of a birth it reaches. */
+const CLOCK_TOLERANCE = 1e-9;
 
 // Per-shoot scratch in birth order, grown when a shoot outgrows it.
 let sheaths = new Float64Array(64);
@@ -59,6 +60,8 @@ export function poseLeaves(plant, species, alpha, plantIndex, out, index) {
   if (!(alpha >= 0 && alpha <= 1)) throw new Error(`poseLeaves: alpha is ${alpha}; give a number from 0 to 1`);
   const { fade_s: fadeSeconds, reference } = species.organs.leaf;
   const lean = (species.shoot_lean_deg * Math.PI) / 180;
+  // Ages run on the plant's clock of phyllochrons, fades in seconds.
+  const clock = plant.clock - (1 - alpha) * plant.lastClock;
   const time = plant.time - (1 - alpha) * plant.lastDt;
   let next = index;
   const { shoots } = plant;
@@ -70,9 +73,9 @@ export function poseLeaves(plant, species, alpha, plantIndex, out, index) {
     let weighted = 0;
     let healthSum = 0;
     // Leaves are in birth order, so the born ones come first.
-    for (; count < leaves.length && leaves[count].birth <= time + TIME_TOLERANCE; count++) {
+    for (; count < leaves.length && leaves[count].birth <= clock + CLOCK_TOLERANCE; count++) {
       const leaf = leaves[count];
-      const age = Math.max(0, time - leaf.birth) / species.phyllochron_s;
+      const age = Math.max(0, clock - leaf.birth);
       const extension = smoothstep(age / reference.elongation_age);
       const fade = leaf.death === null ? 0 : Math.min(1, Math.max(0, (time - leaf.death) / fadeSeconds));
       const health = leaf.prevHealth + (leaf.health - leaf.prevHealth) * alpha;

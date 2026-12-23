@@ -74,7 +74,8 @@ const AZIMUTH_JITTER_RAD = 0.45;
 const ANGLE_JITTER_RAD = rad(5);
 const BLADE_JITTER = 0.1;
 const SHEATH_JITTER = 0.15;
-const TIME_TOLERANCE = 1e-9;
+/** Phyllochrons by which summed steps may fall short of one. */
+const AGE_TOLERANCE = 1e-9;
 
 /** @returns {GrassValues} every value at its default */
 export function grassDefaults() {
@@ -180,7 +181,7 @@ export function createGrass(values) {
       },
     }),
     rules: {
-      A: ({ rank }, ctx) => (ctx.time - ctx.newestBirth < ctx.species.phyllochron_s - TIME_TOLERANCE ? null : {
+      A: ({ rank }, ctx) => (ctx.newestAge < 1 - AGE_TOLERANCE ? null : {
         action: GRASS_ACTIONS.A, weight: v.leaf_weight, cost: cost(rank, ctx.shoot.order),
         produce: (draw) => leafWithBud(draw, rank, ctx.shoot),
       }),

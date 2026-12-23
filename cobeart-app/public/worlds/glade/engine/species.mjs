@@ -23,10 +23,9 @@ export const AMOUNT_TOLERANCE = 1e-9;
 /**
  * @typedef {object} RuleContext
  * @property {Species} species
- * @property {number} time plant time in s
  * @property {PlantSymbol} shoot the `S` of the symbol's shoot
  * @property {number} newestRank rank of the shoot's newest leaf
- * @property {number} newestBirth plant time of its birth in s
+ * @property {number} newestAge its age in phyllochrons
  */
 
 /**

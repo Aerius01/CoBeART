@@ -51,7 +51,7 @@ function makeSpecies(values = {}) {
       },
     }),
     rules: {
-      A: ({ rank }, ctx) => (ctx.time - ctx.newestBirth < ctx.species.phyllochron_s - 1e-9 ? null : {
+      A: ({ rank }, ctx) => (ctx.newestAge < 1 - 1e-9 ? null : {
         action: 'leaf', weight: 1, cost: costOf(sizeOfRank(rank)),
         produce: (draw) => {
           const leaf = leafSymbol(draw, rank);

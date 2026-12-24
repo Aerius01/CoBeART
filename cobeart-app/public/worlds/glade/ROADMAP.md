@@ -228,9 +228,10 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 
 ### Phase 1 (running)
 
-- Integrated on `gm-1-metabolism`: 1.1, 1.2, 1.3, 1.4. 252 tests pass.
+- Integrated on `gm-1-metabolism`: 1.1 to 1.5. 258 tests pass, fitness 0 violations.
 - **1.4 against the targets, means of 3 seeds:** standing 3247 plants, r90 2923 mm, lone 15.4, crowded 12.3; walking 677 plants, r90 1304 mm, lone 15.4, crowded 11.9.
 - **Speed, open:** the orchestrator's 7 bench runs average 4.93 to 5.14 ms per step (6 of 7 above the 5 ms target), worst 6.5 to 8.7 ms. The WP's own runs gave 4.91 to 4.98 ms.
 - **Late births:** lone plants stop completely. In a crowd 1 to 6 of about 90 plants still build leaves in the last quarter of 50 s while the mean area stays within 4%; the simulation does the same. The suite checks the area.
 - **Stems:** plants now have 12 to 18 thin stems (6 to 9 before), and two thirds of them stand within 5 mm of another. `crown_spacing_mm` 12 brings that to 16%. For the user's look and Phase 3.
+- **1.5, light view:** 600 columns match `groundLight` within 0.56 grey levels, and a mirrored or transposed map would be off by 242. Blade points outside the arena count in its edge columns, so grass at the edge darkens the outermost columns. Frame cost of the view and Electron: not measured yet.
 

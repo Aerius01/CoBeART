@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. Ends when the user has tuned both presets with the new model. Decisions are numbered `GM1`, `GM2` and so on.
 
-**Status (2026-12-24):** written, no phase started. Phase 1 starts from `main` at the commit that adds this roadmap.
+**Status (2026-12-24):** Phase 1 running on `gm-1-metabolism`, from `bdb1beb`.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. Until Phase 1 is merged it describes the old economy.
@@ -65,7 +65,15 @@ A plant's goal is to proliferate. Water comes from the foot and keeps leaves ali
 - **GM18 No runners.** Side shoots already spread a plant.
 - **GM19 Standing grass may outlast the foot by about 60 s** (about 40 s today).
 
-**Superseded:** GE7, GE9 and GE29 (weighted draw and saving up), GE33 (paid at the start), GE34 (cost by length), GE35, GE36 and GE41 (shoot weights), GE13 and GE37 (a dying leaf's share now goes to the plant's store), and the drawing order's cap `absorb_max` in GE48 once roots exist. There is no switch back to the old rules.
+**Phase 1 grill (2026-12-24)**
+- **GM20 Light view without grass.** While `E` shows the light, only the light map is drawn; the water view keeps the grass on top.
+- **GM21 A dropped leaf does not lean its shoot.** Only living leaves and leaves that died of shortage count toward the lean, so lean always signals shortage.
+- **GM22 Ground names say water, now.** `E_cap` becomes `water_cap`, `E_spawn_min` `water_spawn_min`, `input_power` `water_input`; `ground_half_life_s` stays. The panel's unit E becomes `water` (`water/m²`, `water/s`); the numbers do not change. Below, "E" in a unit means one unit of water.
+- **GM23 Slider groups.** The grass sliders sit in the subfolders water, energy and light, decisions, and shape; each `GRASS_VALUES` entry names its group.
+- **GM24 Light follows the drawn blade:** shortened by its enclosed length and bent at the collar. The enclosing height is fixed at the leaf's birth (the longest sheath of the older living leaves on its shoot).
+- **GM25 Settled by the orchestrator:** the worst step of the speed target is the largest of the last 3 s before 30 s. The extinction is a grass value and live. A plant's available water is what lies in the four cells it draws from.
+
+**Superseded:** GE7, GE9 and GE29 (weighted draw and saving up), GE33 (paid at the start), GE34 (cost by length), GE35, GE36 and GE41 (shoot weights), GE13 and GE37 (a dying leaf's share now goes to the plant's store), and the drawing order's cap `absorb_max` in GE48 once roots exist; for a dropped leaf also today's rule that every fading leaf counts toward the lean. There is no switch back to the old rules.
 
 ## Values and reference numbers
 
@@ -113,10 +121,16 @@ At the end of this phase the world's grass lives by the new model, without root 
 - `render/organ/leaf-shader.mjs` and `dev/organ/leaf_curves.py` define where a blade is. The simulation's `geometry.mjs` is a light version with 4 points per blade.
 - `collectOffers` asks only the pending place (a shortcut for saving up). With the economy every place is asked at each decision.
 - `Species` already stores costs as lists per resource (GE7).
+- Checked 2026-12-24 at `bdb1beb`: 222 tests and the fitness rules pass, and `phase1.mjs` reprints the Phase 1 reference numbers exactly. Today's step in the full standing glade: mean 2.7 ms, worst 5.6 to 6.3 ms over the last 3 s.
+- `geometry.mjs` leaves out two things the renderer draws. A blade enclosed by older sheaths is shorter by the enclosed length; adding this moves the reference numbers by less than 4%. The blade also bends at the collar over its first 15%, which shifts the rest of it by an estimated 11 to 12 mm at the widest angle, more than 1.1's 10 mm tolerance, so `blade.mjs` must include the bend.
 
 ### 1.1 Light map (Sonnet, wave 1)
 
 - **Owns:** new `engine/light.mjs`, new `engine/blade.mjs`, new `cobeart-app/test/glade-light.test.js`
+- **Interface** (metres in plant coordinates, mm in the arena, ages in phyllochrons):
+  - `blade.mjs`: `BLADE_POINTS` (4), `MATURE_AGE` (3), `REFERENCE_AREA_MM2`; `bladePoints(shoot, leaf, age, enclosing_m, out)` with an engine `S` symbol and leaf; writes x, y, z (m) and projected area (m²) per point.
+  - `light.mjs`: `createLightMap(arena, extinction)`, its field `extinction` may be changed at any time; `createBlade()` gives `{cells, areas}`; `placeBlade(map, plant, shoot, leaf, age, enclosing_m, blade)` with `plant` as `{x, y, rotation, mmPerModelMetre}`; `addBlade(map, blade)`, `removeBlade(map, blade)`; `caughtArea(map, blade, inMap)` in mm²; `fullLeafArea(mmPerModelMetre)` in mm², by which callers divide; `createOwnIndex(map)`, `fillOwn(own, map, blades)`, `clearOwn(own)`, `takenFromOwn(own, map, blade, skip, present)` in mm²; `groundLight(map, out)`, the share of light that reaches the floor per column.
+  - Areas in the map are whole units of 0.01 mm² in 32-bit integers.
 - **Scope:** pure modules.
   - `blade.mjs`: the 4 sample points of a blade and their projected areas, from the leaf, its shoot and its age, in plant coordinates; then in the arena from the plant's position, rotation and scale. Wind and leaning by poor health are ignored.
   - `light.mjs`: `createLightMap(arena, extinction)`, adding and removing a blade, the light a placed or a candidate blade catches, and the light it takes from other blades of the same plant. Leaf area is stored in whole units (integers), so that removing a blade restores the map exactly. Adding or removing touches only the blade's own columns. Half of a cell's own layer counts as above it, and a blade never shades itself.
@@ -126,21 +140,24 @@ At the end of this phase the world's grass lives by the new model, without root 
 ### 1.2 Prices and returns (Sonnet, wave 1)
 
 - **Owns:** new `engine/economy.mjs`, new `cobeart-app/test/glade-economy.test.js`
+- **Interface:** `price(x, deadly, floor, rates)` with `rates` as `{base, hunger}` gives `{value, interest}`; `delayFactor(interest, delay)`; `leafWorth(prices, flows, light, size, delay)` with `prices` as `{energy, water}` and `flows` as `{income, photoWater, water, upkeep}` per second of a full-size leaf (`water` is the part always needed); `projectReturn(worth, left, energyValue)`; `payProjects(store, projects, dt)` with projects as `{ratio, left, rate}` gives one payment per project, in the given order.
 - **Scope:** pure functions, ported from the reference model's `price`, `delayFactor` and `leafWorth`: value and interest of a resource from supply over demand; worth of a leaf from its light, size and delay; return of a project on what is left to pay; the order in which projects are paid and how much each gets from a store. Project kinds are not named in it, so roots and seeds need no change here.
 - **Must pass:** equal to the reference functions on a grid of inputs (1e-12; numbers committed as a fixture); a scarcer resource is never worth less; a later yield is never worth more; payments never exceed the store, the rest due or the building speed; a project with a return of 1 or less gets nothing.
 
-### 1.3 Place and size of a plant in the simulation (Sonnet, wave 1)
+### 1.3 Water names, and place and size of a plant in the simulation (Sonnet, wave 1)
 
-- **Owns:** `sim/state.mjs`, `render/field.mjs`, `cobeart-app/test/glade-state.test.js`, `glade-grass-field.test.js`
-- **Scope:** rotation and the size draw become fields of the plant pool, derived from the plant's seed. The renderer reads them instead of drawing its own.
-- **Must pass:** equal seeds give equal rotation and size; `size_jitter` stays live; the spread of both is as today; existing tests pass.
+- **Owns:** `sim/state.mjs`, `sim/field.mjs`, `sim/plants.mjs`, `sim/step.mjs`, `params.mjs`, `render/field.mjs`, `render/renderer.mjs`, `render/shaders.mjs`, and `cobeart-app/test/glade-*.test.js` with `test/helpers/glade-sim.js` as far as they use the renamed names or the new fields
+- **Scope:**
+  - GM22: the three ground names, `totalEnergy` to `totalWater`, `u_eCap` to `u_waterCap`, and the texts and units of the ground parameters. No behaviour changes. The grass values, `seed_energy` and `totalPlantEnergy` stay for 1.4.
+  - Rotation (`rotation`, rad) and the size draw (`sizeUnit`, -1 to 1) become typed fields of the plant pool, derived from the plant's seed in `sim/`, which never imports from `render/`. The renderer reads them instead of drawing its own and keeps only the sway frequency.
+- **Must pass:** no old ground name is left under `public/worlds/glade` code or in the tests; the grown glade is unchanged (plant positions, seeds and strings after 10 s in both presets equal the base commit's); equal seeds give equal rotation and size; they stay with their plant when the pool compacts and grows; `size_jitter` stays live; the spread of both is as today; existing tests pass.
 
 ### 1.4 The living plant (Opus, wave 2)
 
 - **Owns:** `engine/plant.mjs`, `engine/species.mjs`, `engine/string.mjs`, `engine/pose.mjs`, `species/grass.mjs`, `sim/plants.mjs`, `sim/step.mjs`, `params.mjs`, their tests and `cobeart-app/test/helpers/`, `cobeart-app/test/glade-scenarios.test.js`; `dev/plant-row.mjs` and `dev/plant.html` only as far as needed to keep the page running; new `dev/step-bench.mjs`; deletes `engine/decision.mjs`
 - **Uses:** 1.1, 1.2, 1.3
 - **Why Opus:** the order within a step, the bookkeeping of two resources and the death of leaves depend on each other.
-- **Scope:** GM1 to GM13 and GM16.
+- **Scope:** GM1 to GM13, GM16, GM21, GM23 (the group of each value) and GM25.
   - Order of a decision: take in water, prices, water and photosynthesis (youngest leaf first), energy upkeep, wilting, deaths, dropping, payments, finished projects.
   - The species states resources, needs, income and costs. The rules `A` and `B` keep offering places; their weights go, and so do `leaf_weight`, `ageing_factor`, `side_weight`, `generation_factor` and `transfer_share`. `seed_energy` becomes `seed_water`. New values join `GRASS_VALUES` with ranges and descriptions, so the panel and the `D` dump show them.
   - The oldest leaf of a short shoot still wilts first (GE30), and damage stays (GE31). A dropped leaf stops counting at once but runs through the normal wilting and fading.
@@ -152,8 +169,8 @@ At the end of this phase the world's grass lives by the new model, without root 
 
 - **Owns:** `main.mjs`, `panel.mjs`, `render/renderer.mjs`, `render/shaders.mjs`, `dev/plant.html`, `dev/plant-row.mjs`, `cobeart-app/test/glade-species-page.test.js`
 - **Uses:** 1.4
-- **Scope:** `E` cycles off, ground water, light. The light view shows how much light reaches the ground, per column. The single-plant page lists stocks, the value of each resource, and the open projects with their return and the share already paid; it gets sliders for the new values and a slider for shade from above.
-- **Must pass:** browser check of the world and the plant page without console errors, with screenshots of all three views; the readout's numbers equal the plant's state.
+- **Scope:** `E` cycles off, ground water, light. The light view shows how much light reaches the ground, per column, without the grass (GM20). The grass sliders are grouped (GM23). The single-plant page lists stocks, the value of each resource, and the open projects with their return and the share already paid; it gets sliders for the new values and a slider for shade from above.
+- **Must pass:** browser check of the world and the plant page without console errors, with screenshots of all three views; the readout's numbers equal the plant's state; the light view is fully lit without plants, reads `exp(-k * area above)` for a column under a known leaf area, and a single plant off the arena's centre darkens the map where the plant is drawn (D18 orientation).
 
 **For the user at the gate:** a standing and a walking glade in `npm start`, the light view, and the plant page. Expected: leaves turn into gaps, and middle plants have fewer leaves than lone ones. Whether that looks better is the user's call.
 

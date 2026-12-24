@@ -40,7 +40,7 @@ test('the same seed and feeding give the same plant, other seeds other plants', 
     const { plant, bed } = sow(engine, species, seed);
     run(engine, plant, species, bed, 15);
     run(engine, plant, species, bed, 3, 0.2);
-    return [engine.plantString(plant), records(engine, plant, species), plant.water, plant.energy, [...bed.map.total]];
+    return [engine.plantString(plant), records(engine, plant, species), plant.water, plant.energy, [...bed.map.shade]];
   };
   const seen = new Set();
   for (const seed of SEEDS) {
@@ -197,12 +197,12 @@ test('a dropped leaf is out of the economy at once, with its place and its shade
   assert.deepEqual(engine.openProjects(plant), []);
   setRoof(engine, bed, false);
   // The map holds the younger leaf alone.
-  const blade = engine.createBlade();
+  const blade = new Int32Array(engine.BLADE_STRIDE);
   const { map } = createBed(engine, species);
   engine.refreshLight(plant, bed);
-  engine.placeBlade(map, bed.place, plant.shoots[0].symbol, younger, plant.clock, younger.enclosing_m, blade);
-  engine.addBlade(map, blade);
-  assert.deepEqual([...bed.map.area], [...map.area]);
+  engine.placeBlade(map, bed.place, plant.shoots[0].symbol, younger, plant.clock, younger.enclosing_m, blade, 0);
+  engine.enterBlade(map, blade, 0, 1);
+  assert.deepEqual([...bed.map.shade], [...map.shade]);
   // The next step pays for the younger leaf alone.
   const next = feed(engine, plant, species, bed);
   close(next.energyUsed, species.organs.leaf.flows.upkeep * 0.6 * DT, 'upkeep after the drop');
@@ -348,9 +348,9 @@ test('a place draws its candidates once and keeps the one that adds the most lig
     engine.refreshLight(fresh, other);
     const [first] = allLeaves(fresh);
     const lights = drawn.map(([leaf]) => {
-      const blade = engine.createBlade();
-      engine.placeBlade(other.map, other.place, fresh.shoots[0].symbol, leaf, 100, first.sheath_m, blade);
-      return engine.caughtArea(other.map, blade, false) - engine.takenFromOwn(other.own, other.map, blade);
+      const blade = new Int32Array(engine.BLADE_STRIDE);
+      engine.placeBlade(other.map, other.place, fresh.shoots[0].symbol, leaf, 100, first.sheath_m, blade, 0);
+      return engine.caughtArea(other.map, blade, 0, false) - engine.takenFromOwn(other.own, other.map, blade, 0);
     });
     assert.equal(drawn.indexOf(project.symbols), lights.indexOf(Math.max(...lights)), `seed ${seed}: ${lights}`);
   }
@@ -363,18 +363,18 @@ test('the light map always holds exactly the living leaves at their age, also af
   const check = (what) => {
     engine.refreshLight(plant, bed);
     const { map } = createBed(engine, species);
-    const blade = engine.createBlade();
+    const blade = new Int32Array(engine.BLADE_STRIDE);
     for (const { symbol, leaves } of plant.shoots) {
       for (const leaf of leaves.filter(engine.isAlive)) {
-        engine.placeBlade(map, bed.place, symbol, leaf, Math.min(3, plant.clock - leaf.birth), leaf.enclosing_m, blade);
-        engine.addBlade(map, blade);
+        const age = Math.min(3, plant.clock - leaf.birth);
+        engine.placeBlade(map, bed.place, symbol, leaf, age, leaf.enclosing_m, blade, 0);
+        engine.enterBlade(map, blade, 0, 1);
       }
     }
-    assert.deepEqual([...bed.map.area], [...map.area], what);
-    assert.deepEqual([...bed.map.total], [...map.total], what);
-    const once = [...bed.map.area];
+    assert.deepEqual([...bed.map.shade], [...map.shade], what);
+    const once = [...bed.map.shade];
     engine.refreshLight(plant, bed);
-    assert.deepEqual([...bed.map.area], once, `${what}: a second refresh changed the map`);
+    assert.deepEqual([...bed.map.shade], once, `${what}: a second refresh changed the map`);
   };
   for (let k = 0; k < 12; k++) {
     if (k === 6) bed.place = { ...bed.place, mmPerModelMetre: 1300 };
@@ -446,11 +446,11 @@ test('after a change of size a growing leaf is judged by its full-grown light at
 
 /** Light in full-size leaves that the plant would catch more if `blade` joined its own `blades`, all in `map`. */
 function addedLight(engine, map, full, blades, blade) {
-  const lit = () => blades.reduce((sum, own) => sum + engine.caughtArea(map, own, true), 0);
+  const lit = () => blades.reduce((sum, own) => sum + engine.caughtArea(map, own, 0, true), 0);
   const alone = lit();
-  engine.addBlade(map, blade);
-  const added = engine.caughtArea(map, blade, true) + lit() - alone;
-  engine.removeBlade(map, blade);
+  engine.enterBlade(map, blade, 0, 1);
+  const added = engine.caughtArea(map, blade, 0, true) + lit() - alone;
+  engine.enterBlade(map, blade, 0, -1);
   return added / full;
 }
 
@@ -462,9 +462,9 @@ function rebuildLight(engine, plant, species, place) {
     const age = plant.clock - plant.lastClock - leaf.birth;
     // A leaf born in the step has no blade yet.
     if (age < -1e-9) return null;
-    const blade = engine.createBlade();
-    engine.placeBlade(map, place, shoot, leaf, Math.min(3, Math.max(0, age)), leaf.enclosing_m, blade);
-    engine.addBlade(map, blade);
+    const blade = new Int32Array(engine.BLADE_STRIDE);
+    engine.placeBlade(map, place, shoot, leaf, Math.min(3, Math.max(0, age)), leaf.enclosing_m, blade, 0);
+    engine.enterBlade(map, blade, 0, 1);
     blades.push(blade);
     return blade;
   };
@@ -481,7 +481,7 @@ const paidParts = (engine, plant) => {
 /**
  * Compares the light and return of every open project after a step with those of the living leaves' fresh light map.
  * @param {Map<object, number>} paidBefore from paidParts
- * @returns {{blade: object, paid: number}[]} the projects above 1
+ * @returns {{blade: Int32Array, paid: number}[]} the projects above 1
  */
 function checkProjects(engine, plant, species, place, paidBefore, what) {
   const { flows, reference } = species.organs.leaf;
@@ -493,8 +493,8 @@ function checkProjects(engine, plant, species, place, paidBefore, what) {
   plant.index.places.forEach(({ project }, i) => {
     const { cost, light, ratio } = shown[i];
     const paid = paidBefore.get(project) ?? 0;
-    const blade = engine.createBlade();
-    engine.placeBlade(map, place, project.shoot, project.leaf, 3, project.enclosing_m, blade);
+    const blade = new Int32Array(engine.BLADE_STRIDE);
+    engine.placeBlade(map, place, project.shoot, project.leaf, 3, project.enclosing_m, blade, 0);
     const expected = addedLight(engine, map, full, blades, blade);
     // It takes a phyllochron to pay in full, and then until the leaf has unfolded.
     const delay = ((cost - paid) / cost + reference.elongation_age) * phyllochron;
@@ -516,11 +516,11 @@ function checkProjects(engine, plant, species, place, paidBefore, what) {
 function wouldShade(engine, plant, species, place, projects, { shoot, leaf }) {
   const { map, add } = rebuildLight(engine, plant, species, place);
   const blade = add(shoot, leaf);
-  const before = engine.caughtArea(map, blade, true);
+  const before = engine.caughtArea(map, blade, 0, true);
   return projects.some((project) => {
-    engine.addBlade(map, project.blade);
-    const after = engine.caughtArea(map, blade, true);
-    engine.removeBlade(map, project.blade);
+    engine.enterBlade(map, project.blade, 0, 1);
+    const after = engine.caughtArea(map, blade, 0, true);
+    engine.enterBlade(map, project.blade, 0, -1);
     return before - after > 1;
   });
 }
@@ -604,14 +604,14 @@ test('a leaf is dropped once it is worth less than the energy that comes back of
     const { map, own } = bed;
     engine.addCanopy(map, shade);
     const [older, younger] = allLeaves(plant).map((leaf) => {
-      const blade = engine.createBlade();
-      engine.placeBlade(map, bed.place, MAIN, leaf, 3, leaf.enclosing_m, blade);
+      const blade = new Int32Array(engine.BLADE_STRIDE);
+      engine.placeBlade(map, bed.place, MAIN, leaf, 3, leaf.enclosing_m, blade, 0);
       return blade;
     });
     // What the plant catches more with the leaf than without it.
-    engine.removeBlade(map, older);
+    engine.enterBlade(map, older, 0, -1);
     const light = addedLight(engine, map, engine.fullLeafArea(1000), [younger], older);
-    engine.addBlade(map, older);
+    engine.enterBlade(map, older, 0, 1);
     const { drops } = feed(engine, plant, species, { map, own, place: bed.place });
     const worth = engine.yieldWorth(engine.presentValues(plant.prices, 0), flows, light, 0.8);
     const recovered = 0.3 * 0.8;

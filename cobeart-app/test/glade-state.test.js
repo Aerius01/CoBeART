@@ -65,7 +65,7 @@ test('createState builds an empty light map over the arena with the extinction o
   const { grass } = (await loadParams()).defaultParams();
   const { light } = await freshState({ grass: { ...grass, extinction: 0.8 } });
   assert.deepEqual([light.nx, light.ny, light.x0, light.y0, light.extinction], [240, 240, -3000, -3000, 0.8]);
-  assert.ok(light.area.every((a) => a === 0) && light.total.every((a) => a === 0));
+  assert.ok(light.shade.every((a) => a === 0));
 });
 
 test('createState validates its params', async () => {

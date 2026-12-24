@@ -20,7 +20,7 @@ test('two runs with the same seed over 30 s give equal ground, shade, plants and
   for (const preset of ['walking', 'standing']) {
     const snapshot = (s) => ({
       density: Array.from(s.grid.density),
-      shade: Array.from(s.light.total),
+      shade: Array.from(s.light.shade),
       strings: s.plants.plant.map(plantString),
       stores: s.plants.plant.map((plant) => [plant.water, plant.energy]),
       x: Array.from(s.plants.x.subarray(0, s.count)),
@@ -100,7 +100,7 @@ test('walking, foot still for 20 s: about 660 plants out to 1.3 m, at most 1% of
   assert.ok(at[40].count <= 0.01 * at[20].count, `${at[40].count} plants left 20 s after the lift`);
   assert.equal(state.count, 0);
   assert.equal(state.plants.plant.length, 0);
-  assert.ok(state.light.area.every((a) => a === 0) && state.light.total.every((a) => a === 0), 'shade is left');
+  assert.ok(state.light.shade.every((a) => a === 0), 'shade is left');
 });
 
 test('crowded plants reach about 12.5 full-size leaves and stop growing, in both presets', async () => {

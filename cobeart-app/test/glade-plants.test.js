@@ -210,7 +210,7 @@ test('both books close through death and removal, held water included, and no sh
   }
   assert.ok(diedHolding > 0, 'some plant must die holding water');
   assert.equal(state.count, 0);
-  assert.ok(state.light.area.every((a) => a === 0) && state.light.total.every((a) => a === 0), 'shade is left');
+  assert.ok(state.light.shade.every((a) => a === 0), 'shade is left');
 });
 
 test('the light map places a plant where, turned as and as large as the renderer draws it', async () => {

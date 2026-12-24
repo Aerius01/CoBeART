@@ -93,7 +93,8 @@ test('new values of size and extinction take effect without a reset, and the map
   const { state, scratch } = sim.resetState(params, PATCH);
   const species = sim.createGrass(params.grass);
   for (let k = 0; k < 300; k++) sim.step(state, { x: 0, y: 0, z: FOOT_Z }, params, species, scratch);
-  const shade = () => state.light.total.reduce((sum, a) => sum + a, 0);
+  // On the floor, the first of the 25 levels of each column.
+  const shade = () => state.light.shade.reduce((sum, a, i) => sum + (i % 25 === 0 ? a : 0), 0);
   const before = shade();
   const large = { ...params, plant_scale: 1.5, size_jitter: 0 };
   // Without plants growing in between: one turn for every plant.
@@ -104,8 +105,7 @@ test('new values of size and extinction take effect without a reset, and the map
     sim.step(state, null, large, species, scratch);
   }
   assert.equal(state.count, 0);
-  assert.equal(shade(), 0);
-  assert.ok(state.light.area.every((a) => a === 0));
+  assert.ok(state.light.shade.every((a) => a === 0));
 });
 
 test('min_spacing_mm does not affect deposit, diffuse, spill or decay', async () => {

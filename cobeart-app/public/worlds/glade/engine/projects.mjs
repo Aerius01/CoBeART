@@ -4,8 +4,8 @@
 import { nextFloat } from '../sim/rng.mjs';
 import { MATURE_AGE } from './blade.mjs';
 import { payProjects, presentValues, projectReturn, yieldWorth } from './economy.mjs';
-import { caughtArea, createBlade, fullLeafArea, placeBlade, takenFromOwn } from './light.mjs';
-import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, loadBlade, storeBlade, takeSlot } from './slots.mjs';
+import { BLADE_STRIDE, caughtArea, fullLeafArea, placeBlade, takenFromOwn } from './light.mjs';
+import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, takeSlot } from './slots.mjs';
 import { longestSheath } from './string.mjs';
 import { SpeciesError, checkBuild, checkSymbols } from './species.mjs';
 
@@ -32,9 +32,8 @@ export const SHARE_TOLERANCE = 1e-9;
  */
 
 // Scratch, which carries nothing from one call to the next.
-const oneBlade = createBlade();
-let candidate = createBlade();
-let bestCandidate = createBlade();
+let candidate = new Int32Array(BLADE_STRIDE);
+let bestCandidate = new Int32Array(BLADE_STRIDE);
 /** One Offer per project. */
 const offerPool = [];
 const offers = [];
@@ -46,8 +45,8 @@ const offers = [];
 export const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
 
 /** Light in full-size leaves that a blade not yet in the map would add to the plant. */
-const addedLight = ({ map, own, place }, blade) =>
-  (caughtArea(map, blade, false) - takenFromOwn(own, map, blade)) / fullLeafArea(place.mmPerModelMetre);
+const addedLight = ({ map, own, place }, blades, at) =>
+  (caughtArea(map, blades, at, false) - takenFromOwn(own, map, blades, at)) / fullLeafArea(place.mmPerModelMetre);
 
 /** Draws the placements a place compares and starts its project with the best one, which it keeps (GM12). */
 function plan(plant, species, around, shoot, build, field) {
@@ -60,8 +59,8 @@ function plan(plant, species, around, shoot, build, field) {
     const leaf = symbols.find((s) => s.kind === 'L');
     const on = side ?? shoot.symbol;
     const enclosing_m = side ? 0 : longestSheath(shoot.leaves, shoot.leaves.length);
-    placeBlade(around.map, around.place, on, leaf, MATURE_AGE, enclosing_m, candidate);
-    const light = addedLight(around, candidate);
+    placeBlade(around.map, around.place, on, leaf, MATURE_AGE, enclosing_m, candidate, 0);
+    const light = addedLight(around, candidate, 0);
     if (light <= bestLight) continue;
     best = { symbols, shoot: on, leaf, enclosing_m };
     bestLight = light;
@@ -69,7 +68,7 @@ function plan(plant, species, around, shoot, build, field) {
   }
   const cost = best.leaf.size;
   const slot = takeSlot(plant, cost);
-  storeBlade(plant, slot, bestCandidate);
+  plant.blades.set(bestCandidate, slot * BLADE_STRIDE);
   return { action: build.action, cost, slot, ...best };
 }
 
@@ -118,7 +117,7 @@ export function valueProjects(plant, species, around, prices) {
   const full = fullLeafArea(place.mmPerModelMetre);
   const { phyllochron_s: phyllochron } = species;
   const { flows, reference } = species.organs.leaf;
-  const { values, index: { projectSlots } } = plant;
+  const { blades, values, index: { projectSlots } } = plant;
   offers.length = 0;
   let worthy = false;
   /** @type {import('./economy.mjs').PresentValues} */
@@ -130,7 +129,7 @@ export function valueProjects(plant, species, around, prices) {
     const slot = projectSlots[i];
     const o = slot * VALUE_STRIDE;
     const cost = values[o + SIZE];
-    loadBlade(plant, slot, oneBlade);
+    const at = slot * BLADE_STRIDE;
     offer.left = cost - values[o + PAID];
     offer.rate = cost / phyllochron;
     const delay = offer.left / offer.rate + reference.elongation_age * phyllochron;
@@ -140,10 +139,10 @@ export function valueProjects(plant, species, around, prices) {
       worthDelay = delay;
     }
     // Most projects are not worth paying even if they shaded no leaf of the plant. That is quick to see.
-    let light = caughtArea(map, oneBlade, false) / full;
+    let light = caughtArea(map, blades, at, false) / full;
     offer.ratio = projectReturn(yieldWorth(worth, flows, light, cost), offer.left, prices.energy.value);
     if (offer.ratio > 1) {
-      light = addedLight(around, oneBlade);
+      light = addedLight(around, blades, at);
       offer.ratio = projectReturn(yieldWorth(worth, flows, light, cost), offer.left, prices.energy.value);
     }
     if (offer.ratio > 1) worthy = true;

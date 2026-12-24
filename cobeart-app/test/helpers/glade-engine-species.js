@@ -110,7 +110,7 @@ const ROOF_INDEX = 160;
 /** Shuts the light out with a layer of leaf above everything (`on` false takes it away). */
 const setRoof = (engine, { map }, on) => engine.addCanopy(map, on ? ROOF_INDEX : -ROOF_INDEX);
 
-const isBare = ({ map }) => map.area.every((a) => a === 0) && map.total.every((a) => a === 0);
+const isBare = ({ map }) => map.shade.every((a) => a === 0);
 
 /** One step with `water`, while the ground could give `supply` water per s. */
 const step = (engine, plant, species, bed, { water = 0, supply = 0, dt = DT } = {}) =>

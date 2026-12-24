@@ -1,13 +1,10 @@
 // The slots of a plant: the packed layout of `plant.blades` and `plant.values`, one slot per living leaf or open
-// project (plant.mjs says why), and how a slot is taken, given back, read and written. Pure module.
+// project (plant.mjs says why), and how a slot is taken and given back. Pure module.
 
-import { BLADE_POINTS } from './blade.mjs';
+import { BLADE_STRIDE } from './light.mjs';
 
 /** @typedef {import('./plant.mjs').Plant} Plant */
-/** @typedef {import('./light.mjs').Blade} Blade */
 
-/** Integers per slot of `plant.blades`: the cells of a blade's points, then their areas. */
-export const BLADE_STRIDE = 2 * BLADE_POINTS;
 /** Numbers per slot of `plant.values`. */
 export const VALUE_STRIDE = 4;
 /** Area in full-size leaves: a leaf's `size`, a project's `cost`. */
@@ -52,31 +49,4 @@ export function takeSlot(plant, size) {
  */
 export function releaseSlot(plant, slot) {
   plant.freeSlots.push(slot);
-}
-
-/**
- * @param {Plant} plant changed in place
- * @param {number} slot
- * @param {Blade} blade
- */
-export function storeBlade(plant, slot, { cells, areas }) {
-  for (let i = 0, o = slot * BLADE_STRIDE; i < BLADE_POINTS; i++, o++) {
-    plant.blades[o] = cells[i];
-    plant.blades[o + BLADE_POINTS] = areas[i];
-  }
-}
-
-/**
- * Copies the blade of a slot into `blade`.
- * @param {Plant} plant
- * @param {number} slot
- * @param {Blade} blade changed in place
- * @returns {Blade} `blade`
- */
-export function loadBlade(plant, slot, blade) {
-  for (let i = 0, o = slot * BLADE_STRIDE; i < BLADE_POINTS; i++, o++) {
-    blade.cells[i] = plant.blades[o];
-    blade.areas[i] = plant.blades[o + BLADE_POINTS];
-  }
-  return blade;
 }

@@ -1,6 +1,6 @@
 // The light map (GM7, GM8): projected leaf area per column and height layer. Light falls from straight above, and what
 // reaches a point is exp(-extinction * leaf area above it / column area). Areas are whole units, so that removing a
-// blade restores the map exactly, and adding or removing one touches only its own cells. Pure module.
+// blade restores the map exactly, and adding or removing one touches only its own columns. Pure module.
 
 import { BLADE_POINTS, REFERENCE_AREA_MM2, bladePoints } from './blade.mjs';
 
@@ -8,6 +8,8 @@ import { BLADE_POINTS, REFERENCE_AREA_MM2, bladePoints } from './blade.mjs';
 export const COLUMN_MM = 25;
 const LAYER_MM = 30;
 const LAYERS = 24;
+/** Levels of a column: the floor, then the layers from the lowest up. */
+const LEVELS = LAYERS + 1;
 const COLUMN_AREA_MM2 = COLUMN_MM * COLUMN_MM;
 const UNITS_PER_MM2 = 100;
 
@@ -18,15 +20,20 @@ const UNITS_PER_MM2 = 100;
  * @property {number} x0 mm
  * @property {number} y0 mm
  * @property {number} extinction may be changed at any time
- * @property {Int32Array} area 0.01 mm² per cell, index column * 24 + layer, with column = iy * nx + ix
- * @property {Int32Array} total 0.01 mm² per column, the sum of its cells
+ * @property {Int32Array} shade leaf area above the middle of each cell, that of all higher layers and half of its own,
+ *   in 0.005 mm² (half an area unit, so that the half stays whole). Index column * 25 + level, with column =
+ *   iy * nx + ix; level 0 is the floor, level n the nth layer from below. Light is read about ten times as often as
+ *   blades change, so the map holds these sums and not the area per cell.
  */
 
 /**
- * @typedef {object} Blade where a blade's points lie in the map
- * @property {Int32Array} cells cell index per point
- * @property {Int32Array} areas 0.01 mm² per point
+ * Where the points of blades lie in the map. A blade is BLADE_STRIDE integers from its start index `at` on: the index
+ * in `shade` of each point's cell, then the area of each point in 0.01 mm².
+ * @typedef {Int32Array} Blades
  */
+
+/** Integers per blade. */
+export const BLADE_STRIDE = 2 * BLADE_POINTS;
 
 /**
  * @typedef {object} PlantPlace
@@ -65,19 +72,14 @@ export function createLightMap(arena, extinction) {
   }
   return {
     nx, ny, x0: arena.x[0], y0: arena.y[0], extinction,
-    area: new Int32Array(nx * ny * LAYERS), total: new Int32Array(nx * ny),
+    shade: new Int32Array(nx * ny * LEVELS),
   };
-}
-
-/** @returns {Blade} */
-export function createBlade() {
-  return { cells: new Int32Array(BLADE_POINTS), areas: new Int32Array(BLADE_POINTS) };
 }
 
 const clampIndex = (value, count) => Math.min(count - 1, Math.max(0, Math.floor(value)));
 
 /**
- * Writes the cells and areas of a blade into `blade`; the map is not changed. Points outside the arena count in the
+ * Writes the cells and areas of a blade into `blades`; the map is not changed. Points outside the arena count in the
  * edge columns, points above the top layer in the top layer.
  * @param {LightMap} map
  * @param {PlantPlace} plant
@@ -85,9 +87,10 @@ const clampIndex = (value, count) => Math.min(count - 1, Math.max(0, Math.floor(
  * @param {Parameters<typeof bladePoints>[1]} leaf
  * @param {number} age phyllochrons
  * @param {number} enclosing_m
- * @param {Blade} blade
+ * @param {Blades} blades
+ * @param {number} at
  */
-export function placeBlade(map, plant, shoot, leaf, age, enclosing_m, blade) {
+export function placeBlade(map, plant, shoot, leaf, age, enclosing_m, blades, at) {
   bladePoints(shoot, leaf, age, enclosing_m, scratch);
   const mm = plant.mmPerModelMetre;
   const cos = Math.cos(plant.rotation) * mm;
@@ -105,75 +108,94 @@ export function placeBlade(map, plant, shoot, leaf, age, enclosing_m, blade) {
         `${JSON.stringify(plant)}, the leaf ${JSON.stringify(leaf)}, age ${age} and enclosing_m ${enclosing_m}`);
     }
     const column = clampIndex((y - map.y0) / COLUMN_MM, map.ny) * map.nx + clampIndex((x - map.x0) / COLUMN_MM, map.nx);
-    blade.cells[i] = column * LAYERS + clampIndex(z / LAYER_MM, LAYERS);
-    blade.areas[i] = Math.round(area);
+    blades[at + i] = column * LEVELS + 1 + clampIndex(z / LAYER_MM, LAYERS);
+    blades[at + BLADE_POINTS + i] = Math.round(area);
   }
 }
 
 /**
- * @param {Blade} blade
+ * @param {Blades} blades
+ * @param {number} at
  * @returns {number} its area in the map's unit, 0.01 mm²
  */
-export function bladeArea({ areas }) {
+export function bladeArea(blades, at) {
   let area = 0;
-  for (let i = 0; i < BLADE_POINTS; i++) area += areas[i];
+  for (let i = at + BLADE_POINTS; i < at + BLADE_STRIDE; i++) area += blades[i];
   return area;
 }
 
 /**
  * @param {LightMap} map
- * @param {Blade} blade
+ * @param {Blades} blades
+ * @param {number} at
+ * @param {1 | -1} sign 1 adds the blade, -1 takes it out again, unchanged since it was added
  */
-export function addBlade(map, blade) {
-  for (let i = 0; i < BLADE_POINTS; i++) {
-    map.area[blade.cells[i]] += blade.areas[i];
-    map.total[(blade.cells[i] / LAYERS) | 0] += blade.areas[i];
-  }
-}
-
-/**
- * @param {LightMap} map
- * @param {Blade} blade as it was added
- */
-export function removeBlade(map, blade) {
-  for (let i = 0; i < BLADE_POINTS; i++) {
-    map.area[blade.cells[i]] -= blade.areas[i];
-    map.total[(blade.cells[i] / LAYERS) | 0] -= blade.areas[i];
+export function enterBlade({ shade }, blades, at, sign) {
+  for (let i = at; i < at + BLADE_POINTS; i++) {
+    const cell = blades[i];
+    const units = sign * blades[i + BLADE_POINTS];
+    for (let below = cell - (cell % LEVELS); below < cell; below++) shade[below] += 2 * units;
+    shade[cell] += units;
   }
 }
 
 /** The factor of an area in units in the exponent. */
 const perUnit = (map) => map.extinction / (COLUMN_AREA_MM2 * UNITS_PER_MM2);
 
-/** Light point `i` of a blade catches, in units of area. */
-function litPoint(map, blade, i, inMap) {
-  const { cells, areas } = blade;
-  const cell = cells[i];
-  const column = (cell / LAYERS) | 0;
-  // Everything in higher layers and half of the own layer.
-  let above = map.total[column];
-  for (let c = column * LAYERS; c < cell; c++) above -= map.area[c];
-  above -= map.area[cell] / 2;
-  if (inMap) {
-    for (let j = 0; j < BLADE_POINTS; j++) {
-      if (((cells[j] / LAYERS) | 0) !== column) continue;
-      if (cells[j] > cell) above -= areas[j];
-      else if (cells[j] === cell) above -= areas[j] / 2;
+// Math.exp would take over half of the time spent on light. Shade is a whole number, so its exponential is the product
+// of two table entries, one for the high bits and one for the low ones. The tables hold one extinction at a time and
+// end at a leaf area index of 8.4, which grass seldom reaches.
+const TABLE_BITS = 10;
+const TABLE_SIZE = 1 << TABLE_BITS;
+const lowBits = new Float64Array(TABLE_SIZE);
+const highBits = new Float64Array(TABLE_SIZE);
+let tableExtinction = NaN;
+
+/**
+ * @param {LightMap} map
+ * @param {number} shade a whole number, in the unit of `map.shade`
+ * @returns {number} the share of light left under it
+ */
+function transmitted(map, shade) {
+  if (map.extinction !== tableExtinction) {
+    tableExtinction = map.extinction;
+    const perShade = perUnit(map) / 2;
+    for (let i = 0; i < TABLE_SIZE; i++) {
+      lowBits[i] = Math.exp(-perShade * i);
+      highBits[i] = Math.exp(-perShade * i * TABLE_SIZE);
     }
   }
-  return areas[i] * Math.exp(-perUnit(map) * above);
+  const high = shade >> TABLE_BITS;
+  return high < TABLE_SIZE ? highBits[high] * lowBits[shade & (TABLE_SIZE - 1)] : Math.exp((-perUnit(map) / 2) * shade);
+}
+
+/** Light point `i` of a blade catches, in units of area. */
+function litPoint(map, blades, at, i, inMap) {
+  const cell = blades[at + i];
+  let shade = map.shade[cell];
+  if (inMap) {
+    const column = (cell / LEVELS) | 0;
+    for (let j = at; j < at + BLADE_POINTS; j++) {
+      const other = blades[j];
+      if (((other / LEVELS) | 0) !== column) continue;
+      if (other > cell) shade -= 2 * blades[j + BLADE_POINTS];
+      else if (other === cell) shade -= blades[j + BLADE_POINTS];
+    }
+  }
+  return blades[at + BLADE_POINTS + i] * transmitted(map, shade);
 }
 
 /**
  * @param {LightMap} map
- * @param {Blade} blade
+ * @param {Blades} blades
+ * @param {number} at
  * @param {boolean} inMap whether the blade has been added: its own points then do not shade it
  * @returns {number} mm² of fully lit leaf
  */
-export function caughtArea(map, blade, inMap) {
+export function caughtArea(map, blades, at, inMap) {
   let caught = 0;
   for (let i = 0; i < BLADE_POINTS; i++) {
-    if (blade.areas[i] > 0) caught += litPoint(map, blade, i, inMap);
+    if (blades[at + BLADE_POINTS + i] > 0) caught += litPoint(map, blades, at, i, inMap);
   }
   return caught / UNITS_PER_MM2;
 }
@@ -208,25 +230,29 @@ function grow(own, needed) {
  * Empties `own` and takes in one plant's blades with the light each catches now.
  * @param {OwnIndex} own
  * @param {LightMap} map holding every one of `blades`
- * @param {readonly Blade[]} blades
+ * @param {Blades} blades
+ * @param {readonly number[]} slots of the plant's blades: blade k starts at slots[k] * BLADE_STRIDE
  */
-export function fillOwn(own, map, blades) {
+export function fillOwn(own, map, blades, slots) {
   clearOwn(own);
-  const needed = blades.length * BLADE_POINTS;
+  const needed = slots.length * BLADE_POINTS;
   if (needed > own.next.length) grow(own, needed);
-  for (let b = 0; b < blades.length; b++) {
-    const blade = blades[b];
+  const { head, next, cell, lit, owner } = own;
+  let n = 0;
+  for (let k = 0; k < slots.length; k++) {
+    const at = slots[k] * BLADE_STRIDE;
     for (let i = 0; i < BLADE_POINTS; i++) {
-      if (blade.areas[i] === 0) continue;
-      const n = own.count++;
-      const column = (blade.cells[i] / LAYERS) | 0;
-      own.cell[n] = blade.cells[i];
-      own.lit[n] = litPoint(map, blade, i, true);
-      own.owner[n] = b;
-      own.next[n] = own.head[column];
-      own.head[column] = n;
+      if (blades[at + BLADE_POINTS + i] === 0) continue;
+      const column = (blades[at + i] / LEVELS) | 0;
+      cell[n] = blades[at + i];
+      lit[n] = litPoint(map, blades, at, i, true);
+      owner[n] = k;
+      next[n] = head[column];
+      head[column] = n;
+      n++;
     }
   }
+  own.count = n;
 }
 
 /**
@@ -246,7 +272,7 @@ export function caughtByOwn(own, count, mmPerModelMetre, out) {
 
 /** @param {OwnIndex} own */
 export function clearOwn(own) {
-  for (let n = 0; n < own.count; n++) own.head[(own.cell[n] / LAYERS) | 0] = -1;
+  for (let n = 0; n < own.count; n++) own.head[(own.cell[n] / LEVELS) | 0] = -1;
   own.count = 0;
 }
 
@@ -255,31 +281,30 @@ export function clearOwn(own) {
  * it when `own` was filled.
  * @param {OwnIndex} own
  * @param {LightMap} map
- * @param {Blade} blade
+ * @param {Blades} blades
+ * @param {number} at
  * @param {number} [index] of the blade among those given to fillOwn, -1 for one not in the map; its own points are
  *   left out
  * @returns {number} mm²
  */
-export function takenFromOwn(own, map, blade, index = -1) {
-  const { cells, areas } = blade;
+export function takenFromOwn({ head, next, cell, lit, owner }, map, blades, at, index = -1) {
   const scale = index >= 0 ? perUnit(map) : -perUnit(map);
   let taken = 0;
-  for (let i = 0; i < BLADE_POINTS; i++) {
-    const column = (cells[i] / LAYERS) | 0;
+  for (let i = at; i < at + BLADE_POINTS; i++) {
+    const column = (blades[i] / LEVELS) | 0;
     // Points of the blade that share a column shade together, so each column is visited once.
     let seen = false;
-    for (let j = 0; j < i; j++) seen ||= ((cells[j] / LAYERS) | 0) === column;
+    for (let j = at; j < i; j++) seen ||= ((blades[j] / LEVELS) | 0) === column;
     if (seen) continue;
-    for (let n = own.head[column]; n >= 0; n = own.next[n]) {
-      if (own.owner[n] === index) continue;
-      const cell = own.cell[n];
+    for (let n = head[column]; n >= 0; n = next[n]) {
+      if (owner[n] === index) continue;
       let depth = 0;
-      for (let j = i; j < BLADE_POINTS; j++) {
-        if (((cells[j] / LAYERS) | 0) !== column) continue;
-        if (cells[j] > cell) depth += areas[j];
-        else if (cells[j] === cell) depth += areas[j] / 2;
+      for (let j = i; j < at + BLADE_POINTS; j++) {
+        if (((blades[j] / LEVELS) | 0) !== column) continue;
+        if (blades[j] > cell[n]) depth += blades[j + BLADE_POINTS];
+        else if (blades[j] === cell[n]) depth += blades[j + BLADE_POINTS] / 2;
       }
-      if (depth > 0) taken += own.lit[n] * Math.abs(Math.expm1(scale * depth));
+      if (depth > 0) taken += lit[n] * Math.abs(Math.expm1(scale * depth));
     }
   }
   return taken / UNITS_PER_MM2;
@@ -295,10 +320,8 @@ export function addCanopy(map, index) {
   if (!Number.isFinite(index)) throw new Error(`addCanopy: index is ${index}; give a finite leaf area index`);
   // Rounded by size alone: rounding a negative half would not mirror the positive one.
   const units = Math.sign(index) * Math.round(Math.abs(index) * COLUMN_AREA_MM2 * UNITS_PER_MM2);
-  for (let column = 0; column < map.total.length; column++) {
-    map.area[column * LAYERS + LAYERS - 1] += units;
-    map.total[column] += units;
-  }
+  // Its own layer, the top one, counts by half.
+  for (let i = 0; i < map.shade.length; i++) map.shade[i] += i % LEVELS === LAYERS ? units : 2 * units;
 }
 
 /**
@@ -307,9 +330,8 @@ export function addCanopy(map, index) {
  * @param {Float32Array} out nx * ny numbers
  */
 export function groundLight(map, out) {
-  if (out.length !== map.total.length) {
-    throw new Error(`groundLight: out has ${out.length} entries; give nx * ny = ${map.total.length}`);
+  if (out.length !== map.nx * map.ny) {
+    throw new Error(`groundLight: out has ${out.length} entries; give nx * ny = ${map.nx * map.ny}`);
   }
-  const k = perUnit(map);
-  for (let column = 0; column < out.length; column++) out[column] = Math.exp(-k * map.total[column]);
+  for (let column = 0; column < out.length; column++) out[column] = transmitted(map, map.shade[column * LEVELS]);
 }

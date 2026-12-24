@@ -168,7 +168,7 @@ test('the projects are listed best return first, with their share paid and upper
     ['leaf', '∞', '26%', '0.50', '0.13']);
 });
 
-const snapshot = (row) => row.plants.map(({ map }) => [map.area.slice(), map.total.slice()]);
+const snapshot = (row) => row.plants.map(({ map }) => map.shade.slice());
 
 test('shade from above: none changes nothing, and it is taken away exactly', async () => {
   const plain = await setUp(2);
@@ -197,14 +197,14 @@ test('a plant sown under shade gets it too, and dead plants leave only the shade
   assert.ok(first.plant.gone);
   const canopy = m.createLightMap({ x: [-500, 500], y: [-500, 500] }, species.extinction);
   m.addCanopy(canopy, 0.5);
-  assert.deepEqual([first.map.area, first.map.total], [canopy.area, canopy.total]);
+  assert.deepEqual(first.map.shade, canopy.shade);
   run(1, 1, true);
   const next = row.plants[0];
   assert.notEqual(next, first);
-  assert.equal(next.map.total[0], canopy.total[0]);
+  assert.equal(next.map.shade[0], canopy.shade[0]);
   m.setShade(row, 0);
   for (let i = 0; i < 200 && !next.plant.gone; i++) run(0.5, 0);
-  assert.ok(next.map.area.every((v) => v === 0) && next.map.total.every((v) => v === 0));
+  assert.ok(next.map.shade.every((v) => v === 0));
 });
 
 test('a heavily shaded watered plant stops growing', async () => {

@@ -9,11 +9,11 @@ import { seedRng } from '../sim/rng.mjs';
 import { MATURE_AGE } from './blade.mjs';
 import { presentValues, price, yieldWorth } from './economy.mjs';
 import {
-  addBlade, bladeArea, caughtByOwn, createBlade, fillOwn, fullLeafArea, placeBlade, removeBlade, takenFromOwn,
+  BLADE_STRIDE, bladeArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, placeBlade, takenFromOwn,
 } from './light.mjs';
 import { snapshotPose } from './pose.mjs';
 import { SHARE_TOLERANCE, drawFrom, invest, openProjects, startProjects, valueProjects } from './projects.mjs';
-import { GROWN, PAID, SIZE, VALUE_STRIDE, loadBlade, releaseSlot, storeBlade, takeSlot } from './slots.mjs';
+import { GROWN, PAID, SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
 import {
   dropEmptyShoots, formatString, indexShoots, isAlive, longestSheath, speciesSymbolsAfter,
 } from './string.mjs';
@@ -105,18 +105,13 @@ const TIME_TOLERANCE = 1e-9;
  * @property {number} drops leaves it dropped
  */
 
-// Scratch, which carries nothing from one step to the next: a single blade, and for each entry of the plant's
-// index its blade, the light it catches now and would catch full grown (fully lit full-size leaves), and the share of
-// its water that was missing.
-const oneBlade = createBlade();
-const bladePool = [];
-const blades = [];
+// Scratch, which carries nothing from one step to the next: for each entry of the plant's index the light it catches
+// now and would catch full grown (fully lit full-size leaves), and the share of its water that was missing.
 let caught = new Float64Array(64);
 let potential = new Float64Array(64);
 let missed = new Float64Array(64);
 
 function reserveScratch(count) {
-  while (bladePool.length < count) bladePool.push(createBlade());
   if (count <= caught.length) return;
   caught = new Float64Array(2 * count);
   potential = new Float64Array(2 * count);
@@ -282,46 +277,45 @@ function updateBlades(plant, { map, place }) {
   const resized = plant.mmPerModelMetre !== place.mmPerModelMetre;
   if (plant.settled && !resized) return;
   plant.settled = true;
+  const { blades } = plant;
   for (const { symbol: shoot, leaves } of plant.shoots) {
     for (const leaf of leaves) {
       if (!isAlive(leaf) || (leaf.settled && !resized)) continue;
       const { slot, enclosing_m: enclosing } = leaf;
       const grown = slot * VALUE_STRIDE + GROWN;
-      removeBlade(map, loadBlade(plant, slot, oneBlade));
+      const at = slot * BLADE_STRIDE;
+      enterBlade(map, blades, at, -1);
       if (plant.values[grown] === 0 || resized) {
-        placeBlade(map, place, shoot, leaf, MATURE_AGE, enclosing, oneBlade);
-        plant.values[grown] = bladeArea(oneBlade);
+        placeBlade(map, place, shoot, leaf, MATURE_AGE, enclosing, blades, at);
+        plant.values[grown] = bladeArea(blades, at);
       }
       const age = Math.min(MATURE_AGE, plant.clock - leaf.birth);
-      placeBlade(map, place, shoot, leaf, age, enclosing, oneBlade);
-      addBlade(map, oneBlade);
-      storeBlade(plant, slot, oneBlade);
+      placeBlade(map, place, shoot, leaf, age, enclosing, blades, at);
+      enterBlade(map, blades, at, 1);
       leaf.settled = age === MATURE_AGE;
       if (!leaf.settled) plant.settled = false;
     }
   }
   if (!resized) return;
   for (const { project } of plant.index.places) {
-    placeBlade(map, place, project.shoot, project.leaf, MATURE_AGE, project.enclosing_m, oneBlade);
-    storeBlade(plant, project.slot, oneBlade);
+    placeBlade(map, place, project.shoot, project.leaf, MATURE_AGE, project.enclosing_m, blades,
+      project.slot * BLADE_STRIDE);
   }
   plant.mmPerModelMetre = place.mmPerModelMetre;
 }
 
 /** Enters the living leaves into `own` and reads into the scratch what each catches. */
 function readLight(plant, { map, own, place }) {
-  const { slots } = plant.index;
+  const { blades, values, index: { slots } } = plant;
   const count = slots.length;
   reserveScratch(count);
-  blades.length = 0;
-  for (let k = 0; k < count; k++) blades.push(loadBlade(plant, slots[k], bladePool[k]));
-  fillOwn(own, map, blades);
+  fillOwn(own, map, blades, slots);
   caughtByOwn(own, count, place.mmPerModelMetre, caught);
   for (let k = 0; k < count; k++) potential[k] = caught[k];
   if (plant.settled) return;
   for (let k = 0; k < count; k++) {
-    const area = bladeArea(blades[k]);
-    if (area > 0) potential[k] *= plant.values[slots[k] * VALUE_STRIDE + GROWN] / area;
+    const area = bladeArea(blades, slots[k] * BLADE_STRIDE);
+    if (area > 0) potential[k] *= values[slots[k] * VALUE_STRIDE + GROWN] / area;
   }
 }
 
@@ -429,7 +423,7 @@ function losePlace(plant, species, symbol, books) {
 function endLeaf(plant, species, map, leaf, removed, books) {
   leaf.death = plant.time;
   plant.restless = true;
-  removeBlade(map, loadBlade(plant, leaf.slot, oneBlade));
+  enterBlade(map, plant.blades, leaf.slot * BLADE_STRIDE, -1);
   releaseSlot(plant, leaf.slot);
   salvage(plant, species, leaf.size, books);
   for (const symbol of speciesSymbolsAfter(plant.symbols, leaf)) {
@@ -490,7 +484,7 @@ function retire(plant, species, books) {
 function dropLeaves(plant, species, around, prices, books) {
   const { map, own, place } = around;
   const { flows } = species.organs.leaf;
-  const { values, index: { leaves, slots, starts } } = plant;
+  const { blades, values, index: { leaves, slots, starts } } = plant;
   const full = fullLeafArea(place.mmPerModelMetre);
   const worth = presentValues(prices, 0);
   const unseen = plant.clock - plant.lastClock;
@@ -499,7 +493,7 @@ function dropLeaves(plant, species, around, prices, books) {
     const oldest = starts[s];
     if (starts[s + 1] - oldest < 2) continue;
     const size = values[slots[oldest] * VALUE_STRIDE + SIZE];
-    const light = potential[oldest] - takenFromOwn(own, map, blades[oldest], oldest) / full;
+    const light = potential[oldest] - takenFromOwn(own, map, blades, slots[oldest] * BLADE_STRIDE, oldest) / full;
     const back = species.decisions.recover_share * size * prices.energy.value;
     if (yieldWorth(worth, flows, light, size) < back && leaves[oldest].birth < unseen) dropped.push(leaves[oldest]);
   }

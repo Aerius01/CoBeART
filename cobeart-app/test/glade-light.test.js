@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fixture = require('./fixtures/glade-blade-points.json');
 
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000] };
-const LAYERS = 24;
+/** Levels of a column in the map: the floor and 24 layers. */
+const LEVELS = 25;
 const load = async () => ({
   ...(await import('../public/worlds/glade/engine/blade.mjs')),
   ...(await import('../public/worlds/glade/engine/light.mjs')),
@@ -14,43 +15,50 @@ const load = async () => ({
 const near = (actual, expected, tolerance, label) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} is not within ${tolerance} of ${expected}`);
 
+const cellsOf = (blade) => blade.subarray(0, blade.length / 2);
+/** 0.01 mm² per point. */
+const areasOf = (blade) => blade.subarray(blade.length / 2);
+const columnOf = (cell) => Math.floor(cell / LEVELS);
+
 /** A random blade of a random plant in a square of side `spread` mm, so that blades overlap. */
 function randomBlade(lib, map, draw, spread = 200) {
   const between = (a, b) => a + (b - a) * draw();
-  const blade = lib.createBlade();
+  const blade = new Int32Array(lib.BLADE_STRIDE);
   lib.placeBlade(map,
     { x: between(-spread, spread) / 2, y: between(-spread, spread) / 2, rotation: between(0, 7), mmPerModelMetre: 1000 },
     { base: [between(-0.02, 0.02), between(-0.02, 0.02), 0], azimuth: between(-3, 3), splay: between(0, 0.4) },
     { azimuth: between(-3, 3), angle_offset: between(-0.09, 0.09), scale: between(0.2, 1.1),
       sheath_m: between(0.02, 0.15) },
-    between(0, 6), draw() < 0.3 ? between(0, 0.2) : 0, blade);
+    between(0, 6), draw() < 0.3 ? between(0, 0.2) : 0, blade, 0);
   return blade;
 }
 
 /** A blade given directly by its points, as [column, layer, mm²]. */
 function handBlade(lib, points) {
-  const blade = lib.createBlade();
+  const blade = new Int32Array(lib.BLADE_STRIDE);
   points.forEach(([column, layer, area], i) => {
-    blade.cells[i] = column * LAYERS + layer;
-    blade.areas[i] = area * 100;
+    cellsOf(blade)[i] = column * LEVELS + 1 + layer;
+    areasOf(blade)[i] = area * 100;
   });
   return blade;
 }
 
 /** The caught area of `blade` among `others`, summed without the map: mm². */
 function bruteCaught(map, blade, others) {
+  const [cells, areas] = [cellsOf(blade), areasOf(blade)];
   let caught = 0;
-  for (let i = 0; i < blade.cells.length; i++) {
+  for (let i = 0; i < cells.length; i++) {
     let above = 0;
     for (const other of others) {
       if (other === blade) continue;
-      for (let j = 0; j < other.cells.length; j++) {
-        if (Math.floor(other.cells[j] / LAYERS) !== Math.floor(blade.cells[i] / LAYERS)) continue;
-        if (other.cells[j] > blade.cells[i]) above += other.areas[j] / 100;
-        else if (other.cells[j] === blade.cells[i]) above += other.areas[j] / 200;
+      const [otherCells, otherAreas] = [cellsOf(other), areasOf(other)];
+      for (let j = 0; j < otherCells.length; j++) {
+        if (columnOf(otherCells[j]) !== columnOf(cells[i])) continue;
+        if (otherCells[j] > cells[i]) above += otherAreas[j] / 100;
+        else if (otherCells[j] === cells[i]) above += otherAreas[j] / 200;
       }
     }
-    caught += (blade.areas[i] / 100) * Math.exp((-map.extinction * above) / 625);
+    caught += (areas[i] / 100) * Math.exp((-map.extinction * above) / 625);
   }
   return caught;
 }
@@ -59,15 +67,15 @@ test('a lone level blade catches its full area, one under known leaf area exp(-k
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
   const level = handBlade(lib, [[10, 2, 100], [11, 2, 150], [12, 2, 120], [13, 2, 60]]);
-  near(lib.caughtArea(map, level, false), 430, 1e-9, 'candidate');
-  lib.addBlade(map, level);
-  near(lib.caughtArea(map, level, true), 430, 1e-9, 'in the map');
+  near(lib.caughtArea(map, level, 0, false), 430, 1e-9, 'candidate');
+  lib.enterBlade(map, level, 0, 1);
+  near(lib.caughtArea(map, level, 0, true), 430, 1e-9, 'in the map');
 
   const cover = [10, 11, 12, 13].map((column) => handBlade(lib, [[column, 7, 250]]));
-  cover.forEach((blade) => lib.addBlade(map, blade));
-  near(lib.caughtArea(map, level, true), 430 * Math.exp(-250 / 625), 1e-9, 'under 250 mm² per column');
+  cover.forEach((blade) => lib.enterBlade(map, blade, 0, 1));
+  near(lib.caughtArea(map, level, 0, true), 430 * Math.exp(-250 / 625), 1e-9, 'under 250 mm² per column');
   map.extinction = 2;
-  near(lib.caughtArea(map, level, true), 430 * Math.exp(-500 / 625), 1e-9, 'extinction changed');
+  near(lib.caughtArea(map, level, 0, true), 430 * Math.exp(-500 / 625), 1e-9, 'extinction changed');
 });
 
 test('two blades in one cell shade each other by half', async () => {
@@ -75,15 +83,58 @@ test('two blades in one cell shade each other by half', async () => {
   const map = lib.createLightMap(ARENA, 1);
   const a = handBlade(lib, [[0, 3, 200]]);
   const b = handBlade(lib, [[0, 3, 200]]);
-  lib.addBlade(map, a);
-  lib.addBlade(map, b);
-  for (const blade of [a, b]) near(lib.caughtArea(map, blade, true), 200 * Math.exp(-100 / 625), 1e-9, 'half');
+  lib.enterBlade(map, a, 0, 1);
+  lib.enterBlade(map, b, 0, 1);
+  for (const blade of [a, b]) near(lib.caughtArea(map, blade, 0, true), 200 * Math.exp(-100 / 625), 1e-9, 'half');
+});
+
+test('the map holds twice the leaf area above the middle of every level', async () => {
+  const lib = await load();
+  const map = lib.createLightMap(ARENA, 1);
+  lib.enterBlade(map, handBlade(lib, [[5, 0, 100], [5, 9, 200], [6, 23, 30]]), 0, 1);
+  // In 0.01 mm². The floor lies under all of it, the middle of a layer under half of its own area.
+  const expected = [60000, 50000, ...Array(8).fill(40000), 20000, ...Array(14).fill(0)];
+  assert.deepEqual([...map.shade.subarray(5 * LEVELS, 6 * LEVELS)], expected);
+  assert.deepEqual([...map.shade.subarray(6 * LEVELS, 7 * LEVELS)], [...Array(24).fill(6000), 3000]);
+});
+
+test('light equals exp(-k * leaf area) to 1e-12 at any shade, and follows the extinction of the map read', async () => {
+  const lib = await load();
+  const probe = handBlade(lib, [[0, 3, 100]]);
+  /** Compares the light under a cover of `shade` half units, in the probe's own layer, with Math.exp. */
+  const check = (map, shade) => {
+    const cover = Int32Array.of(cellsOf(probe)[0], 0, 0, 0, shade, 0, 0, 0);
+    lib.enterBlade(map, cover, 0, 1);
+    const expected = 100 * Math.exp((-map.extinction * shade) / (2 * 62500));
+    near(lib.caughtArea(map, probe, 0, false), expected, 1e-12 * expected, `k ${map.extinction}, shade ${shade}`);
+    lib.enterBlade(map, cover, 0, -1);
+  };
+  // 125,000 per unit of leaf area index, up to 20. The tables of engine/light.mjs end at 2 ** 20.
+  const draw = lib.mulberry32(5);
+  const shades = [0, 1, 1023, 1024, 1025, 2 ** 20 - 1, 2 ** 20, 2 ** 20 + 1, 2500000,
+    ...Array.from({ length: 500 }, () => Math.floor(2500000 * draw()))];
+  assert.ok(shades.filter((shade) => shade < 2 ** 20).length > 100, 'enough within the tables');
+  const map = lib.createLightMap(ARENA, 1);
+  for (const extinction of [1, 0.35, 3, 0]) {
+    map.extinction = extinction;
+    for (const shade of shades) check(map, shade);
+  }
+  const maps = [1, 2.3].map((extinction) => lib.createLightMap(ARENA, extinction));
+  for (const shade of shades.slice(0, 50)) for (const each of maps) check(each, shade);
+
+  const floor = new Float32Array(map.nx * map.ny);
+  for (const each of maps) lib.addCanopy(each, 2);
+  for (const each of maps) {
+    lib.groundLight(each, floor);
+    const expected = Math.exp(-each.extinction * 2);
+    near(floor[0], expected, 1e-7 * expected, `ground light at k ${each.extinction}`);
+  }
 });
 
 test('ground light is exp(-k * leaf area of the column)', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
-  lib.addBlade(map, handBlade(lib, [[5, 0, 100], [5, 9, 200]]));
+  lib.enterBlade(map, handBlade(lib, [[5, 0, 100], [5, 9, 200]]), 0, 1);
   const out = new Float32Array(map.nx * map.ny);
   lib.groundLight(map, out);
   near(out[5], Math.exp(-300 / 625), 1e-7, 'covered column');
@@ -100,18 +151,17 @@ test('adding and removing 10,000 blades in mixed order returns the map to all ze
   while (placed < 10000 || added.length > 0) {
     if (placed < 10000 && (added.length === 0 || draw() < 0.55)) {
       const blade = randomBlade(lib, map, draw, 1500);
-      lib.addBlade(map, blade);
+      lib.enterBlade(map, blade, 0, 1);
       added.push(blade);
       placed++;
     } else {
       const k = Math.floor(draw() * added.length);
-      lib.removeBlade(map, added[k]);
+      lib.enterBlade(map, added[k], 0, -1);
       added[k] = added[added.length - 1];
       added.pop();
     }
   }
-  assert.ok(map.area.every((a) => a === 0));
-  assert.ok(map.total.every((a) => a === 0));
+  assert.ok(map.shade.every((a) => a === 0));
 });
 
 test('caught light equals a brute-force sum over all blades, in the map and as a candidate', async () => {
@@ -119,17 +169,17 @@ test('caught light equals a brute-force sum over all blades, in the map and as a
   const map = lib.createLightMap(ARENA, 1);
   const draw = lib.mulberry32(2);
   const blades = Array.from({ length: 400 }, () => randomBlade(lib, map, draw));
-  blades.forEach((blade) => lib.addBlade(map, blade));
+  blades.forEach((blade) => lib.enterBlade(map, blade, 0, 1));
   let shaded = 0;
   for (const blade of blades) {
     const expected = bruteCaught(map, blade, blades);
-    near(lib.caughtArea(map, blade, true), expected, 1e-6, 'in the map');
-    if (expected < 0.9 * blade.areas.reduce((sum, a) => sum + a, 0) / 100) shaded++;
+    near(lib.caughtArea(map, blade, 0, true), expected, 1e-6, 'in the map');
+    if (expected < 0.9 * areasOf(blade).reduce((sum, a) => sum + a, 0) / 100) shaded++;
   }
   assert.ok(shaded > 100, `the blades overlap: only ${shaded} are shaded`);
   for (let i = 0; i < 50; i++) {
     const candidate = randomBlade(lib, map, draw);
-    near(lib.caughtArea(map, candidate, false), bruteCaught(map, candidate, blades), 1e-6, 'candidate');
+    near(lib.caughtArea(map, candidate, 0, false), bruteCaught(map, candidate, blades), 1e-6, 'candidate');
   }
 });
 
@@ -139,55 +189,56 @@ test('the light taken from the own plant is what its other blades lose or regain
   const draw = lib.mulberry32(3);
   const foreign = Array.from({ length: 100 }, () => randomBlade(lib, map, draw, 60));
   const plant = Array.from({ length: 90 }, () => randomBlade(lib, map, draw, 20));
-  [...foreign, ...plant].forEach((blade) => lib.addBlade(map, blade));
+  [...foreign, ...plant].forEach((blade) => lib.enterBlade(map, blade, 0, 1));
+  // The plant's blades in every other slot, the last blade first.
+  const slots = plant.map((_, k) => 2 * (plant.length - k));
+  const starts = slots.map((slot) => slot * lib.BLADE_STRIDE);
+  const packed = new Int32Array(2 * (plant.length + 1) * lib.BLADE_STRIDE);
+  plant.forEach((blade, k) => packed.set(blade, starts[k]));
   const own = lib.createOwnIndex(map);
-  const lit = (blades, skip) => blades.reduce((sum, blade, i) =>
-    sum + (i === skip ? 0 : lib.caughtArea(map, blade, true)), 0);
+  const lit = (skip) => starts.reduce((sum, at, k) =>
+    sum + (k === skip ? 0 : lib.caughtArea(map, packed, at, true)), 0);
 
-  lib.fillOwn(own, map, plant);
+  lib.fillOwn(own, map, packed, slots);
   let shading = 0;
   for (let i = 0; i < 20; i++) {
     const candidate = randomBlade(lib, map, draw, 20);
-    const taken = lib.takenFromOwn(own, map, candidate);
-    const before = lit(plant, -1);
-    lib.addBlade(map, candidate);
-    near(taken, before - lit(plant, -1), 1e-6, 'candidate');
+    const taken = lib.takenFromOwn(own, map, candidate, 0);
+    const before = lit(-1);
+    lib.enterBlade(map, candidate, 0, 1);
+    near(taken, before - lit(-1), 1e-6, 'candidate');
     if (taken > 0) shading++;
-    lib.removeBlade(map, candidate);
+    lib.enterBlade(map, candidate, 0, -1);
   }
   assert.ok(shading > 10, `only ${shading} candidates shade the plant`);
   for (let k = 0; k < 20; k++) {
-    const regained = lib.takenFromOwn(own, map, plant[k], k);
-    const before = lit(plant, k);
-    lib.removeBlade(map, plant[k]);
-    near(regained, lit(plant, k) - before, 1e-6, `without blade ${k}`);
-    lib.addBlade(map, plant[k]);
+    const regained = lib.takenFromOwn(own, map, packed, starts[k], k);
+    const before = lit(k);
+    lib.enterBlade(map, packed, starts[k], -1);
+    near(regained, lit(k) - before, 1e-6, `without blade ${k}`);
+    lib.enterBlade(map, packed, starts[k], 1);
   }
 
   lib.clearOwn(own);
   assert.equal(own.count, 0);
   assert.ok(own.head.every((n) => n === -1));
-  assert.equal(lib.takenFromOwn(own, map, plant[0], 0), 0);
+  assert.equal(lib.takenFromOwn(own, map, packed, starts[0], 0), 0);
 });
 
 test('a change to a blade alters no column it does not cover', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
   const draw = lib.mulberry32(4);
-  for (let i = 0; i < 300; i++) lib.addBlade(map, randomBlade(lib, map, draw));
+  for (let i = 0; i < 300; i++) lib.enterBlade(map, randomBlade(lib, map, draw), 0, 1);
   for (let i = 0; i < 100; i++) {
     const blade = randomBlade(lib, map, draw);
-    const area = map.area.slice();
-    const total = map.total.slice();
-    lib.addBlade(map, blade);
-    const covered = new Set([...blade.cells].map((cell) => Math.floor(cell / LAYERS)));
-    for (let c = 0; c < area.length; c++) {
-      if (map.area[c] !== area[c]) assert.ok(covered.has(Math.floor(c / LAYERS)), `cell ${c}`);
+    const before = map.shade.slice();
+    lib.enterBlade(map, blade, 0, 1);
+    const covered = new Set([...cellsOf(blade)].map(columnOf));
+    for (let c = 0; c < before.length; c++) {
+      if (map.shade[c] !== before[c]) assert.ok(covered.has(columnOf(c)), `cell ${c}`);
     }
-    for (let c = 0; c < total.length; c++) {
-      if (map.total[c] !== total[c]) assert.ok(covered.has(c), `column ${c}`);
-    }
-    lib.removeBlade(map, blade);
+    lib.enterBlade(map, blade, 0, -1);
   }
 });
 
@@ -252,32 +303,32 @@ test('an enclosed blade is shortened, its area by the square of the free share',
 test('the reference area is that of a full-size mature upright leaf, scaled by the plant', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
-  const blade = lib.createBlade();
+  const blade = new Int32Array(lib.BLADE_STRIDE);
   for (const mm of [500, 1000, 1300]) {
     lib.placeBlade(map, { x: 0, y: 0, rotation: 0.3, mmPerModelMetre: mm }, { base: [0, 0, 0], azimuth: 0, splay: 0 },
-      { azimuth: 1, angle_offset: 0, scale: 1, sheath_m: 0.08 }, lib.MATURE_AGE, 0, blade);
-    near(blade.areas.reduce((sum, a) => sum + a, 0) / 100, lib.fullLeafArea(mm), 0.02, `at ${mm}`);
+      { azimuth: 1, angle_offset: 0, scale: 1, sheath_m: 0.08 }, lib.MATURE_AGE, 0, blade, 0);
+    near(areasOf(blade).reduce((sum, a) => sum + a, 0) / 100, lib.fullLeafArea(mm), 0.02, `at ${mm}`);
   }
   assert.equal(lib.fullLeafArea(1000), lib.REFERENCE_AREA_MM2);
 });
 
 /** [ix, iy] of each point's column. */
-const columns = (map, blade) => [...blade.cells].map((cell) => {
-  const column = Math.floor(cell / LAYERS);
+const columns = (map, blade) => [...cellsOf(blade)].map((cell) => {
+  const column = columnOf(cell);
   return [column % map.nx, Math.floor(column / map.nx)];
 });
 
 test('plant rotation and an off-centre shoot base land in the expected columns', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
-  const blade = lib.createBlade();
+  const blade = new Int32Array(lib.BLADE_STRIDE);
   // The blade leans toward the plant's +x from a base 0.1 m along +x, 1 mm per mm.
   const shoot = { base: [0.1, 0, 0], azimuth: 0, splay: 0 };
   const leaf = { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 };
   const points = new Float64Array(4 * lib.BLADE_POINTS);
   lib.bladePoints(shoot, leaf, 3, 0, points);
   const place = (rotation) => {
-    lib.placeBlade(map, { x: 510, y: -990, rotation, mmPerModelMetre: 1000 }, shoot, leaf, 3, 0, blade);
+    lib.placeBlade(map, { x: 510, y: -990, rotation, mmPerModelMetre: 1000 }, shoot, leaf, 3, 0, blade, 0);
     return columns(map, blade);
   };
   const column = (x, y) => [Math.floor((x + 3000) / 25), Math.floor((y + 3000) / 25)];
@@ -291,15 +342,15 @@ test('plant rotation and an off-centre shoot base land in the expected columns',
 test('a blade across the arena edge counts in the edge column, one above the layers in the top layer', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
-  const blade = lib.createBlade();
+  const blade = new Int32Array(lib.BLADE_STRIDE);
   const shoot = { base: [0, 0, 0], azimuth: 0, splay: 0 };
   const leaf = { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 };
-  lib.placeBlade(map, { x: 2960, y: 0, rotation: 0, mmPerModelMetre: 1000 }, shoot, leaf, 3, 0, blade);
+  lib.placeBlade(map, { x: 2960, y: 0, rotation: 0, mmPerModelMetre: 1000 }, shoot, leaf, 3, 0, blade, 0);
   const found = columns(map, blade).map(([ix]) => ix);
   assert.ok(found[0] < map.nx - 1 && found[3] === map.nx - 1, `${found}`);
-  lib.placeBlade(map, { x: -2990, y: -3500, rotation: Math.PI, mmPerModelMetre: 8000 }, shoot, leaf, 3, 0, blade);
+  lib.placeBlade(map, { x: -2990, y: -3500, rotation: Math.PI, mmPerModelMetre: 8000 }, shoot, leaf, 3, 0, blade, 0);
   assert.ok(columns(map, blade).every(([ix, iy]) => ix === 0 && iy === 0));
-  assert.ok([...blade.cells].some((cell) => cell % LAYERS === LAYERS - 1));
+  assert.ok(cellsOf(blade).some((cell) => cell % LEVELS === LEVELS - 1));
 });
 
 test('bad input is named', async () => {
@@ -309,33 +360,34 @@ test('bad input is named', async () => {
   const map = lib.createLightMap(ARENA, 1);
   assert.throws(() => lib.placeBlade(map, { x: NaN, y: 0, rotation: 0, mmPerModelMetre: 1000 },
     { base: [0, 0, 0], azimuth: 0, splay: 0 }, { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 }, 1, 0,
-    lib.createBlade()), /placeBlade: point 0/);
+    new Int32Array(lib.BLADE_STRIDE), 0), /placeBlade: point 0/);
 });
 
 test('a canopy shades everything below by exp(-k * index), and its removal restores the map exactly', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 0.8);
   const level = handBlade(lib, [[10, 2, 100], [11, 2, 150], [12, 2, 120], [13, 2, 60]]);
-  lib.addBlade(map, level);
+  lib.enterBlade(map, level, 0, 1);
   const draw = lib.mulberry32(3);
-  for (let i = 0; i < 200; i++) lib.addBlade(map, randomBlade(lib, map, draw));
-  const area = map.area.slice();
-  const total = map.total.slice();
-  const lit = lib.caughtArea(map, level, true);
+  for (let i = 0; i < 200; i++) lib.enterBlade(map, randomBlade(lib, map, draw), 0, 1);
+  const before = map.shade.slice();
+  const lit = lib.caughtArea(map, level, 0, true);
 
   lib.addCanopy(map, 0);
-  assert.deepEqual([map.area, map.total], [area, total]);
+  assert.deepEqual(map.shade, before);
   lib.addCanopy(map, 2);
-  near(lib.caughtArea(map, level, true), lit * Math.exp(-2 * 0.8), 1e-9, 'under a canopy of 2');
+  near(lib.caughtArea(map, level, 0, true), lit * Math.exp(-2 * 0.8), 1e-9, 'under a canopy of 2');
   lib.addCanopy(map, -2);
-  assert.deepEqual([map.area, map.total], [area, total]);
+  assert.deepEqual(map.shade, before);
 
   const empty = lib.createLightMap(ARENA, 1);
   for (const index of [0.1, 0.3, 0.000008, 4.7]) lib.addCanopy(empty, index);
   for (const index of [0.3, 4.7, 0.1, 0.000008]) lib.addCanopy(empty, -index);
-  assert.ok(empty.area.every((v) => v === 0) && empty.total.every((v) => v === 0));
+  assert.ok(empty.shade.every((v) => v === 0));
   const floor = new Float32Array(empty.nx * empty.ny);
   lib.addCanopy(empty, 3);
+  // It lies in the top layer, whose own middle is under half of it.
+  assert.deepEqual([...empty.shade.subarray(0, LEVELS)], [...Array(24).fill(375000), 187500]);
   lib.groundLight(empty, floor);
   assert.ok(floor.every((v) => v === Math.fround(Math.exp(-3))), `${floor[0]}`);
   assert.throws(() => lib.addCanopy(empty, NaN), /index is NaN/);

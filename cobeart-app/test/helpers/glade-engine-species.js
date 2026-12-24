@@ -3,6 +3,7 @@
 const loadEngine = async () => ({
   ...await import('../../public/worlds/glade/engine/species.mjs'),
   ...await import('../../public/worlds/glade/engine/plant.mjs'),
+  ...await import('../../public/worlds/glade/engine/economy.mjs'),
   ...await import('../../public/worlds/glade/engine/light.mjs'),
   ...await import('../../public/worlds/glade/engine/pose.mjs'),
   ...await import('../../public/worlds/glade/engine/string.mjs'),

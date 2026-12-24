@@ -157,7 +157,7 @@ test('an engine step gets all that was held and the time owed, and the pool is r
 });
 
 test('the supply is the uptake, or what lies in the cells drawn from over the horizon', async () => {
-  const { sim, state, species } = await setup();
+  const { sim, state, species } = await setup({ grass: { horizon_s: 3 } });
   const bil = sim.createBilinear();
   const { uptake } = species.water;
   const { horizon_s: horizon } = species.decisions;
@@ -211,6 +211,23 @@ test('both books close through death and removal, held water included, and no sh
   assert.ok(diedHolding > 0, 'some plant must die holding water');
   assert.equal(state.count, 0);
   assert.ok(state.light.area.every((a) => a === 0) && state.light.total.every((a) => a === 0), 'shade is left');
+});
+
+test('the light map places a plant where, turned as and as large as the renderer draws it', async () => {
+  const { sim, state, params, species } = await setup({ plant_scale: 1.3, size_jitter: 0.3 });
+  const { createGrassField, packLeaves, syncGrassField } = await import('../public/worlds/glade/render/field.mjs');
+  const { PLANT_FLOATS } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
+  for (let k = 0; k < 5; k++) sim.appendPlant(state, species, 90 * k + 30, 80 * k + 40, 500 + k);
+  const field = createGrassField(4096);
+  syncGrassField(field, state.plants, state.count, params.size_jitter);
+  packLeaves(field, state.plants, species, sim.engineIntervalS(params.dt), params.plant_scale);
+  for (let i = 0; i < state.count; i++) {
+    const [x, y, rotation, mm] = field.table.data.subarray(i * PLANT_FLOATS);
+    const place = sim.placeOf(state.plants, i, params);
+    assert.ok(rotation > 0.01 && Math.abs(mm - 1300) > 1, `plant ${i} is turned by ${rotation}, ${mm} mm per m`);
+    assert.deepEqual([place.x, place.y, place.rotation], [x, y, rotation]);
+    near(place.mmPerModelMetre, mm, `size of plant ${i}`, 1e-3);
+  }
 });
 
 test('extinction is live: the light map takes it from the species', async () => {

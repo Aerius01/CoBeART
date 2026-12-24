@@ -108,6 +108,8 @@ Means of 3 seeds, foot still at z = 100 mm, 6 x 6 m arena. Plant area is in full
 
 Phase 1 fixes a plant's uptake at today's `absorb_max` (0.15 standing, 1.5 walking) and charges no root upkeep.
 
+**Phase 1 targets:** the same runs of the simulation with the blade geometry of 1.1 (enclosed blades shortened, bent at the collar). Standing: 3247 plants, r90 2921 mm, lone 16.8, crowded 12.8. Walking: 663 plants, r90 1295 mm, lone 15.3, crowded 12.2, a tenth of the area after 8 s. Of the walking plants, 1 to 3 are left 15 s after the lift and at most one after 20 s; that last one can live until 27 s (6 seeds).
+
 **The simulation is not exact truth for the engine.** It ignores plant rotation, size jitter and `plant_scale`, rebuilds its light map all at once, and does not show dead leaves. Differences above 10% are explained before a test's expected number is changed.
 
 **Speed target:** in a full standing glade (30 s, foot still) on this laptop, a simulation step averages at most 5 ms and never takes more than 10 ms, measured in Node after warm-up with nothing else running. Today: 2.6 ms on average. The simulation: 10 ms, with peaks of 49 ms. If the target is missed, stop and discuss it with the user.
@@ -163,7 +165,7 @@ At the end of this phase the world's grass lives by the new model, without root 
   - The oldest leaf of a short shoot still wilts first (GE30), and damage stays (GE31). A dropped leaf stops counting at once but runs through the normal wilting and fading.
   - Drawing water keeps today's two passes, oldest plant first, with fixed uptake.
   - `dev/step-bench.mjs` prints mean and worst step time and the split between ground, light and plants.
-- **Must pass:** both balances after every step in the scenario tests; two runs with one seed are equal; Phase 1 reference numbers within 10% for plants and r90, and walking empty 20 s after the lift; plants stop growing (no births in the last quarter of 50 s, lone and crowded, standing); with a full store a leaf makes no energy and saves its extra water; without light a watered plant stops growing and outlives one without water at least 5 times; a dropped leaf casts no shade at the next refresh and is still drawn while it fades; the light map is all zeros after the last plant is gone; the speed target.
+- **Must pass:** both balances after every step in the scenario tests; two runs with one seed are equal; Phase 1 target numbers (below) within 10%; walking has at most 1% of its plants left 20 s after the lift and none after 35 s; plants stop growing (no births in the last quarter of 50 s, lone and crowded, standing); with a full store a leaf makes no energy and saves its extra water; without light a watered plant stops growing and outlives one without water at least 5 times; a dropped leaf casts no shade at the next refresh and is still drawn while it fades; the light map is all zeros after the last plant is gone; the speed target.
 
 ### 1.5 Seeing the economy (Sonnet, wave 3)
 

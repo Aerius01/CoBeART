@@ -350,7 +350,7 @@ test('a place draws its candidates once and keeps the one that adds the most lig
     const lights = drawn.map(([leaf]) => {
       const blade = engine.createBlade();
       engine.placeBlade(other.map, other.place, fresh.shoots[0].symbol, leaf, 100, first.sheath_m, blade);
-      return engine.caughtArea(other.map, blade, false) - engine.takenFromOwn(other.own, other.map, blade, -1, false);
+      return engine.caughtArea(other.map, blade, false) - engine.takenFromOwn(other.own, other.map, blade);
     });
     assert.equal(drawn.indexOf(project.symbols), lights.indexOf(Math.max(...lights)), `seed ${seed}: ${lights}`);
   }

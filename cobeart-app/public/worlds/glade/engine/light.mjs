@@ -4,7 +4,8 @@
 
 import { BLADE_POINTS, REFERENCE_AREA_MM2, bladePoints } from './blade.mjs';
 
-const COLUMN_MM = 25;
+/** The side of a column, mm. */
+export const COLUMN_MM = 25;
 const LAYER_MM = 30;
 const LAYERS = 24;
 const COLUMN_AREA_MM2 = COLUMN_MM * COLUMN_MM;
@@ -107,6 +108,16 @@ export function placeBlade(map, plant, shoot, leaf, age, enclosing_m, blade) {
     blade.cells[i] = column * LAYERS + clampIndex(z / LAYER_MM, LAYERS);
     blade.areas[i] = Math.round(area);
   }
+}
+
+/**
+ * @param {Blade} blade
+ * @returns {number} its area in the map's unit, 0.01 mm²
+ */
+export function bladeArea({ areas }) {
+  let area = 0;
+  for (let i = 0; i < BLADE_POINTS; i++) area += areas[i];
+  return area;
 }
 
 /**
@@ -218,6 +229,21 @@ export function fillOwn(own, map, blades) {
   }
 }
 
+/**
+ * Writes into `out` what each of the blades given to fillOwn catches, in fully lit full-size leaves.
+ * @param {OwnIndex} own
+ * @param {number} count blades given to fillOwn
+ * @param {number} mmPerModelMetre
+ * @param {Float64Array} out at least `count` numbers, by blade index
+ */
+export function caughtByOwn(own, count, mmPerModelMetre, out) {
+  // Summed in units and divided once, so that no rounding builds up per point.
+  const full = fullLeafArea(mmPerModelMetre) * UNITS_PER_MM2;
+  out.fill(0, 0, count);
+  for (let n = 0; n < own.count; n++) out[own.owner[n]] += own.lit[n];
+  for (let k = 0; k < count; k++) out[k] /= full;
+}
+
 /** @param {OwnIndex} own */
 export function clearOwn(own) {
   for (let n = 0; n < own.count; n++) own.head[(own.cell[n] / LAYERS) | 0] = -1;
@@ -225,18 +251,18 @@ export function clearOwn(own) {
 }
 
 /**
- * Light the plant's other leaves lose to a blade (`present` false: it is not in the map yet), or would regain without
- * it (`present` true: it was in the map when `own` was filled).
+ * Light the plant's other leaves lose to a blade that is not in the map yet, or would regain without one that was in
+ * it when `own` was filled.
  * @param {OwnIndex} own
  * @param {LightMap} map
  * @param {Blade} blade
- * @param {number} skip index in the blades given to fillOwn of one to leave out (the blade itself), -1 for none
- * @param {boolean} present
+ * @param {number} [index] of the blade among those given to fillOwn, -1 for one not in the map; its own points are
+ *   left out
  * @returns {number} mm²
  */
-export function takenFromOwn(own, map, blade, skip, present) {
+export function takenFromOwn(own, map, blade, index = -1) {
   const { cells, areas } = blade;
-  const scale = present ? perUnit(map) : -perUnit(map);
+  const scale = index >= 0 ? perUnit(map) : -perUnit(map);
   let taken = 0;
   for (let i = 0; i < BLADE_POINTS; i++) {
     const column = (cells[i] / LAYERS) | 0;
@@ -245,7 +271,7 @@ export function takenFromOwn(own, map, blade, skip, present) {
     for (let j = 0; j < i; j++) seen ||= ((cells[j] / LAYERS) | 0) === column;
     if (seen) continue;
     for (let n = own.head[column]; n >= 0; n = own.next[n]) {
-      if (own.owner[n] === skip) continue;
+      if (own.owner[n] === index) continue;
       const cell = own.cell[n];
       let depth = 0;
       for (let j = i; j < BLADE_POINTS; j++) {

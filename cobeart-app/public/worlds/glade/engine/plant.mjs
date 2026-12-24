@@ -9,7 +9,8 @@ import { nextFloat, seedRng } from '../sim/rng.mjs';
 import { BLADE_POINTS, MATURE_AGE } from './blade.mjs';
 import { leafWorth, payProjects, price, projectReturn } from './economy.mjs';
 import {
-  addBlade, caughtArea, clearOwn, createBlade, fillOwn, fullLeafArea, placeBlade, removeBlade, takenFromOwn,
+  addBlade, bladeArea, caughtArea, caughtByOwn, clearOwn, createBlade, fillOwn, fullLeafArea, placeBlade,
+  removeBlade, takenFromOwn,
 } from './light.mjs';
 import { snapshotPose } from './pose.mjs';
 import { dropEmptyShoots, formatString, indexShoots, speciesSymbolsAfter } from './string.mjs';
@@ -21,8 +22,6 @@ const SHARE_TOLERANCE = 1e-9;
 const HEALTH_TOLERANCE = 1e-12;
 /** Seconds by which summed time steps may fall short of a duration. */
 const TIME_TOLERANCE = 1e-9;
-/** The light map's unit of leaf area is 0.01 mm². */
-const UNITS_PER_MM2 = 100;
 
 /** Integers per slot of `plant.blades`: the cells of a blade's points, then their areas. */
 const BLADE_STRIDE = 2 * BLADE_POINTS;
@@ -349,13 +348,6 @@ function settleLeaves(plant, dt) {
   }
 }
 
-/** Area of a blade in the light map's unit. */
-function bladeArea({ areas }) {
-  let area = 0;
-  for (let i = 0; i < BLADE_POINTS; i++) area += areas[i];
-  return area;
-}
-
 /**
  * Brings the plant's blades in the light map up to its age, and all of them and those of its projects to its size if
  * that has changed. Without a step in between, a second call changes nothing.
@@ -396,17 +388,10 @@ function readLight(plant, { map, own, place }) {
   const count = slots.length;
   reserveScratch(count);
   blades.length = 0;
-  for (let k = 0; k < count; k++) {
-    blades.push(loadBlade(plant, slots[k], bladePool[k]));
-    caught[k] = 0;
-  }
+  for (let k = 0; k < count; k++) blades.push(loadBlade(plant, slots[k], bladePool[k]));
   fillOwn(own, map, blades);
-  const full = fullLeafArea(place.mmPerModelMetre) * UNITS_PER_MM2;
-  for (let n = 0; n < own.count; n++) caught[own.owner[n]] += own.lit[n];
-  for (let k = 0; k < count; k++) {
-    caught[k] /= full;
-    potential[k] = caught[k];
-  }
+  caughtByOwn(own, count, place.mmPerModelMetre, caught);
+  for (let k = 0; k < count; k++) potential[k] = caught[k];
   if (plant.settled) return;
   for (let k = 0; k < count; k++) {
     const area = bladeArea(blades[k]);
@@ -587,7 +572,7 @@ function dropLeaves(plant, species, around, prices, books) {
     const oldest = starts[s];
     if (starts[s + 1] - oldest < 2) continue;
     const size = values[slots[oldest] * VALUE_STRIDE + SIZE];
-    const light = potential[oldest] - takenFromOwn(own, map, blades[oldest], oldest, true) / full;
+    const light = potential[oldest] - takenFromOwn(own, map, blades[oldest], oldest) / full;
     const back = species.decisions.recover_share * size * prices.energy.value;
     if (leafWorth(prices, flows, light, size, 0) < back && leaves[oldest].birth < unseen) dropped.push(leaves[oldest]);
   }
@@ -605,7 +590,7 @@ function dropLeaves(plant, species, around, prices, books) {
 
 /** Light in full-size leaves that a blade not yet in the map would add to the plant. */
 const addedLight = ({ map, own, place }, blade) =>
-  (caughtArea(map, blade, false) - takenFromOwn(own, map, blade, -1, false)) / fullLeafArea(place.mmPerModelMetre);
+  (caughtArea(map, blade, false) - takenFromOwn(own, map, blade)) / fullLeafArea(place.mmPerModelMetre);
 
 /** Draws the placements a place compares and starts its project with the best one, which it keeps (GM12). */
 function plan(plant, species, around, shoot, build, field) {

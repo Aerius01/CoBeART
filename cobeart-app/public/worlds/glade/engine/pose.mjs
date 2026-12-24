@@ -3,6 +3,8 @@
 // Posing runs every frame and a step about six times a second, and reading the leaf objects of thousands of plants
 // costs far more than the arithmetic, so poseLeaves reads the packed copy `plant.pose` that snapshotPose writes.
 
+import { smoothstep } from './blade.mjs';
+
 /** Floats per leaf record. */
 const LEAF_FLOATS = 16;
 const HALF_PI = Math.PI / 2;
@@ -38,11 +40,6 @@ const LEAF_STRIDE = 11;
 let sheaths = new Float64Array(64);
 let fades = new Float64Array(64);
 let extensions = new Float64Array(64);
-
-const smoothstep = (x) => {
-  const t = Math.min(1, Math.max(0, x));
-  return t * t * (3 - 2 * t);
-};
 
 function reserveScratch(count) {
   if (count <= sheaths.length) return;

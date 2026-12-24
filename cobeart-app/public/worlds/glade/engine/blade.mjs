@@ -12,13 +12,20 @@ export const BLADE_POINTS = 4;
  */
 export const MATURE_AGE = 3;
 
-const BLADE_M = 0.2;
+/** Midrib length of a full-size leaf, m. */
+export const BLADE_M = 0.2;
+/** Age in phyllochrons at which a leaf is fully extended. */
+export const ELONGATION_AGE = 2;
 const WIDTH_M = 0.013;
 /** Blade fraction over which the midrib turns from the shoot axis to its angle. */
 const COLLAR_BEND = 0.15;
 const DEG = Math.PI / 180;
 
-const smoothstep = (x) => {
+/**
+ * @param {number} x clamped to 0 to 1
+ * @returns {number} 3x² - 2x³
+ */
+export const smoothstep = (x) => {
   const t = Math.min(1, Math.max(0, x));
   return t * t * (3 - 2 * t);
 };
@@ -50,7 +57,7 @@ const BENT = AT.map((s) => smoothstep(s / COLLAR_BEND));
  * @param {Float64Array} out 4 numbers per point
  */
 export function bladePoints(shoot, leaf, age, enclosing_m, out) {
-  const extension = smoothstep(age / 2);
+  const extension = smoothstep(age / ELONGATION_AGE);
   const angle = (8 + 12 * extension + 28 * smoothstep(age - 2)) * DEG;
   const arch = 0.4 + 0.5 * smoothstep(age / 3);
   const open = smoothstep((age - 0.6) / 1.2);

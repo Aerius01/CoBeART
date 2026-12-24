@@ -1,6 +1,7 @@
 // The grass species (GE4): its values with slider metadata, and the rules that build shoots and leaves. Pure module:
 // no DOM, no WebGL.
 
+import { BLADE_M, ELONGATION_AGE } from '../engine/blade.mjs';
 import { SpeciesError, validateSpecies } from '../engine/species.mjs';
 
 /** @typedef {import('../engine/species.mjs').Species} Species */
@@ -89,7 +90,7 @@ export const GRASS_RATES = Object.freeze({
 /** Texture variants in variants.json order. */
 const VARIANTS = Object.freeze(['pointed', 'split_tip', 'frayed', 'torn']);
 /** The renderer's reference leaf (dev/organ): the plateau sizes, and the age at which a leaf is full size. */
-const REFERENCE = Object.freeze({ sheath_m: 0.08, blade_m: 0.2, elongation_age: 2 });
+const REFERENCE = Object.freeze({ sheath_m: 0.08, blade_m: BLADE_M, elongation_age: ELONGATION_AGE });
 const RANK_PLATEAU = 5;
 const BLADE_RANK1_M = 0.06;
 const SHEATH_RANK1_M = 0.02;

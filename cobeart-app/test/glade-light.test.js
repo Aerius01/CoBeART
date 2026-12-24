@@ -8,21 +8,11 @@ const LAYERS = 24;
 const load = async () => ({
   ...(await import('../public/worlds/glade/engine/blade.mjs')),
   ...(await import('../public/worlds/glade/engine/light.mjs')),
+  ...(await import('../public/worlds/glade/render/wind.mjs')),
 });
 
 const near = (actual, expected, tolerance, label) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} is not within ${tolerance} of ${expected}`);
-
-function random(seed) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** A random blade of a random plant in a square of side `spread` mm, so that blades overlap. */
 function randomBlade(lib, map, draw, spread = 200) {
@@ -104,7 +94,7 @@ test('ground light is exp(-k * leaf area of the column)', async () => {
 test('adding and removing 10,000 blades in mixed order returns the map to all zeros', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
-  const draw = random(1);
+  const draw = lib.mulberry32(1);
   const added = [];
   let placed = 0;
   while (placed < 10000 || added.length > 0) {
@@ -127,7 +117,7 @@ test('adding and removing 10,000 blades in mixed order returns the map to all ze
 test('caught light equals a brute-force sum over all blades, in the map and as a candidate', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
-  const draw = random(2);
+  const draw = lib.mulberry32(2);
   const blades = Array.from({ length: 400 }, () => randomBlade(lib, map, draw));
   blades.forEach((blade) => lib.addBlade(map, blade));
   let shaded = 0;
@@ -146,7 +136,7 @@ test('caught light equals a brute-force sum over all blades, in the map and as a
 test('the light taken from the own plant is what its other blades lose or regain', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
-  const draw = random(3);
+  const draw = lib.mulberry32(3);
   const foreign = Array.from({ length: 100 }, () => randomBlade(lib, map, draw, 60));
   const plant = Array.from({ length: 90 }, () => randomBlade(lib, map, draw, 20));
   [...foreign, ...plant].forEach((blade) => lib.addBlade(map, blade));
@@ -158,7 +148,7 @@ test('the light taken from the own plant is what its other blades lose or regain
   let shading = 0;
   for (let i = 0; i < 20; i++) {
     const candidate = randomBlade(lib, map, draw, 20);
-    const taken = lib.takenFromOwn(own, map, candidate, -1, false);
+    const taken = lib.takenFromOwn(own, map, candidate);
     const before = lit(plant, -1);
     lib.addBlade(map, candidate);
     near(taken, before - lit(plant, -1), 1e-6, 'candidate');
@@ -167,7 +157,7 @@ test('the light taken from the own plant is what its other blades lose or regain
   }
   assert.ok(shading > 10, `only ${shading} candidates shade the plant`);
   for (let k = 0; k < 20; k++) {
-    const regained = lib.takenFromOwn(own, map, plant[k], k, true);
+    const regained = lib.takenFromOwn(own, map, plant[k], k);
     const before = lit(plant, k);
     lib.removeBlade(map, plant[k]);
     near(regained, lit(plant, k) - before, 1e-6, `without blade ${k}`);
@@ -177,13 +167,13 @@ test('the light taken from the own plant is what its other blades lose or regain
   lib.clearOwn(own);
   assert.equal(own.count, 0);
   assert.ok(own.head.every((n) => n === -1));
-  assert.equal(lib.takenFromOwn(own, map, plant[0], 0, true), 0);
+  assert.equal(lib.takenFromOwn(own, map, plant[0], 0), 0);
 });
 
 test('a change to a blade alters no column it does not cover', async () => {
   const lib = await load();
   const map = lib.createLightMap(ARENA, 1);
-  const draw = random(4);
+  const draw = lib.mulberry32(4);
   for (let i = 0; i < 300; i++) lib.addBlade(map, randomBlade(lib, map, draw));
   for (let i = 0; i < 100; i++) {
     const blade = randomBlade(lib, map, draw);
@@ -327,7 +317,7 @@ test('a canopy shades everything below by exp(-k * index), and its removal resto
   const map = lib.createLightMap(ARENA, 0.8);
   const level = handBlade(lib, [[10, 2, 100], [11, 2, 150], [12, 2, 120], [13, 2, 60]]);
   lib.addBlade(map, level);
-  const draw = random(3);
+  const draw = lib.mulberry32(3);
   for (let i = 0; i < 200; i++) lib.addBlade(map, randomBlade(lib, map, draw));
   const area = map.area.slice();
   const total = map.total.slice();

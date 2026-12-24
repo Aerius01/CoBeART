@@ -196,6 +196,20 @@ At the end of this phase the model is complete.
 - Step bench: mean 3.97 ms, worst 5.68 ms (3240 plants), so about 1 ms is left for this phase.
 - Frame rate: a full standing meadow in headless Chromium on the RTX 4070 runs at 232 fps uncapped at 2112 x 2100 pixels, the size of the app's canvas (script 4.2 ms, GPU 2.2 ms per frame). The 45 fps the user saw therefore do not come from the simulation or the drawing. Probably the Electron window's presentation; not measured.
 - The reference model with roots but without seeds from plants (`lambda_max` 150 / 400), means of 3 seeds. Standing: 1253 / 2401 / 3211 plants at 10 / 20 / 30 s, lone 18.3, crowded 13.1. Walking: 589 / 669 plants at 10 / 20 s, lone 16.4, crowded 12.2, a tenth of the area after 8 s. With a single root unit: lone 8.6 and 6.6. These are the targets of 2.1; the lone 12.2 holds only once plants also pay for seeds.
+- **Corrected targets.** The reference's `geometry.mjs` lacks the enclosed length and the collar bend of `blade.mjs`, as in Phase 1. With the app's `bladePoints` in a copy of it, means of 3 seeds (without roots this copy gives Phase 1's targets exactly: 3247, 16.8, 12.8):
+
+  | | 2.1: roots, no plant seeds | 2.2: complete |
+  |---|---|---|
+  | standing plants at 10 / 20 / 30 s | 1258 / 2399 / 3230 | 842 / 2531 / 3500 |
+  | standing leaf area at 10 / 20 / 30 s | 8654 / 24191 / 36260 | 3952 / 22604 / 38070 |
+  | standing plant area, lone / crowded | 17.8 / 12.3 | 11.6 / 12.0 |
+  | walking plants at 10 / 20 s | 593 / 693 | 653 / 698 |
+  | walking leaf area at 10 / 20 s | 6579 / 7758 | 6971 / 7629 |
+  | walking plant area, lone / crowded | 15.4 / 11.9 | 11.5 / 11.5 |
+  | walking, tenth | 8 s | 8 s |
+  | standing, tenth | - | 63 s |
+
+  These replace the uncorrected Phase 2 numbers above and in "Values and reference numbers" as what the engine is held against.
 - Reach that does not grow with the units changes these numbers by less than 5%, so only a test on scarce water can see it.
 
 ### 2.1 Roots (Sonnet, wave 1)
@@ -218,7 +232,7 @@ At the end of this phase the model is complete.
 - **Uses:** 2.1
 - **Why Opus:** energy moves between plants while the pool changes size.
 - **Scope:** GM15, GM17, GM32, GM33 and the two seed values of GM30. The seed project costs `seed_store` + the first leaf's area + 1 for the first root (3.09), its rate is cost / phyllochron, and its return is `seed_worth / (left to pay * value of energy)`, without a delay. Automatic seeds and plants' seeds share one function for threshold, spacing and water payment. The parent pays exactly what the seedling holds. Standing `lambda_max` becomes 15.
-- **Must pass:** Phase 2 reference numbers within 10% (plants at 10, 20 and 30 s standing and at 20 s walking; crowded area); balances and equal runs; no two plants closer than `min_spacing_mm`; a surrounded plant holds one finished seed and its store stays at or below the cap; an unfinished or waiting seed is lost with its parent and booked; a seedling whose seed was paid before `seed_store` changed holds what was paid; `energySeeded` counts only plants without a parent; energy a parent pays equals what its seedling holds, plant by plant; seeds that fail (outside, dry, too close, cell too poor) cost nothing and stay; two seeds landing in one cell in the same step keep the spacing; the speed target.
+- **Must pass:** the corrected targets of the complete model (Facts) within 10% (plants at 10, 20 and 30 s standing and at 20 s walking; lone and crowded area; leaf area); balances and equal runs; no two plants closer than `min_spacing_mm`; a surrounded plant holds one finished seed and its store stays at or below the cap; an unfinished or waiting seed is lost with its parent and booked; a seedling whose seed was paid before `seed_store` changed holds what was paid; `energySeeded` counts only plants without a parent; energy a parent pays equals what its seedling holds, plant by plant; seeds that fail (outside, dry, too close, cell too poor) cost nothing and stay; two seeds landing in one cell in the same step keep the spacing; the speed target.
 
 ### 2.3 Readouts for roots and seeds (Sonnet, wave 3)
 
@@ -263,5 +277,10 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **Browser, RTX 4070, headless Chromium at 1000 x 1000:** 60 fps with 3,350 to 3,600 plants (74,000 to 79,000 leaves), slowest frame 16.8 ms, script 8.2 ms per frame, GPU 4.2 ms. The water and light views cost the same within 0.4 ms. 
 - **The user's look, in the app:** approved, "visually it looks great"; tuning comes later. The frame rate hovers around 45 fps in a full standing meadow. Still fine for the user, who wants optimizations looked at later. Not investigated: the difference to the 60 fps above (window size and pixel ratio, Electron, or load on the machine).
 - **Reserve if Phase 2 needs time** (the user decides): 4 engine steps per plant and second instead of 6 saves 0.64 ms, with 1% fewer leaves, slower reactions and probably a slower die-off; plants with nothing worth paying valuing their projects every second step saves 0.18 ms; a larger young generation of the garbage collector (`--max-semi-space-size=64`, in Electron through `js-flags`, untested there) saved about 0.3 ms in 2 pairs of runs. `spill` in `sim/field.mjs` scans the whole grid in every substep, an estimated 0.27 ms.
-- **Limits known:** `extinction` 0, `absorb_max` 3 and `leaf_water` 0.001 together let plants grow to about 290 full-size leaves and a step take 223 ms; there is no maximum size by design. `bladePoints` gives 25 to 54% too little area for shoots splayed above 0.8 rad; grass splays at most 0.28.
+- **Limits known (`absorb_max` is `root_uptake` times the units since Phase 2):** `extinction` 0, `absorb_max` 3 and `leaf_water` 0.001 together let plants grow to about 290 full-size leaves and a step take 223 ms; there is no maximum size by design. `bladePoints` gives 25 to 54% too little area for shoots splayed above 0.8 rad; grass splays at most 0.28.
 
+### Phase 2 (under way)
+
+- **2.1** `becc303`, 295 tests. Means of 3 seeds: standing 1248 / 2395 / 3228 plants, lone 17.1, crowded 11.6; walking 590 / 713 plants, lone 15.1, crowded 11.5, a tenth after 8 s. All within 7% of the corrected targets. Mean step 4.07 ms, worst 6.2 ms; with `root_reach_mm` at its maximum of 400 the mean is 5.7 ms.
+  - The worker reported the standing crowd as 11% too small. The cause was the target, taken without the blade geometry of 1.1.
+  - GM29: leaves dropped in one step share the room in the store, in shoot order.

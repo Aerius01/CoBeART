@@ -4,10 +4,10 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. Ends when the user has tuned both presets with the new model. Decisions are numbered `GM1`, `GM2` and so on.
 
-**Status (2026-12-24):** Phase 1 running on `gm-1-metabolism`, from `bdb1beb`.
+**Status (2026-12-24):** Phase 1 done and merged to `main`. Next: Phase 2, from the head of `main` (last code commit `db261d7`).
 
 **Sources:**
-- `BRIEF.md` in this folder is the source of truth for behaviour. Until Phase 1 is merged it describes the old economy.
+- `BRIEF.md` in this folder is the source of truth for behaviour. It describes the model as of Phase 1.
 - **Reference model:** `/home/david-james/Desktop/CoBeART/implementation/glade/economy_simulation/` (local, gitignored, so read it by absolute path from a worktree). A throwaway simulation of this model. `PREVIOUS_RESULTS.md` holds the formulas ("The model as built"), `SEEDING.md` the cap and seeding. `plant.mjs`, `light.mjs`, `roots.mjs` and `seeding.mjs` hold the rules; `final.mjs` and `phase1.mjs` print the reference numbers below; `today/` holds the engine as it was before GM. Port the rules, not the code: it is unoptimized and full of counters and switches for comparisons.
 - Completed roadmaps are archived in `implementation/glade/archive/` (local too): `ENGINE_ROADMAP.md` (`GE`), `GRASS_ROADMAP.md` (`GG`), `PLANTS_ROADMAP.md` (`GP`), `GLADE_ROADMAP.md` (`GL`). Quote what a brief needs.
 
@@ -183,7 +183,9 @@ At the end of this phase the world's grass lives by the new model, without root 
 
 At the end of this phase the model is complete.
 
-**Open for the grill:** what Phase 1 and the user's look at it raise.
+**Open for the grill:**
+- The user saw about 45 fps in the app with a full standing meadow (Outcomes, Phase 1), and roots and seeds add load. Measure the app first (GPU and script time at its window size, on the RTX 4070), then ask whether to optimize before or after this phase. The reserve options are in the Outcomes.
+- `dropLeaves` counts the recovered share at the energy price also when a full store cannot take it, so a leaf can be dropped for a return that is lost. Keep or correct?
 
 ### 2.1 Roots (Sonnet, wave 1)
 
@@ -220,16 +222,16 @@ The orchestrator and the user tune both presets live. No WPs are planned; code c
 - **Music shapes the light** (the user, 2026-12-24): aspects of the music could turn the constant light into one that differs across the arena.
 - **A flowering species,** the first with competing organ types and an organ that changes shape as it opens and withers. The engine knows one organ type, strips a shoot without living leaves, and lets a rule return one offer; all three must change. Turn `GLSL_WIND` into a function once a second organ shader exists.
 - **Painted textures** from the user (GE19). Not to be raised before early January 2027.
-- **On-site tuning** of both presets in the arena, with `foot_role`, `R`, `input_power`, size and spacing.
+- **On-site tuning** of both presets in the arena, with `foot_role`, `R`, `water_input`, size and spacing.
 - **Carried over:** wind gust tuning and hand-driven wind; the wind clock's loss of precision over long runs; both feet, audio, an ellipsoid foot field, automatic preset switching.
 
 ## Outcomes
 
 One subsection per phase: commit ids, test results, decisions, lessons, and the next phase's base commit.
 
-### Phase 1 (running)
+### Phase 1 (done, 2026-12-24)
 
-- Integrated on `gm-1-metabolism`: 1.1 to 1.5 and the gate fixes (head db261d7 plus this record). 280 tests, 243 pytest tests and flake8 pass, fitness 0 violations.
+- Commits `42921d7` to `db261d7` (code) on `main`, from `bdb1beb`: 1.1 to 1.5 and the gate fixes. 280 tests, 243 pytest tests and flake8 pass, fitness 0 violations.
 - **1.4 against the targets, means of 3 seeds:** standing 3247 plants, r90 2923 mm, lone 15.4, crowded 12.3; walking 677 plants, r90 1304 mm, lone 15.4, crowded 11.9.
 - **Speed:** after 1.4 a step took 4.93 to 5.14 ms on average (7 bench runs, limit 5). After the optimization review: 4.04 to 4.20 ms (4 runs), worst 6.4 to 8.1 ms (limit 10). About 0.8 ms is left for Phase 2.
 - **Late births:** lone plants stop completely. In a crowd 1 to 6 of about 90 plants still build leaves in the last quarter of 50 s while the mean area stays within 4%; the simulation does the same. The suite checks the area.
@@ -240,8 +242,8 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **Gate, stage C (optimization), one pass:** no bug. Taken: the light map holds the shade above each level instead of the area per cell, the exponential comes from tables, blades are read where they lie packed, the discount is computed once per delay, shoots at rest take a short path in `poseLeaves` (`packLeaves` 2.64 to 2.00 ms per frame). Rounding of light changes, growth does not: over 3 seeds in both presets all plant strings, counts and areas are equal. 38 deliberate breaks are each caught. Fixer: orchestrator's choice Opus, `jev_fix_model.py` Opus (substance 0.20, reach 0.94, hidden 0.29); first attempt accepted.
 - **Gate, stage D (final correctness), one pass:** one low defect: energy recovered from a lost leaf or project went past `energy_cap` (20.16 of 20 at the defaults, 23.3 with `recover_share` 1), against GM5. Now what does not fit is lost, and a `seed_store` above `energy_cap` is rejected. Test gaps closed for 9 more deliberate breaks; a test that called no project code now does. Fixer: orchestrator's choice Sonnet, `jev_fix_model.py` Opus (substance 0.04, reach 0.92, hidden 0.08); first attempt accepted. The brief's limit of 2% change in growth was exceeded for single walking seeds at 10 s (at most 2.7% in the 3 seeds, 4.2% in 8) and accepted, since the Phase 1 targets still hold.
 - **Final numbers after the gate, 3 seeds:** standing 3238 plants, r90 2923 mm, lone 15.7, crowded 12.3; walking 678 plants, r90 1311 mm, lone 14.9, crowded 12.0, one plant left 20 s after the lift. All within 10% of the targets.
-- **Browser, RTX 4070, headless Chromium at 1000 x 1000:** 60 fps with 3,350 to 3,600 plants (74,000 to 79,000 leaves), slowest frame 16.8 ms, script 8.2 ms per frame, GPU 4.2 ms. The water and light views cost the same within 0.4 ms. Electron: not measured.
-- **For Phase 2:** `dropLeaves` counts the recovered share at the energy price also when a full store cannot take it, so a leaf can be dropped for a return that is lost.
+- **Browser, RTX 4070, headless Chromium at 1000 x 1000:** 60 fps with 3,350 to 3,600 plants (74,000 to 79,000 leaves), slowest frame 16.8 ms, script 8.2 ms per frame, GPU 4.2 ms. The water and light views cost the same within 0.4 ms. 
+- **The user's look, in the app:** approved, "visually it looks great"; tuning comes later. The frame rate hovers around 45 fps in a full standing meadow. Still fine for the user, who wants optimizations looked at later. Not investigated: the difference to the 60 fps above (window size and pixel ratio, Electron, or load on the machine).
 - **Reserve if Phase 2 needs time** (the user decides): 4 engine steps per plant and second instead of 6 saves 0.64 ms, with 1% fewer leaves, slower reactions and probably a slower die-off; plants with nothing worth paying valuing their projects every second step saves 0.18 ms; a larger young generation of the garbage collector (`--max-semi-space-size=64`, in Electron through `js-flags`, untested there) saved about 0.3 ms in 2 pairs of runs. `spill` in `sim/field.mjs` scans the whole grid in every substep, an estimated 0.27 ms.
 - **Limits known:** `extinction` 0, `absorb_max` 3 and `leaf_water` 0.001 together let plants grow to about 290 full-size leaves and a step take 223 ms; there is no maximum size by design. `bladePoints` gives 25 to 54% too little area for shoots splayed above 0.8 rad; grass splays at most 0.28.
 

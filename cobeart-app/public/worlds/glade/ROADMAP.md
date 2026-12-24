@@ -202,12 +202,14 @@ At the end of this phase the model is complete.
   |---|---|---|
   | standing plants at 10 / 20 / 30 s | 1258 / 2399 / 3230 | 842 / 2531 / 3500 |
   | standing leaf area at 10 / 20 / 30 s | 8654 / 24191 / 36260 | 3952 / 22604 / 38070 |
-  | standing plant area, lone / crowded | 17.8 / 12.3 | 11.6 / 12.0 |
+  | standing plant area, lone / crowded | 17.8 / 12.3 | 13.8 / 12.0 |
   | walking plants at 10 / 20 s | 593 / 693 | 653 / 698 |
   | walking leaf area at 10 / 20 s | 6579 / 7758 | 6971 / 7629 |
-  | walking plant area, lone / crowded | 15.4 / 11.9 | 11.5 / 11.5 |
+  | walking plant area, lone / crowded | 15.4 / 11.9 | 15.1 / 11.5 |
   | walking, tenth | 8 s | 8 s |
   | standing, tenth | - | 63 s |
+
+  The lone plants of the complete model: 6 seeds, every seed leaves the scene and is tried in the decision that finishes it. The 12.2 and 11.5 of the reference's `lone` run (11.6 and 11.5 with the app's blades) are not lone plants: their seeds root on the same square metre, and the mean takes in the offspring.
 
   These replace the uncorrected Phase 2 numbers above and in "Values and reference numbers" as what the engine is held against.
 - Reach that does not grow with the units changes these numbers by less than 5%, so only a test on scarce water can see it.
@@ -284,3 +286,7 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **2.1** `becc303`, 295 tests. Means of 3 seeds: standing 1248 / 2395 / 3228 plants, lone 17.1, crowded 11.6; walking 590 / 713 plants, lone 15.1, crowded 11.5, a tenth after 8 s. All within 7% of the corrected targets. Mean step 4.07 ms, worst 6.2 ms; with `root_reach_mm` at its maximum of 400 the mean is 5.7 ms.
   - The worker reported the standing crowd as 11% too small. The cause was the target, taken without the blade geometry of 1.1.
   - GM29: leaves dropped in one step share the room in the store, in shoot order.
+- **2.2** `4d81f56`, 312 tests. Means of 3 seeds: standing 875 / 2561 / 3504 plants, leaf area 4078 / 22403 / 36367, crowded 10.9 (6 seeds: 11.1), a tenth of the area 64 s after the lift; walking 650 / 718 plants, area 6807 / 7632, crowded 11.2, a tenth after 8 s. Lone plants whose seeds leave: 12.7 and 14.6. All within 10% of the corrected targets. About 2,780 of the 3,500 standing plants come from plants' seeds.
+  - Mean step 4.88 to 5.02 ms (3 runs), worst 6.7 to 9.0 ms: at the limit of 5. The glade holds 9% more plants and 8% more leaves than after 2.1; sowing itself takes 0.14 ms.
+  - Accepted as the worker chose: a seed is tried in the same decision that finishes it (the reference waits one); `seed_worth` 0 also holds back ripe seeds; the draws of a try come from the glade's random stream. With `seed_worth` 0 the glade equals that of 2.1 exactly.
+  - Lone standing plants settle at 2 or 3 root units, so at about 12 or 16.5 leaves, depending on the seed; the reference does the same.

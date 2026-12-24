@@ -28,7 +28,7 @@
 <div id="side">
   <pre id="readout"></pre>
   <p id="projectNote">Open projects, best return first. A return above 1 is being paid; ≤ means at most.
-    Cost and light in full-size leaves.</p>
+    Cost and light in full-size leaves. A finished seed leaves the scene.</p>
   <div id="projectBox">
     <table>
       <thead><tr><th>action</th><th>return</th><th>paid</th><th>cost</th><th>light</th></tr></thead>
@@ -55,7 +55,7 @@ import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../
 import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
 import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
 import {
-  PLACE, advanceRow, createRow, poseRow, projectCells, readout, rowLeafCount, setShade,
+  PLACE, advanceRow, createRow, poseRow, projectCells, readout, rowLeafCount, seedText, setShade,
 } from './plant-row.mjs';
 import { OBLIQUE_ELEVATION_DEG, rowPositions, viewMatrix } from './plant-view.mjs';
 
@@ -166,11 +166,14 @@ async function start() {
     `shoots         ${r.shoots}`,
     `living area    ${r.size.toFixed(2)} full-size leaves`,
     `water          ${r.water.toFixed(3)} of ${r.waterMax.toFixed(3)}`,
-    `water taken    ${r.takenPerS.toFixed(3)} water/s`,
+    `water taken    ${r.takenPerS.toFixed(3)} of ${r.uptakePerS.toFixed(3)} water/s`,
     `water used     ${r.usedPerS.toFixed(3)} water/s`,
+    `root units     ${r.rootUnits}, reach ${r.reachMm.toFixed(0)} mm`,
     `energy         ${r.energy.toFixed(2)} of ${r.energyMax.toFixed(2)} leaves`,
     `energy made    ${r.madePerS.toFixed(2)} leaves/s`,
     `energy upkeep  ${r.upkeepPerS.toFixed(2)} leaves/s`,
+    `seed           ${seedText(r.seedProject)}`,
+    `seeds released ${r.seedsReleased}`,
     price('water', r.prices?.water),
     price('energy', r.prices?.energy),
     `light in shade ${(100 * r.shadeLight).toFixed(1)}% (LAI ${r.shade.toFixed(1)})`,

@@ -8,6 +8,7 @@ const load = async () => ({
   ...await import('../public/worlds/glade/engine/plant.mjs'),
   ...await import('../public/worlds/glade/engine/projects.mjs'),
   ...await import('../public/worlds/glade/engine/roots.mjs'),
+  ...await import('../public/worlds/glade/engine/seeds.mjs'),
   ...await import('../public/worlds/glade/engine/string.mjs'),
   ...await import('../public/worlds/glade/engine/light.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
@@ -73,7 +74,11 @@ test('the readout gives size, stores and flows, and whether the plant grows', as
   assert.equal(m.readout(row, species, 0).status, 'growing');
   run(47);
   const r = m.readout(row, species, 0);
-  assert.equal(r.status, 'waiting');
+  // Full grown, it still pays for seeds; without them it only waits.
+  assert.equal(r.status, 'growing');
+  const seedless = await presetRow('standing', { seed_worth: 0 });
+  for (let i = 0; i < 300; i++) seedless.step();
+  assert.equal(seedless.m.readout(seedless.row, seedless.species, 0).status, 'waiting');
   assert.ok(r.size > 12 && r.size < 19 && r.shoots > 1, `${r.size} in ${r.shoots} shoots`);
   assert.deepEqual([r.waterMax, r.energyMax], [0.1, 20]);
   // It asks for the water of full photosynthesis, which a full store then does not use.
@@ -254,4 +259,99 @@ test('a plant of the row values water by the share it is given', async () => {
     const { value } = m.readout(row, species, 0).prices.water;
     assert.ok(Math.abs(value - expected) < 1e-9 * expected, `supply ${supply}: ${value}, expected ${expected}`);
   }
+});
+
+const PRESETS = ['standing', 'walking'];
+
+/** A row of one plant on a preset, stepped one engine step at a time. */
+async function presetRow(preset, overrides = {}, seed = 1) {
+  const m = await load();
+  const values = { ...m.grassDefaults(), ...m.GRASS_RATES[preset], ...overrides };
+  const species = m.createGrass(values);
+  const row = m.createRow(species, { seed, count: 1 });
+  const step = (living = species, supply = 1, autoRestart = false) =>
+    m.advanceRow(row, living, m.STEP_S, { supply, autoRestart });
+  return { m, values, species, row, step };
+}
+
+test('the readout\'s roots and seed are the plant\'s, step by step, and seeds leave with what was paid', async () => {
+  for (const preset of PRESETS) {
+    const { m, species, row, step } = await presetRow(preset);
+    const [entry] = row.plants;
+    const { plant } = entry;
+    const cost = species.seedling.energy + m.bodyWorth(species);
+    const before = m.plantEnergy(plant);
+    let booked = 0;
+    let released = 0;
+    let underWay = 0;
+    let mostUnits = 0;
+    for (let i = 0; i < 360; i++) {
+      step();
+      const count = entry.seedsReleased;
+      assert.ok(count === released || count === released + 1, `${preset}: ${released} then ${count}`);
+      // A seed that left took the plant's seed with it, until the next step opens one; the plant still counts as growing.
+      if (count > released) assert.deepEqual([plant.seed, m.statusOf(entry)], [null, 'growing']);
+      released = count;
+      const r = m.readout(row, species, 0);
+      assert.equal(r.rootUnits, plant.units);
+      assert.equal(r.reachMm, m.reachOf(species.roots.reach_mm, plant.units));
+      assert.equal(r.uptakePerS, m.uptakeOf(species, plant.units));
+      assert.ok(r.takenPerS <= r.uptakePerS + 1e-12, `${r.takenPerS} of ${r.uptakePerS}`);
+      assert.equal(r.seedsReleased, count);
+      assert.equal(m.hasRipeSeed(plant), false);
+      const open = m.openProjects(plant).find((p) => p.action === 'seed');
+      assert.deepEqual(r.seedProject, open ? { paidShare: open.paid / open.cost, ripe: false } : null);
+      if (open) assert.equal(open.cost, cost);
+      underWay += r.seedProject !== null && r.seedProject.paidShare > 0;
+      mostUnits = Math.max(mostUnits, r.rootUnits);
+      booked += entry.energyMade - entry.energyUsed - entry.energyLost;
+    }
+    assert.ok(released > 2 && underWay > 0 && mostUnits > 1, `${preset}: ${released}, ${underWay}, ${mostUnits}`);
+    assert.ok(Math.abs(entry.energyReleased - released * cost) < 1e-9, `${entry.energyReleased}`);
+    const left = released * cost;
+    assert.ok(Math.abs(booked - left - (m.plantEnergy(plant) - before)) < 1e-9,
+      `${preset}: ${booked} - ${left} against ${m.plantEnergy(plant) - before}`);
+  }
+});
+
+test('a plant whose seeds are worth nothing releases none', async () => {
+  for (const preset of PRESETS) {
+    const { m, species, row, step } = await presetRow(preset, { seed_worth: 0 });
+    for (let i = 0; i < 360; i++) step();
+    const r = m.readout(row, species, 0);
+    assert.deepEqual([r.seedProject, r.seedsReleased, row.plants[0].energyReleased], [null, 0, 0]);
+    assert.equal(m.seedText(r.seedProject), 'none');
+  }
+});
+
+test('a restarted plant counts its seeds from 0', async () => {
+  const { m, species, row, step } = await presetRow('walking');
+  for (let i = 0; i < 360; i++) step();
+  assert.ok(m.readout(row, species, 0).seedsReleased > 0);
+  for (let i = 0; i < 600 && !row.plants[0].plant.gone; i++) step(species, 0);
+  const gone = m.readout(row, species, 0);
+  assert.deepEqual([gone.gone, gone.rootUnits, gone.reachMm, gone.uptakePerS, gone.seedProject],
+    [true, 0, 0, 0, null]);
+  assert.ok(gone.seedsReleased > 0);
+  step(species, 1, true);
+  const next = m.readout(row, species, 0);
+  assert.deepEqual([next.seed, next.seedsReleased, next.rootUnits, row.plants[0].energyReleased], [2, 0, 1, 0]);
+});
+
+test('reach follows the living species, and a paid seed reads as ripe', async () => {
+  const { m, values, species, row, step } = await presetRow('standing');
+  for (let i = 0; i < 60; i++) step();
+  const { plant } = row.plants[0];
+  const wider = m.createGrass({ ...values, root_reach_mm: 100, root_uptake: 1 });
+  const r = m.readout(row, wider, 0);
+  assert.deepEqual([r.reachMm, r.uptakePerS], [100 * Math.sqrt(plant.units), plant.units]);
+  // The row releases a ripe seed at once, so the engine alone steps the plant until it has one.
+  const { map, own } = row.plants[0];
+  const water = m.demand(plant, species, m.STEP_S);
+  const supply = m.uptakeOf(species, plant.units);
+  const around = { map, own, place: m.PLACE, water, supply, supplyOneMore: supply };
+  for (let i = 0; i < 600 && !m.hasRipeSeed(plant); i++) m.stepPlant(plant, species, around, m.STEP_S);
+  const ripe = m.readout(row, species, 0);
+  assert.deepEqual([ripe.seedProject, m.seedText(ripe.seedProject)], [{ paidShare: 1, ripe: true }, 'ripe']);
+  assert.equal(m.seedText({ paidShare: 0.406, ripe: false }), '41% paid');
 });

@@ -1,11 +1,13 @@
 // The plant page's row of plants: fixed engine steps of plant time, staggered over the plants (GE10), supply, death and
-// restart, the shade from above, and the readout of one plant. Pure module apart from the plants it steps in place.
+// restart, the shade from above, and the readout of one plant. A finished seed lands at once and leaves the scene:
+// nothing is sown from it. Pure module apart from the plants it steps in place.
 
 import { addCanopy, createLightMap, createOwnIndex } from '../engine/light.mjs';
 import { createPlant, demand, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
 import { poseLeaves } from '../engine/pose.mjs';
 import { openProjects } from '../engine/projects.mjs';
-import { uptakeOf } from '../engine/roots.mjs';
+import { reachOf, uptakeOf } from '../engine/roots.mjs';
+import { hasRipeSeed, releaseSeed } from '../engine/seeds.mjs';
 import { isAlive } from '../engine/string.mjs';
 import { PLANT_STEPS_PER_S } from '../sim/plants.mjs';
 
@@ -34,6 +36,11 @@ export const PLACE = Object.freeze({ x: 0, y: 0, rotation: 0, mmPerModelMetre: 1
  * @property {number} taken water taken in the last step
  * @property {number} waterUsed by its leaves in the last step
  * @property {number} energyUsed for upkeep in the last step
+ * @property {number} energyMade in the last step
+ * @property {number} energyLost in the last step, released seeds not included
+ * @property {boolean} released whether the last step finished a seed, which left
+ * @property {number} seedsReleased since it was sown
+ * @property {number} energyReleased with those seeds
  */
 
 /**
@@ -63,7 +70,8 @@ function sow(species, seed, start, offset, shade) {
   return {
     plant: createPlant(species, seed >>> 0), map, own: createOwnIndex(map), seed: seed >>> 0, start, offset, steps: 0,
     leafDeaths: 0, leafDrops: 0, deaths: 0, taken: 0,
-    waterUsed: 0, energyUsed: 0,
+    waterUsed: 0, energyUsed: 0, energyMade: 0, energyLost: 0, released: false,
+    seedsReleased: 0, energyReleased: 0,
   };
 }
 
@@ -103,7 +111,10 @@ export function setShade(row, index) {
   row.shade = index;
 }
 
-/** One engine step of an entry, with `supply` of the water it asks for and, per root unit, of what one takes. */
+/**
+ * One engine step of an entry, with `supply` of the water it asks for and, per root unit, of what one takes. A seed
+ * this finishes is released in the same step, as the world's `sow` does.
+ */
 function stepEntry(entry, species, supply) {
   const { plant, map, own } = entry;
   map.extinction = species.extinction;
@@ -112,7 +123,7 @@ function stepEntry(entry, species, supply) {
     map, own, place: PLACE, water, supply: supply * uptakeOf(species, plant.units),
     supplyOneMore: supply * uptakeOf(species, plant.units + 1),
   };
-  const { deaths, drops, waterUsed, energyUsed } = stepPlant(plant, species, around, STEP_S);
+  const { deaths, drops, waterUsed, energyUsed, energyMade, energyLost } = stepPlant(plant, species, around, STEP_S);
   entry.steps++;
   entry.deaths = deaths;
   entry.leafDeaths += deaths;
@@ -120,6 +131,12 @@ function stepEntry(entry, species, supply) {
   entry.taken = water;
   entry.waterUsed = waterUsed;
   entry.energyUsed = energyUsed;
+  entry.energyMade = energyMade;
+  entry.energyLost = energyLost;
+  entry.released = hasRipeSeed(plant);
+  if (!entry.released) return;
+  entry.energyReleased += releaseSeed(plant);
+  entry.seedsReleased++;
 }
 
 const stepsAt = (row, entry) => (row.time - entry.start) / STEP_S + entry.offset;
@@ -168,15 +185,15 @@ export function poseRow(row, species, out) {
 
 /**
  * Sets apart what one plant is doing: dead (or gone), starving (a leaf lost health or died of shortage in its last
- * step), growing (some project is worth its price), else waiting.
+ * step), growing (some project is worth its price, or the last step finished a seed), else waiting.
  * @param {RowPlant} entry
  * @returns {string}
  */
-export function statusOf({ plant, deaths }) {
+export function statusOf({ plant, deaths, released }) {
   if (plant.gone) return 'gone';
   if (plant.dead) return 'dead';
   if (deaths > 0 || plant.leaves.some((leaf) => isAlive(leaf) && leaf.health < leaf.prevHealth)) return 'starving';
-  return openProjects(plant).some(({ ratio }) => ratio > 1) ? 'growing' : 'waiting';
+  return released || openProjects(plant).some(({ ratio }) => ratio > 1) ? 'growing' : 'waiting';
 }
 
 /**
@@ -190,6 +207,16 @@ const shownProjects = (plant) => openProjects(plant)
   }))
   // Two infinite returns subtract to NaN, which sort treats as a tie.
   .sort((a, b) => b.ratio - a.ratio);
+
+/**
+ * The text of the readout's seed line.
+ * @param {{paidShare: number, ripe: boolean} | null} seed
+ * @returns {string}
+ */
+export function seedText(seed) {
+  if (seed === null) return 'none';
+  return seed.ripe ? 'ripe' : `${(100 * seed.paidShare).toFixed(0)}% paid`;
+}
 
 /**
  * The text of a project's cells: action, return, share paid, cost, light.
@@ -214,6 +241,8 @@ export function readout(row, species, index) {
   const entry = row.plants[index];
   const { plant } = entry;
   const living = plant.leaves.filter(isAlive);
+  const projects = shownProjects(plant);
+  const seedProject = projects.find((project) => project.action === 'seed');
   return {
     seed: entry.seed,
     status: statusOf(entry),
@@ -226,12 +255,17 @@ export function readout(row, species, index) {
     waterMax: species.water.reserve_max,
     takenPerS: entry.taken / STEP_S,
     usedPerS: entry.waterUsed / STEP_S,
+    rootUnits: plant.units,
+    reachMm: reachOf(species.roots.reach_mm, plant.units),
+    uptakePerS: uptakeOf(species, plant.units),
     energy: plant.energy,
     energyMax: species.energy.store_max,
     madePerS: plant.income,
     upkeepPerS: entry.energyUsed / STEP_S,
     prices: plant.prices && { water: { ...plant.prices.water }, energy: { ...plant.prices.energy } },
-    projects: shownProjects(plant),
+    projects,
+    seedProject: seedProject ? { paidShare: seedProject.paidShare, ripe: hasRipeSeed(plant) } : null,
+    seedsReleased: entry.seedsReleased,
     shade: row.shade,
     shadeLight: Math.exp(-species.extinction * row.shade),
     age: plant.time,

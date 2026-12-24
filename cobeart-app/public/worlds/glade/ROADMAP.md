@@ -134,7 +134,7 @@ At the end of this phase the world's grass lives by the new model, without root 
 - **Owns:** new `engine/light.mjs`, new `engine/blade.mjs`, new `cobeart-app/test/glade-light.test.js`
 - **Interface** (metres in plant coordinates, mm in the arena, ages in phyllochrons):
   - `blade.mjs`: `BLADE_POINTS` (4), `MATURE_AGE` (3), `REFERENCE_AREA_MM2`; `bladePoints(shoot, leaf, age, enclosing_m, out)` with an engine `S` symbol and leaf; writes x, y, z (m) and projected area (m²) per point.
-  - `light.mjs`: `createLightMap(arena, extinction)`, its field `extinction` may be changed at any time; `createBlade()` gives `{cells, areas}`; `placeBlade(map, plant, shoot, leaf, age, enclosing_m, blade)` with `plant` as `{x, y, rotation, mmPerModelMetre}`; `addBlade(map, blade)`, `removeBlade(map, blade)`; `caughtArea(map, blade, inMap)` in mm²; `fullLeafArea(mmPerModelMetre)` in mm², by which callers divide; `createOwnIndex(map)`, `fillOwn(own, map, blades)`, `clearOwn(own)`, `takenFromOwn(own, map, blade, skip, present)` in mm²; `groundLight(map, out)`, the share of light that reaches the floor per column.
+  - `light.mjs`: `createLightMap(arena, extinction)`, its field `extinction` may be changed at any time; `createBlade()` gives `{cells, areas}`; `placeBlade(map, plant, shoot, leaf, age, enclosing_m, blade)` with `plant` as `{x, y, rotation, mmPerModelMetre}`; `addBlade(map, blade)`, `removeBlade(map, blade)`; `caughtArea(map, blade, inMap)` in mm²; `fullLeafArea(mmPerModelMetre)` in mm², by which callers divide; `createOwnIndex(map)`, `fillOwn(own, map, blades)`, `clearOwn(own)`, `takenFromOwn(own, map, blade, index = -1)` in mm²; `caughtByOwn(own, count, mmPerModelMetre, out)` in full-size leaves; `bladeArea(blade)` in map units; `addCanopy(map, index)`; `COLUMN_MM`; `groundLight(map, out)`, the share of light that reaches the floor per column.
   - Areas in the map are whole units of 0.01 mm² in 32-bit integers.
 - **Scope:** pure modules.
   - `blade.mjs`: the 4 sample points of a blade and their projected areas, from the leaf, its shoot and its age, in plant coordinates; then in the arena from the plant's position, rotation and scale. Wind and leaning by poor health are ignored.
@@ -187,13 +187,14 @@ At the end of this phase the model is complete.
 
 ### 2.1 Roots (Sonnet, wave 1)
 
-- **Owns:** new `engine/roots.mjs`, `engine/plant.mjs`, `species/grass.mjs`, `sim/plants.mjs`, their tests, new `cobeart-app/test/glade-roots.test.js`
+- **Owns:** new `engine/roots.mjs`, `engine/plant.mjs`, `engine/projects.mjs`, `engine/slots.mjs`, `species/grass.mjs`, `sim/plants.mjs`, their tests, new `cobeart-app/test/glade-roots.test.js`
 - **Scope:** GM14, from the reference model's `roots.mjs`. The first unit comes with the seedling and draws from today's four cells; further units draw evenly from the cells in reach. The worth of a unit is the extra water it would deliver. The fixed uptake goes.
+- **From the Phase 1 structure review:** a project is still exactly one leaf (`plan`, `valueProjects`, `invest` in `projects.mjs`; `buildOrgans`, `updateBlades` in `plant.mjs`); a root project has no blade. Uptake becomes a value per plant that the pool mirrors: write all mirrored values (`water`, `need`, `alive`, uptake) in one function, used by `stepDue` and `appendPlant` in `sim/plants.mjs`. What a plant asks of the ground is stated twice, in `demand` (plant page) and in packed form in `draw`; define the uptake once for both.
 - **Must pass:** balances and equal runs; on wet ground a lone standing plant ends within 10% of area 12.2; on scarce water, plants with reach grow larger than plants whose units add uptake only; water drawn never makes a cell negative.
 
 ### 2.2 Seeds from plants (Opus, wave 2)
 
-- **Owns:** `engine/plant.mjs`, `species/grass.mjs`, `sim/plants.mjs`, `sim/step.mjs`, `params.mjs`, their tests, `cobeart-app/test/glade-scenarios.test.js`
+- **Owns:** `engine/plant.mjs`, `engine/projects.mjs`, `species/grass.mjs`, `sim/plants.mjs`, `sim/step.mjs`, `params.mjs`, their tests, `cobeart-app/test/glade-scenarios.test.js`, `dev/step-bench.mjs` (it repeats the order of `step` and the turn rule of `stepDue`; keep it true)
 - **Uses:** 2.1
 - **Why Opus:** energy moves between plants while the pool changes size.
 - **Scope:** GM15 and GM17. Automatic seeds and plants' seeds share one function for threshold, spacing and water payment. The parent pays exactly what the seedling holds. Standing `lambda_max` becomes 15.
@@ -235,5 +236,6 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **Stems:** plants now have 12 to 18 thin stems (6 to 9 before), and two thirds of them stand within 5 mm of another. `crown_spacing_mm` 12 brings that to 16%. For the user's look and Phase 3.
 - **1.5, light view:** 600 columns match `groundLight` within 0.56 grey levels, and a mirrored or transposed map would be off by 242. Blade points outside the arena count in its edge columns, so grass at the edge darkens the outermost columns. Frame cost of the view and Electron: not measured yet.
 - **Gate, stage A (correctness), one round:** no defect. 382 random runs with live slider and preset changes kept both books and the light map exact. Hardening accepted: 18 deliberate breaks passed the suite unnoticed; new tests now catch each of them. Fixer: orchestrator's choice Opus, `jev_fix_model.py` Opus (substance 0.47, reach 0.81, hidden 0.13); first attempt accepted.
+- **Gate, stage B (structure), one pass:** no bug. Taken: `plant.mjs` (829 lines) split into `slots.mjs`, `projects.mjs` and `plant.mjs` (613), knowledge kept twice merged, four names clarified. A fingerprint of four runs (stocks, prices, projects, poses, light map, plant page) is identical before and after. Step mean 4.94 against 4.90 ms, 6 alternating runs each. Two items went to 2.1, one to 2.2. Fixer: orchestrator's choice Sonnet, `jev_fix_model.py` Opus (substance 0.14, reach 0.98, hidden 0.56); Sonnet used, first attempt accepted.
 - **Limits known:** `extinction` 0, `absorb_max` 3 and `leaf_water` 0.001 together let plants grow to about 290 full-size leaves and a step take 223 ms; there is no maximum size by design. `bladePoints` gives 25 to 54% too little area for shoots splayed above 0.8 rad; grass splays at most 0.28.
 

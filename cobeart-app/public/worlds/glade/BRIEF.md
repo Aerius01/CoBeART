@@ -87,7 +87,7 @@ Per step, in order:
 
 ### 3. Plants
 
-Each plant grows live, organ by organ, from the rules of its species (`ROADMAP.md`, GE1 to GE50). One species so far: grass, whose only organ is a leaf. A plant is a position, an `id` (birth order, also the age priority), a `seed` and a living engine plant: its string of symbols (shoots, leaves, buds, tips) and an energy reserve.
+Each plant grows live, organ by organ, from the rules of its species (GE1 to GE50, local archive `implementation/glade/archive/ENGINE_ROADMAP.md`). One species so far: grass, whose only organ is a leaf. A plant is a position, an `id` (birth order, also the age priority), a `seed` and a living engine plant: its string of symbols (shoots, leaves, buds, tips) and an energy reserve.
 
 **Life of a plant** (engine, about 6 decisions per second and plant, staggered by `id`):
 - **Building:** every legal place offers a build, a next leaf or a side shoot. A seeded weighted draw picks one, and the plant saves until it can pay. A leaf is paid for when it starts and then extends by itself.
@@ -284,4 +284,4 @@ All sessions are done. Next: an implementation plan.
 - GL 5 grill: upkeep `r_maintain` and growth `r` split; young and mature plants with `decline_rate`, two allocation passes (upkeep before growth); ground half-life; `walking` and `standing` presets switched with `1`/`2` and the panel, no reset, each preset remembering its edits for the session; `D` dumps both; standing starts at `input_power` 200, `r_maintain` 0.01, `decline_rate` 1, `ground_half_life_s` 15; no `r_maintain <= r` rule.
 - GL 5 live tuning: walking unchanged; standing `input_power` 3000, `r_maintain` 0.05 (with `decline_rate` 1, `ground_half_life_s` 15).
 - GG grill and live tuning (GG1 to GG20, local archive `implementation/glade/archive/GRASS_ROADMAP.md`): 3D grass replaces the sprites, so session 5's atlas, halos and frame hysteresis (sessions 3 and 5) are gone; growth follows `peak`, health is `energy / peak`, no return below `V_DEAD`; spacing is a seeding rule only, at 100 mm to start.
-- GE grills (GE1 to GE50, `ROADMAP.md`): plants grow live from species rules, leaf by leaf, instead of from one recorded clump; growth and death of a plant follow its own economy of upkeep and reserve, replacing session 3's rules, the `peak` and vitality of GG5 to GG7 and the young and mature rule of GL 5.
+- GE grills (GE1 to GE50, local archive `implementation/glade/archive/ENGINE_ROADMAP.md`): plants grow live from species rules, leaf by leaf, instead of from one recorded clump; growth and death of a plant follow its own economy of upkeep and reserve, replacing session 3's rules, the `peak` and vitality of GG5 to GG7 and the young and mature rule of GL 5.

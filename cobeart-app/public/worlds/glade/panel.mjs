@@ -2,7 +2,7 @@
 // The controls are bound to a candidate copy, since lil-gui writes into its object on every drag tick; a value
 // reaches the live params only after validateParams accepts it. Live keys commit on change while valid and snap
 // back on finish when invalid; structural keys (they reset the glade) commit on finish only.
-// The grass species' values sit in a folder `grass`. The readout (plants, leaves, frame rate, GPU time) shows and
+// The grass species' values sit in a folder `grass`, one closed subfolder per group. The readout (plants, leaves, frame rate, GPU time) shows and
 // hides with the panel.
 import GUI from './vendor/lil-gui.esm.min.js';
 import { PARAMS, validateParams } from './params.mjs';
@@ -168,10 +168,13 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
   }
 
   const grassFolder = gui.addFolder('grass');
-  for (const spec of GRASS_VALUES) {
-    const controller = grassFolder.add(grassCandidate, spec.key, spec.min, spec.max, spec.step);
-    controller.domElement.title = `${spec.description}${spec.unit ? ` (${spec.unit})` : ''}`;
-    connect(controller, grassField(spec.key), true);
+  for (const [group, specs] of Object.entries(Object.groupBy(GRASS_VALUES, (spec) => spec.group))) {
+    const folder = grassFolder.addFolder(group).close();
+    for (const spec of specs) {
+      const controller = folder.add(grassCandidate, spec.key, spec.min, spec.max, spec.step);
+      controller.domElement.title = `${spec.description}${spec.unit ? ` (${spec.unit})` : ''}`;
+      connect(controller, grassField(spec.key), true);
+    }
   }
 
   let shown = false;

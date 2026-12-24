@@ -18,6 +18,8 @@ const ASSETS_PATH = 'assets/organs/';
 const READOUT_INTERVAL_MS = 250;
 /** Shortest interval between two dropped-time warnings, in ms. */
 const DROP_WARN_INTERVAL_MS = 5000;
+/** @type {readonly import('./render/renderer.mjs').GroundView[]} what E cycles through */
+const GROUND_VIEWS = Object.freeze(['none', 'water', 'light']);
 
 /** @param {unknown} err */
 function showError(err) {
@@ -48,7 +50,7 @@ async function start() {
 
   /** @type {import('./sim/step.mjs').Sighting} */
   let sighting = null;
-  let heatmap = false;
+  let view = GROUND_VIEWS[0];
   let wind = false;
   /** Seconds of wind time, which runs on while the wind is off. */
   let windTime = 0;
@@ -162,7 +164,7 @@ async function start() {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isFormField(e.target)) return;
     switch (e.key.toLowerCase()) {
-      case 'e': heatmap = !heatmap; break;
+      case 'e': view = GROUND_VIEWS[(GROUND_VIEWS.indexOf(view) + 1) % GROUND_VIEWS.length]; break;
       case 'w': wind = !wind; break;
       case 't': panel.show(!panel.visible()); break;
       case 'r': commitReset(params); break;
@@ -218,7 +220,7 @@ async function start() {
       syncGrassField(field, sim.state.plants, sim.state.count, params.size_jitter);
       stepGrassWind(field, params, wind, windStepS);
       packLeaves(field, sim.state.plants, species, engineIntervalS(params.dt), params.plant_scale);
-      renderer.render(sim.state, params, field, windTime, { heatmap });
+      renderer.render(sim.state, params, field, windTime, { view });
 
       readoutFrames++;
       if (nowMs - readoutMs >= READOUT_INTERVAL_MS) {
@@ -240,7 +242,7 @@ async function start() {
   window.__glade = {
     get params() { return params; },
     get state() { return sim.state; },
-    get heatmap() { return heatmap; },
+    get view() { return view; },
     get wind() { return wind; },
     get field() { return field; },
   };

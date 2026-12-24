@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const load = async () => ({
   ...await import('../public/worlds/glade/engine/plant.mjs'),
+  ...await import('../public/worlds/glade/engine/light.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
   ...await import('../public/worlds/glade/dev/plant-row.mjs'),
   ...await import('../public/worlds/glade/dev/plant-view.mjs'),
@@ -123,4 +124,97 @@ test('turning moves the near side to the right, and the elevation runs from side
   assert.ok(project('oblique', 0, 0, [0, 0, 200])[1] > 0.1);
   near(project('oblique', 0, 90, [0, 0, 200]), [0, 0]);
   assert.ok(project('oblique', 0, 90, [0, 100, 100])[1] < -0.1);
+});
+
+test('the readout shows the plant\'s own stocks, prices and flows', async () => {
+  const { m, species, row, run } = await setUp(1);
+  assert.deepEqual([m.readout(row, species, 0).prices, m.readout(row, species, 0).projects], [null, []]);
+  run(8, 1, false, m.STEP_S);
+  const [entry] = row.plants;
+  const { plant } = entry;
+  const waterBefore = plant.water;
+  const sizeBefore = m.livingSize(plant);
+  run(m.STEP_S, 1, false, m.STEP_S);
+  const r = m.readout(row, species, 0);
+  assert.deepEqual([r.water, r.energy, r.madePerS, r.prices], [plant.water, plant.energy, plant.income, plant.prices]);
+  assert.notEqual(r.prices.water, plant.prices.water);
+  assert.equal(r.takenPerS, entry.taken / m.STEP_S);
+  assert.ok(Math.abs(waterBefore + (r.takenPerS - r.usedPerS) * m.STEP_S - r.water) < 1e-12, `${r.usedPerS}`);
+  assert.ok(Math.abs(r.upkeepPerS - species.organs.leaf.flows.upkeep * sizeBefore) < 1e-9, `${r.upkeepPerS}`);
+  assert.deepEqual([r.shade, r.shadeLight], [0, 1]);
+});
+
+test('the projects are listed best return first, with their share paid and upper bounds marked', async () => {
+  const { m, species, row, run } = await setUp(1);
+  const seen = { paid: 0, bounded: 0, several: 0 };
+  for (let step = 0; step < 240; step++) {
+    run(m.STEP_S, 1, false, m.STEP_S);
+    const open = m.openProjects(row.plants[0].plant);
+    const { projects } = m.readout(row, species, 0);
+    const expected = [...open].sort((a, b) => (b.ratio > a.ratio) - (b.ratio < a.ratio));
+    assert.deepEqual(projects, expected.map(({ action, cost, paid, ratio, light }) =>
+      ({ action, ratio, paidShare: paid / cost, cost, light, atMost: ratio <= 1 })));
+    seen.paid += projects.some((p) => !p.atMost);
+    seen.bounded += projects.some((p) => p.atMost);
+    seen.several += projects.length > 2;
+  }
+  assert.ok(seen.paid > 0 && seen.bounded > 0 && seen.several > 0, JSON.stringify(seen));
+  const project = { action: 'leaf', ratio: 1, paidShare: 0.256, cost: 0.5, light: 0.125, atMost: true };
+  assert.deepEqual(m.projectCells(project), ['leaf', '≤1.00', '26%', '0.50', '≤0.13']);
+  assert.deepEqual(m.projectCells({ ...project, ratio: Infinity, atMost: false }),
+    ['leaf', '∞', '26%', '0.50', '0.13']);
+});
+
+const snapshot = (row) => row.plants.map(({ map }) => [map.area.slice(), map.total.slice()]);
+
+test('shade from above: none changes nothing, and it is taken away exactly', async () => {
+  const plain = await setUp(2);
+  const shaded = await setUp(2);
+  shaded.m.setShade(shaded.row, 0);
+  plain.run(10);
+  shaded.run(10);
+  assert.deepEqual(snapshot(shaded.row), snapshot(plain.row));
+  assert.deepEqual(shaded.row.plants.map((e) => e.plant.symbols), plain.row.plants.map((e) => e.plant.symbols));
+
+  shaded.m.setShade(shaded.row, 1.3);
+  shaded.m.setShade(shaded.row, 4.1);
+  const r = shaded.m.readout(shaded.row, shaded.species, 1);
+  assert.deepEqual([r.shade, r.shadeLight], [4.1, Math.exp(-shaded.species.extinction * 4.1)]);
+  shaded.m.setShade(shaded.row, 0);
+  assert.deepEqual(snapshot(shaded.row), snapshot(plain.row));
+  assert.throws(() => shaded.m.setShade(shaded.row, -1), /shade is -1/);
+});
+
+test('a plant sown under shade gets it too, and dead plants leave only the shade in their maps', async () => {
+  const { m, species, row, run } = await setUp(1, 7);
+  m.setShade(row, 0.5);
+  run(20);
+  const first = row.plants[0];
+  for (let i = 0; i < 200 && !first.plant.gone; i++) run(0.5, 0);
+  assert.ok(first.plant.gone);
+  const canopy = m.createLightMap({ x: [-500, 500], y: [-500, 500] }, species.extinction);
+  m.addCanopy(canopy, 0.5);
+  assert.deepEqual([first.map.area, first.map.total], [canopy.area, canopy.total]);
+  run(1, 1, true);
+  const next = row.plants[0];
+  assert.notEqual(next, first);
+  assert.equal(next.map.total[0], canopy.total[0]);
+  m.setShade(row, 0);
+  for (let i = 0; i < 200 && !next.plant.gone; i++) run(0.5, 0);
+  assert.ok(next.map.area.every((v) => v === 0) && next.map.total.every((v) => v === 0));
+});
+
+test('a heavily shaded watered plant stops growing', async () => {
+  const open = await setUp(1);
+  const shaded = await setUp(1);
+  shaded.m.setShade(shaded.row, 5);
+  open.run(30);
+  shaded.run(30);
+  const [{ plant }] = shaded.row.plants;
+  const born = plant.nextSeq;
+  shaded.run(30);
+  assert.equal(plant.nextSeq, born);
+  const size = shaded.m.livingSize(plant);
+  const openSize = open.m.livingSize(open.row.plants[0].plant);
+  assert.ok(!plant.dead && size < openSize / 4, `${size} against ${openSize}`);
 });

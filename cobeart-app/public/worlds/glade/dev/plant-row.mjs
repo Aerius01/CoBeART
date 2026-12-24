@@ -1,7 +1,7 @@
 // The plant page's row of plants: fixed engine steps of plant time, staggered over the plants (GE10), supply, death and
-// restart, and the readout of one plant. Pure module apart from the plants it steps in place.
+// restart, the shade from above, and the readout of one plant. Pure module apart from the plants it steps in place.
 
-import { createLightMap, createOwnIndex } from '../engine/light.mjs';
+import { addCanopy, createLightMap, createOwnIndex } from '../engine/light.mjs';
 import {
   createPlant, demand, isAlive, leafCount, livingSize, openProjects, plantString, stepPlant,
 } from '../engine/plant.mjs';
@@ -31,6 +31,8 @@ const PLACE = Object.freeze({ x: 0, y: 0, rotation: 0, mmPerModelMetre: 1000 });
  * @property {number} leafDrops leaves it dropped
  * @property {number} deaths leaves that died in the last step
  * @property {number} taken water taken in the last step
+ * @property {number} waterUsed by its leaves in the last step
+ * @property {number} energyUsed for upkeep in the last step
  */
 
 /**
@@ -39,29 +41,65 @@ const PLACE = Object.freeze({ x: 0, y: 0, rotation: 0, mmPerModelMetre: 1000 });
  * @property {RowPlant[]} plants
  * @property {number} nextSeed the seed an automatic restart takes
  * @property {number} plantDeaths plants that are gone, replaced or not
+ * @property {number} shade leaf area index of the canopy above every plant's map
+ */
+
+/**
+ * An open project as the readout shows it.
+ * @typedef {object} ShownProject
+ * @property {string} action
+ * @property {number} ratio return; above 1 it is being paid
+ * @property {number} paidShare 0 to 1
+ * @property {number} cost energy, full-size leaves
+ * @property {number} light full-size leaves
+ * @property {boolean} atMost whether `ratio` and `light` are only upper bounds
  */
 
 /** @returns {RowPlant} */
-function sow(species, seed, start, offset) {
+function sow(species, seed, start, offset, shade) {
   const map = createLightMap(GROUND, species.extinction);
+  addCanopy(map, shade);
   return {
     plant: createPlant(species, seed >>> 0), map, own: createOwnIndex(map), seed: seed >>> 0, start, offset, steps: 0,
     leafDeaths: 0, leafDrops: 0, deaths: 0, taken: 0,
+    waterUsed: 0, energyUsed: 0,
   };
 }
 
 /**
  * @param {Species} species
- * @param {{seed: number, count: number}} options seeds count up from `seed`
+ * @param {{seed: number, count: number, shade?: number}} options seeds count up from `seed`; `shade` as in setShade
  * @returns {Row}
  */
-export function createRow(species, { seed, count }) {
+export function createRow(species, { seed, count, shade = 0 }) {
+  assertShade(shade);
   return {
     time: 0,
-    plants: Array.from({ length: count }, (_, i) => sow(species, seed + i, 0, i / count)),
+    plants: Array.from({ length: count }, (_, i) => sow(species, seed + i, 0, i / count, shade)),
     nextSeed: seed + count,
     plantDeaths: 0,
+    shade,
   };
+}
+
+function assertShade(index) {
+  if (!(index >= 0 && Number.isFinite(index))) {
+    throw new Error(`shade is ${index}; give a leaf area index of at least 0`);
+  }
+}
+
+/**
+ * Shades every plant of the row, and those sown later, from above. Changes the row in place.
+ * @param {Row} row
+ * @param {number} index leaf area over the ground
+ */
+export function setShade(row, index) {
+  assertShade(index);
+  for (const { map } of row.plants) {
+    addCanopy(map, -row.shade);
+    addCanopy(map, index);
+  }
+  row.shade = index;
 }
 
 /** One engine step of an entry, with `supply` of the water it asks for. */
@@ -70,12 +108,14 @@ function stepEntry(entry, species, supply) {
   map.extinction = species.extinction;
   const water = supply * demand(plant, species, STEP_S);
   const around = { map, own, place: PLACE, water, supply: supply * species.water.uptake };
-  const { deaths, drops } = stepPlant(plant, species, around, STEP_S);
+  const { deaths, drops, waterUsed, energyUsed } = stepPlant(plant, species, around, STEP_S);
   entry.steps++;
   entry.deaths = deaths;
   entry.leafDeaths += deaths;
   entry.leafDrops += drops;
   entry.taken = water;
+  entry.waterUsed = waterUsed;
+  entry.energyUsed = energyUsed;
 }
 
 const stepsAt = (row, entry) => (row.time - entry.start) / STEP_S + entry.offset;
@@ -98,7 +138,7 @@ export function advanceRow(row, species, dt, { supply, autoRestart }) {
       if (entry.plant.gone) row.plantDeaths++;
     }
     if (entry.plant.gone && autoRestart) {
-      entry = sow(species, row.nextSeed++, row.time, entry.offset);
+      entry = sow(species, row.nextSeed++, row.time, entry.offset, row.shade);
       row.plants[i] = entry;
     }
   }
@@ -136,6 +176,31 @@ export function statusOf({ plant, deaths }) {
 }
 
 /**
+ * The plant's open projects, best return first, ties in the plant's order, which is how it pays them.
+ * @param {import('../engine/plant.mjs').Plant} plant
+ * @returns {ShownProject[]}
+ */
+const shownProjects = (plant) => openProjects(plant)
+  .map(({ action, cost, paid, ratio, light }) => ({
+    action, ratio, paidShare: paid / cost, cost, light, atMost: ratio <= 1,
+  }))
+  // Two infinite returns subtract to NaN, which sort treats as a tie.
+  .sort((a, b) => b.ratio - a.ratio);
+
+/**
+ * The text of a project's cells: action, return, share paid, cost, light.
+ * @param {ShownProject} project
+ * @returns {string[]}
+ */
+export function projectCells({ action, ratio, paidShare, cost, light, atMost }) {
+  const mark = atMost ? '≤' : '';
+  return [
+    action, `${mark}${ratio === Infinity ? '∞' : ratio.toFixed(2)}`, `${(100 * paidShare).toFixed(0)}%`,
+    cost.toFixed(2), `${mark}${light.toFixed(2)}`,
+  ];
+}
+
+/**
  * Sizes and energy are in full-size leaves.
  * @param {Row} row
  * @param {Species} species
@@ -156,9 +221,15 @@ export function readout(row, species, index) {
     water: plant.water,
     waterMax: species.water.reserve_max,
     takenPerS: entry.taken / STEP_S,
+    usedPerS: entry.waterUsed / STEP_S,
     energy: plant.energy,
     energyMax: species.energy.store_max,
     madePerS: plant.income,
+    upkeepPerS: entry.energyUsed / STEP_S,
+    prices: plant.prices && { water: { ...plant.prices.water }, energy: { ...plant.prices.energy } },
+    projects: shownProjects(plant),
+    shade: row.shade,
+    shadeLight: Math.exp(-species.extinction * row.shade),
     age: plant.time,
     leafDeaths: entry.leafDeaths,
     leafDrops: entry.leafDrops,

@@ -293,3 +293,32 @@ test('bad input is named', async () => {
     { base: [0, 0, 0], azimuth: 0, splay: 0 }, { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 }, 1, 0,
     lib.createBlade()), /placeBlade: point 0/);
 });
+
+test('a canopy shades everything below by exp(-k * index), and its removal restores the map exactly', async () => {
+  const lib = await load();
+  const map = lib.createLightMap(ARENA, 0.8);
+  const level = handBlade(lib, [[10, 2, 100], [11, 2, 150], [12, 2, 120], [13, 2, 60]]);
+  lib.addBlade(map, level);
+  const draw = random(3);
+  for (let i = 0; i < 200; i++) lib.addBlade(map, randomBlade(lib, map, draw));
+  const area = map.area.slice();
+  const total = map.total.slice();
+  const lit = lib.caughtArea(map, level, true);
+
+  lib.addCanopy(map, 0);
+  assert.deepEqual([map.area, map.total], [area, total]);
+  lib.addCanopy(map, 2);
+  near(lib.caughtArea(map, level, true), lit * Math.exp(-2 * 0.8), 1e-9, 'under a canopy of 2');
+  lib.addCanopy(map, -2);
+  assert.deepEqual([map.area, map.total], [area, total]);
+
+  const empty = lib.createLightMap(ARENA, 1);
+  for (const index of [0.1, 0.3, 0.000008, 4.7]) lib.addCanopy(empty, index);
+  for (const index of [0.3, 4.7, 0.1, 0.000008]) lib.addCanopy(empty, -index);
+  assert.ok(empty.area.every((v) => v === 0) && empty.total.every((v) => v === 0));
+  const floor = new Float32Array(empty.nx * empty.ny);
+  lib.addCanopy(empty, 3);
+  lib.groundLight(empty, floor);
+  assert.ok(floor.every((v) => v === Math.fround(Math.exp(-3))), `${floor[0]}`);
+  assert.throws(() => lib.addCanopy(empty, NaN), /index is NaN/);
+});

@@ -260,6 +260,22 @@ export function takenFromOwn(own, map, blade, skip, present) {
 }
 
 /**
+ * Adds a uniform leaf area to the top layer of every column: shade from above on everything below it. A negative index
+ * takes the same whole units away again, so that adding and removing one index leaves the map as it was.
+ * @param {LightMap} map changed in place
+ * @param {number} index leaf area over the ground (leaf area index)
+ */
+export function addCanopy(map, index) {
+  if (!Number.isFinite(index)) throw new Error(`addCanopy: index is ${index}; give a finite leaf area index`);
+  // Rounded by size alone: rounding a negative half would not mirror the positive one.
+  const units = Math.sign(index) * Math.round(Math.abs(index) * COLUMN_AREA_MM2 * UNITS_PER_MM2);
+  for (let column = 0; column < map.total.length; column++) {
+    map.area[column * LAYERS + LAYERS - 1] += units;
+    map.total[column] += units;
+  }
+}
+
+/**
  * Writes into `out` the share of light that reaches the floor, per column (index iy * nx + ix).
  * @param {LightMap} map
  * @param {Float32Array} out nx * ny numbers

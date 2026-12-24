@@ -11,6 +11,12 @@
   #side { overflow: auto; padding: 8px; box-sizing: border-box; background: #111; }
   #side pre { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
   #string { max-height: 30vh; overflow: auto; color: #ad9; }
+  #projectNote { margin: 0 0 4px; font-size: 12px; color: #999; }
+  #projectBox { height: 260px; overflow: auto; margin: 0 0 8px; border: 1px solid #333; }
+  #projectBox table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
+  #projectBox th { position: sticky; top: 0; background: #222; font-weight: normal; }
+  #projectBox th, #projectBox td { padding: 1px 3px; text-align: right; white-space: nowrap; overflow: hidden; }
+  #projectBox th:first-child, #projectBox td:first-child { width: 29%; text-align: left; }
   #rejected { color: #f66; }
   #gone { color: #fc6; }
   canvas { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; touch-action: none; cursor: grab; }
@@ -21,6 +27,14 @@
 <body>
 <div id="side">
   <pre id="readout"></pre>
+  <p id="projectNote">Open projects, best return first. A return above 1 is being paid; ≤ means at most.
+    Cost and light in full-size leaves.</p>
+  <div id="projectBox">
+    <table>
+      <thead><tr><th>action</th><th>return</th><th>paid</th><th>cost</th><th>light</th></tr></thead>
+      <tbody id="projects"></tbody>
+    </table>
+  </div>
   <div id="gone" hidden><pre id="goneText"></pre><button id="goneRestart" type="button">restart</button></div>
   <pre id="rejected" hidden></pre>
   <pre id="string"></pre>
@@ -30,8 +44,9 @@
 <div id="error" hidden></div>
 <script type="module">
 // Single-plant page of the growth engine: a row of grass plants that grow, starve and recover,
-// with sliders that act on the living plants. window.__plantPage = {advance(seconds), setSupply(x), set(key, value),
-// restart(seed), state()} drives it from a script; advance runs the animation loop's steps without real time.
+// with sliders that act on the living plants. window.__plantPage = {advance(seconds), setSupply(x), setShade(index),
+// set(key, value), restart(seed), state()} drives it from a script; advance runs the animation loop's steps without
+// real time.
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
 import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
@@ -39,11 +54,15 @@ import { checkVariants } from '../render/organ/leaf-bake.mjs';
 import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../render/organ/leaf-layout.mjs';
 import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
 import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
-import { advanceRow, createRow, poseRow, readout, rowLeafCount } from './plant-row.mjs';
+import {
+  advanceRow, createRow, poseRow, projectCells, readout, rowLeafCount, setShade,
+} from './plant-row.mjs';
 import { OBLIQUE_ELEVATION_DEG, rowPositions, viewMatrix } from './plant-view.mjs';
 
 /** Longest frame that is caught up, so that a hidden tab does not return to a burst of steps. */
 const MAX_FRAME_S = 0.1;
+/** Densest shade from above, as leaf area over the ground. */
+const MAX_SHADE = 5;
 /** Step of the wind spring and of a scripted advance. */
 const TICK_S = 1 / 60;
 const READOUT_PERIOD_MS = 100;
@@ -87,7 +106,7 @@ async function start() {
   const leaves = createLeafRenderer(gl, assets.vat, assets.textures);
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   const params = {
-    supply: 1, cut: false, speed: 1, seed: 1, plants: 1, shown: 1, autoRestart: false,
+    supply: 1, cut: false, shade: 0, speed: 1, seed: 1, plants: 1, shown: 1, autoRestart: false,
     wind: false, speed_mps: 2, direction_deg: 30, gust_mps: 4,
     view: 'oblique', zoom: 1, turn_deg: 0, elevation_deg: OBLIQUE_ELEVATION_DEG,
   };
@@ -106,7 +125,7 @@ async function start() {
   };
   const restart = (seed = params.seed) => {
     params.seed = seed;
-    row = createRow(species, { seed, count: params.plants });
+    row = createRow(species, { seed, count: params.plants, shade: params.shade });
     layOut();
   };
 
@@ -139,6 +158,8 @@ async function start() {
     leaves.draw(uniforms);
   };
 
+  const price = (name, p) => `${name.padEnd(8)}${p ? `value ${p.value.toFixed(2)}, interest ${p.interest.toFixed(3)}/s`
+    : 'none before the first step'}`;
   const format = (r) => [
     `seed ${r.seed}: ${r.status}`,
     `living leaves  ${r.livingLeaves}`,
@@ -146,17 +167,29 @@ async function start() {
     `shoots         ${r.shoots}`,
     `living area    ${r.size.toFixed(2)} full-size leaves`,
     `water          ${r.water.toFixed(3)} of ${r.waterMax.toFixed(3)}`,
-    `water taken    ${r.takenPerS.toFixed(3)} /s`,
+    `water taken    ${r.takenPerS.toFixed(3)} water/s`,
+    `water used     ${r.usedPerS.toFixed(3)} water/s`,
     `energy         ${r.energy.toFixed(2)} of ${r.energyMax.toFixed(2)} leaves`,
     `energy made    ${r.madePerS.toFixed(2)} leaves/s`,
+    `energy upkeep  ${r.upkeepPerS.toFixed(2)} leaves/s`,
+    price('water', r.prices?.water),
+    price('energy', r.prices?.energy),
+    `light in shade ${(100 * r.shadeLight).toFixed(1)}% (LAI ${r.shade.toFixed(1)})`,
     `plant age      ${r.age.toFixed(1)} s`,
     `leaf deaths    ${r.leafDeaths}`,
     `leaves dropped ${r.leafDrops}`,
     `plants died    ${r.plantDeaths}`,
   ].join('\n');
+  /** @param {import('./plant-row.mjs').ShownProject} project */
+  const projectRow = (project) => {
+    const tr = document.createElement('tr');
+    for (const text of projectCells(project)) tr.insertCell().textContent = text;
+    return tr;
+  };
   const showReadout = () => {
     const r = readout(row, species, params.shown - 1);
     byId('readout').textContent = format(r);
+    byId('projects').replaceChildren(...r.projects.map(projectRow));
     byId('string').textContent = r.string;
     byId('goneText').textContent = `the plant of seed ${r.seed} is gone`;
     byId('gone').hidden = !r.gone;
@@ -180,6 +213,7 @@ async function start() {
   /** What a changed page control sets off, for the panel and for set(). */
   const effects = {
     seed: () => restart(),
+    shade: () => setShade(row, params.shade),
     plants: () => {
       params.shown = Math.min(params.shown, params.plants);
       shownControl.max(params.plants).updateDisplay();
@@ -191,6 +225,7 @@ async function start() {
   const page = gui.addFolder('Plant');
   page.add(params, 'supply', 0, 1, 0.01).name('water supply (of demand)').listen();
   page.add(params, 'cut').name('cut water').listen();
+  page.add(params, 'shade', 0, MAX_SHADE, 0.1).name('shade from above (LAI)').listen().onChange(effects.shade);
   page.add(params, 'speed', 0, 5, 0.1).name('speed (x)').listen();
   page.add(params, 'seed', 0, 100000, 1).listen().onFinishChange(effects.seed);
   page.add(params, 'plants', 1, 12, 1).name('plants in row').listen().onChange(effects.plants);
@@ -203,10 +238,13 @@ async function start() {
   const buttons = { standing: rates('standing'), walking: rates('walking'), restart: () => restart() };
   for (const name of Object.keys(buttons)) page.add(buttons, name);
   const speciesFolder = gui.addFolder('Species');
-  for (const spec of GRASS_VALUES) {
-    speciesFolder.add(values, spec.key, spec.min, spec.max, spec.step)
-      .name(spec.unit ? `${spec.key} (${spec.unit})` : spec.key).listen().onChange(apply)
-      .domElement.title = spec.description;
+  for (const [group, specs] of Object.entries(Object.groupBy(GRASS_VALUES, (spec) => spec.group))) {
+    const folder = speciesFolder.addFolder(group).close();
+    for (const spec of specs) {
+      folder.add(values, spec.key, spec.min, spec.max, spec.step)
+        .name(spec.unit ? `${spec.key} (${spec.unit})` : spec.key).listen().onChange(apply)
+        .domElement.title = spec.description;
+    }
   }
   const wind = gui.addFolder('Wind');
   wind.add(params, 'wind').name('on').listen();
@@ -266,6 +304,15 @@ async function start() {
       if (!(x >= 0 && x <= 1)) throw new Error(`setSupply: supply is ${x}; give a number from 0 to 1`);
       params.supply = x;
       params.cut = false;
+    },
+    /** @param {number} index leaf area over the ground, 0 to MAX_SHADE */
+    setShade(index) {
+      if (!(index >= 0 && index <= MAX_SHADE)) {
+        throw new Error(`setShade: index is ${index}; give a number from 0 to ${MAX_SHADE}`);
+      }
+      params.shade = index;
+      effects.shade();
+      draw();
     },
     /** A species value or a page control, by its key. */
     set(key, value) {

@@ -1,10 +1,14 @@
-// Glade WebGL2 renderer (BRIEF.md "Rendering"): the context, an optional blocky water heatmap and, over it on black,
-// one instanced draw of the grass leaves in the top-down view.
-import { createGpuTimer, linkProgram } from './gl.mjs';
+// Glade WebGL2 renderer (BRIEF.md "Rendering"): the context and one instanced draw of the grass leaves in the top-down
+// view on black, optionally over a blocky view of the ground water; or, alone, a view of the light on the floor.
+import { groundLight } from '../engine/light.mjs';
+import { createDataTexture, createGpuTimer, linkProgram } from './gl.mjs';
 import { GRASS_WIND, windUniforms } from './wind.mjs';
 import { createLeafRenderer } from './organ/leaf-renderer.mjs';
-import { HEATMAP_FRAGMENT_SHADER, HEATMAP_VERTEX_SHADER } from './shaders.mjs';
+import { LIGHT_FRAGMENT_SHADER, SCREEN_VERTEX_SHADER, WATER_FRAGMENT_SHADER } from './shaders.mjs';
 import { topDownMatrix } from './view.mjs';
+
+/** The side of a column of engine/light.mjs, mm. */
+const LIGHT_COLUMN_MM = 25;
 
 /** Raised when the browser cannot create a WebGL2 context. */
 export class GladeWebGL2Error extends Error {
@@ -16,8 +20,13 @@ export class GladeWebGL2Error extends Error {
 }
 
 /**
+ * What shows of the ground: nothing, its water under the plants, or the light that reaches it, without the plants.
+ * @typedef {'none' | 'water' | 'light'} GroundView
+ */
+
+/**
  * @typedef {object} RenderOptions
- * @property {boolean} [heatmap] draw the water grid under the plants
+ * @property {GroundView} [view]
  */
 
 /**
@@ -26,8 +35,8 @@ export class GladeWebGL2Error extends Error {
  *   field: import('./field.mjs').GrassField, time: number, options?: RenderOptions) => void} render draws one
  *   frame; `field` holds the packed plant table and leaf records, `time` (s) drives the sway
  * @property {number} maxTextureSize what createGrassField needs
- * @property {() => number | null} gpuMs newest GPU time of the grass draw, null until one is measured or without the
- *   timer extension
+ * @property {() => number | null} gpuMs newest GPU time of the grass draw, null until one is measured, while the grass
+ *   is not drawn or without the timer extension
  * @property {() => void} resize matches the drawing buffer to client size x devicePixelRatio
  * @property {() => void} dispose frees GL resources and listeners
  */
@@ -89,7 +98,7 @@ export function createRenderer(canvas, arena, assets) {
   const arenaSpanY = arena.y[1] - arena.y[0];
 
   /**
-   * Throws unless `grid` covers exactly this renderer's arena, so the heatmap cannot misalign with the grass.
+   * Throws unless `grid` covers exactly this renderer's arena, so the water view cannot misalign with the grass.
    * @param {import('../sim/state.mjs').Grid} grid
    */
   function assertGrid(grid) {
@@ -97,6 +106,19 @@ export function createRenderer(canvas, arena, assets) {
     if (x0 !== arenaMinX || y0 !== arenaMinY || nx * h !== arenaSpanX || ny * h !== arenaSpanY) {
       throw new Error(`renderer: state.grid (origin (${x0}, ${y0}) mm, ${nx}x${ny} cells of ${h} mm) does not ` +
         `cover the renderer arena (x [${arena.x[0]}, ${arena.x[1]}], y [${arena.y[0]}, ${arena.y[1]}] mm); ` +
+        'build the state and the renderer from the same arena');
+    }
+  }
+
+  /**
+   * Throws unless `map` has the columns of this renderer's arena.
+   * @param {import('../engine/light.mjs').LightMap} map
+   */
+  function assertLightMap({ nx, ny, x0, y0 }) {
+    if (x0 !== arenaMinX || y0 !== arenaMinY || nx !== Math.ceil(arenaSpanX / LIGHT_COLUMN_MM) ||
+        ny !== Math.ceil(arenaSpanY / LIGHT_COLUMN_MM)) {
+      throw new Error(`renderer: state.light (origin (${x0}, ${y0}) mm, ${nx}x${ny} columns) does not cover the ` +
+        `renderer arena (x [${arena.x}], y [${arena.y}] mm) in ${LIGHT_COLUMN_MM} mm columns; ` +
         'build the state and the renderer from the same arena');
     }
   }
@@ -113,11 +135,14 @@ export function createRenderer(canvas, arena, assets) {
   /** @type {number | null} */
   let gpuMs = null;
 
-  // Heatmap program; the full-screen triangle comes from gl_VertexID, so its VAO has no attributes.
-  const heatProgram = linkProgram(gl,
-    { vertex: HEATMAP_VERTEX_SHADER, fragment: HEATMAP_FRAGMENT_SHADER, label: 'Glade renderer: heatmap' });
-  const heatU = uniformLocations(gl, heatProgram, /** @type {const} */ (['u_density', 'u_waterCap']));
-  const heatVao = /** @type {WebGLVertexArrayObject} */ (gl.createVertexArray());
+  // The ground views; the full-screen triangle comes from gl_VertexID, so their VAO has no attributes.
+  const waterProgram = linkProgram(gl,
+    { vertex: SCREEN_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, label: 'Glade renderer: water view' });
+  const waterU = uniformLocations(gl, waterProgram, /** @type {const} */ (['u_cells', 'u_cover', 'u_waterCap']));
+  const lightProgram = linkProgram(gl,
+    { vertex: SCREEN_VERTEX_SHADER, fragment: LIGHT_FRAGMENT_SHADER, label: 'Glade renderer: light view' });
+  const lightU = uniformLocations(gl, lightProgram, /** @type {const} */ (['u_cells', 'u_cover']));
+  const screenVao = /** @type {WebGLVertexArrayObject} */ (gl.createVertexArray());
 
   let disposed = false;
 
@@ -125,37 +150,67 @@ export function createRenderer(canvas, arena, assets) {
     if (disposed) throw new Error('Glade renderer: renderer disposed; create a new one with createRenderer');
   }
 
-  // Heatmap texture: R32F, NEAREST, sized to the grid; staging reallocated only when nx * ny changes.
+  // The texture of the ground view shown: R32F, NEAREST, one texel per cell of its grid.
   /** @type {WebGLTexture | null} */
-  let densityTexture = null;
-  let densityNx = 0;
-  let densityNy = 0;
-  /** @type {Float32Array} Float32 copy of grid.density for upload */
-  let densityStaging = new Float32Array(0);
+  let cellTexture = null;
+  let cellNx = 0;
+  let cellNy = 0;
+  /** @type {Float32Array} what is uploaded */
+  let cells = new Float32Array(0);
 
-  /** @param {import('../sim/state.mjs').Grid} grid */
-  function uploadDensity(grid) {
-    const { nx, ny, density } = grid;
-    if (nx * ny !== densityStaging.length) densityStaging = new Float32Array(nx * ny);
-    densityStaging.set(density);
+  /** @returns {Float32Array} room for nx * ny values, reallocated only when that number changes */
+  function cellStaging(nx, ny) {
+    if (nx * ny !== cells.length) cells = new Float32Array(nx * ny);
+    return cells;
+  }
+
+  /**
+   * Uploads the staged values and fills the screen with them through `program`, which must be in use.
+   * @param {{u_cells: WebGLUniformLocation, u_cover: WebGLUniformLocation}} u
+   * @param {number} nx
+   * @param {number} ny
+   * @param {number} cellMm side of a cell
+   */
+  function drawCells(u, nx, ny, cellMm) {
     gl.activeTexture(gl.TEXTURE1);
-    if (nx !== densityNx || ny !== densityNy || !densityTexture) {
-      if (densityTexture) gl.deleteTexture(densityTexture);
-      densityTexture = /** @type {WebGLTexture} */ (gl.createTexture());
-      gl.bindTexture(gl.TEXTURE_2D, densityTexture);
+    if (nx !== cellNx || ny !== cellNy || !cellTexture) {
+      if (cellTexture) gl.deleteTexture(cellTexture);
+      cellTexture = createDataTexture(gl, 1, gl.TEXTURE_2D);
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32F, nx, ny);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      densityNx = nx;
-      densityNy = ny;
+      cellNx = nx;
+      cellNy = ny;
     } else {
-      gl.bindTexture(gl.TEXTURE_2D, densityTexture);
+      gl.bindTexture(gl.TEXTURE_2D, cellTexture);
     }
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     // Row iy of the data is texture row t = iy, so t follows arena y like the grass placement.
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, nx, ny, gl.RED, gl.FLOAT, densityStaging);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, nx, ny, gl.RED, gl.FLOAT, cells);
+    gl.uniform1i(u.u_cells, 1);
+    gl.uniform2f(u.u_cover, arenaSpanX / (nx * cellMm), arenaSpanY / (ny * cellMm));
+    // Without the depth test nothing writes depth, so the grass draws over the whole view.
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(screenVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
+  }
+
+  /**
+   * @param {import('../sim/state.mjs').Grid} grid
+   * @param {number} waterCap water/m²
+   */
+  function drawWater({ nx, ny, h, density }, waterCap) {
+    cellStaging(nx, ny).set(density);
+    gl.useProgram(waterProgram);
+    gl.uniform1f(waterU.u_waterCap, waterCap);
+    drawCells(waterU, nx, ny, h);
+  }
+
+  /** @param {import('../engine/light.mjs').LightMap} map */
+  function drawLight(map) {
+    groundLight(map, cellStaging(map.nx, map.ny));
+    gl.useProgram(lightProgram);
+    drawCells(lightU, map.nx, map.ny, LIGHT_COLUMN_MM);
   }
 
   function resize() {
@@ -168,24 +223,21 @@ export function createRenderer(canvas, arena, assets) {
   }
 
   /** @type {GladeRenderer['render']} */
-  function render(state, params, field, time, { heatmap = false } = {}) {
+  function render(state, params, field, time, { view = 'none' } = {}) {
     assertLive();
     assertGrid(state.grid);
+    assertLightMap(state.light);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    if (heatmap) {
-      uploadDensity(state.grid);
-      // Without the depth test nothing writes depth, so the grass draws over the whole heatmap.
-      gl.disable(gl.DEPTH_TEST);
-      gl.disable(gl.BLEND);
-      gl.useProgram(heatProgram);
-      gl.uniform1i(heatU.u_density, 1);
-      gl.uniform1f(heatU.u_waterCap, params.water_cap);
-      gl.bindVertexArray(heatVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.bindVertexArray(null);
+    if (view === 'light') {
+      drawLight(state.light);
+      // Measurements of earlier grass draws still arrive: take and discard them, so none shows up as current.
+      gpuTimer?.poll();
+      gpuMs = null;
+      return;
     }
+    if (view === 'water') drawWater(state.grid, params.water_cap);
 
     if (field.heightMm !== zMaxMm) {
       zMaxMm = field.heightMm;
@@ -205,10 +257,11 @@ export function createRenderer(canvas, arena, assets) {
     disposed = true;
     canvas.removeEventListener('webglcontextlost', onContextLost);
     leaves.dispose();
-    gl.deleteProgram(heatProgram);
-    gl.deleteVertexArray(heatVao);
-    if (densityTexture) gl.deleteTexture(densityTexture);
-    densityTexture = null;
+    gl.deleteProgram(waterProgram);
+    gl.deleteProgram(lightProgram);
+    gl.deleteVertexArray(screenVao);
+    if (cellTexture) gl.deleteTexture(cellTexture);
+    cellTexture = null;
   }
 
   resize();

@@ -13,12 +13,12 @@ import { createState } from './state.mjs';
  */
 
 /**
- * Energy accounting of one step, in E. Ground + plantEnergy of all plants + what is held for them changes by
+ * Accounting of one step. The ground's water + plantEnergy of all plants + what is held for them changes by
  * `deposited - decayed - consumed`.
  * @typedef {object} StepStats
- * @property {number} deposited energy the foot added to the ground
+ * @property {number} deposited water the foot added to the ground
  * @property {number} consumed energy that left the system through plants (upkeep, leaf costs and deaths)
- * @property {number} decayed energy that left the ground through its half-life
+ * @property {number} decayed water that left the ground through its half-life
  * @property {number} spawned plants appended this step
  */
 

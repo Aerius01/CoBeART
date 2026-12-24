@@ -22,8 +22,8 @@ export const ROLES = Object.freeze([
  * }} ParamSpec
  * @typedef {'left_hand' | 'right_hand' | 'head' | 'chest_front' | 'chest_back' | 'left_foot' | 'right_foot' | 'stick'} Role
  * @typedef {{
- *   foot_role: Role, h: number, R: number, input_power: number, foot_timeout_ms: number, E_cap: number,
- *   ground_half_life_s: number, D: number, D_spill: number, E_spawn_min: number, lambda_max: number,
+ *   foot_role: Role, h: number, R: number, water_input: number, foot_timeout_ms: number, water_cap: number,
+ *   ground_half_life_s: number, D: number, D_spill: number, water_spawn_min: number, lambda_max: number,
  *   min_spacing_mm: number, plant_scale: number, size_jitter: number, wind_speed_mps: number,
  *   wind_direction_deg: number, gust_mps: number, dt: number, max_steps_per_frame: number, seed: number,
  *   grass: Readonly<import('./species/grass.mjs').GrassValues>
@@ -40,27 +40,29 @@ const param = (spec) => Object.freeze(spec);
 /** One entry per parameter in the BRIEF.md table, in table order. */
 export const PARAMS = Object.freeze([
   param({ key: 'foot_role', type: 'enum', default: 'right_hand', min: null, max: null, step: null, unit: '',
-    kind: 'live', options: ROLES, description: 'tracked body that carries the energy field (left_foot for live testing)' }),
+    kind: 'live', options: ROLES,
+    description: 'tracked body that carries the water field (left_foot for live testing)' }),
   param({ key: 'h', type: 'int', default: 50, min: 10, max: 200, step: 5, unit: 'mm',
     kind: 'structural', description: 'cell size; must divide both arena spans' }),
   param({ key: 'R', type: 'number', default: 300, min: 50, max: 1000, step: 10, unit: 'mm',
     kind: 'live', description: 'foot field sphere radius' }),
-  param({ key: 'input_power', type: 'number', default: 800, min: 1, max: 5000, step: 1, unit: 'E/s',
-    kind: 'live', description: "total power of a foot at z = 0, plants' worth per second" }),
+  param({ key: 'water_input', type: 'number', default: 800, min: 1, max: 5000, step: 1, unit: 'water/s',
+    kind: 'live', description: "total water input of a foot at z = 0, plants' worth per second" }),
   param({ key: 'foot_timeout_ms', type: 'int', default: 200, min: 50, max: 2000, step: 10, unit: 'ms',
     kind: 'live', description: 'sighting age after which the foot is absent' }),
   param({ key: 'ground_half_life_s', type: 'number', default: 600, min: 1, max: 600, step: 1, unit: 's',
-    kind: 'live', description: 'half-life of ground energy, everywhere; the maximum 600 is slow, about 7% per minute' }),
-  param({ key: 'E_cap', type: 'number', default: 400, min: 40, max: 4000, step: 10, unit: 'E/m²',
+    kind: 'live', description: 'half-life of ground water, everywhere; the maximum 600 is slow, about 7% per minute' }),
+  param({ key: 'water_cap', type: 'number', default: 400, min: 40, max: 4000, step: 10, unit: 'water/m²',
     kind: 'live', description: 'soft ground cap, plants per m² of saturated ground' }),
   param({ key: 'D', type: 'number', default: 2500, min: 250, max: 25000, step: 50, unit: 'mm²/s',
     kind: 'live', description: 'background diffusion coefficient' }),
   param({ key: 'D_spill', type: 'number', default: 100000, min: 10000, max: 1000000, step: 1000, unit: 'mm²/s',
-    kind: 'live', description: 'spill (excess above E_cap) diffusion coefficient' }),
-  param({ key: 'E_spawn_min', type: 'number', default: 40, min: 1, max: 4000, step: 1, unit: 'E/m²',
-    kind: 'live', description: 'spawn threshold; below E_cap, and ground at it must pay grass.seed_energy per cell' }),
+    kind: 'live', description: 'spill (excess above water_cap) diffusion coefficient' }),
+  param({ key: 'water_spawn_min', type: 'number', default: 40, min: 1, max: 4000, step: 1, unit: 'water/m²',
+    kind: 'live',
+    description: 'spawn threshold; below water_cap, and ground at it must pay grass.seed_energy per cell' }),
   param({ key: 'lambda_max', type: 'number', default: 400, min: 1, max: 5000, step: 1, unit: 'spawns/(m²·s)',
-    kind: 'live', description: 'spawn rate at E_cap' }),
+    kind: 'live', description: 'spawn rate at water_cap' }),
   param({ key: 'min_spacing_mm', type: 'number', default: 75, min: 0, max: 400, step: 1, unit: 'mm',
     kind: 'live', description: 'minimum distance at which a new plant can take root' }),
   param({ key: 'plant_scale', type: 'number', default: 1, min: 0.1, max: 5, step: 0.01, unit: 'x real size',
@@ -117,7 +119,7 @@ const WALKING = Object.freeze(/** @type {GladeParams} */ ({
 export const PRESETS = Object.freeze({
   walking: WALKING,
   standing: Object.freeze({
-    ...WALKING, input_power: 3000, ground_half_life_s: 15, lambda_max: 150, grass: presetGrass('standing'),
+    ...WALKING, water_input: 3000, ground_half_life_s: 15, lambda_max: 150, grass: presetGrass('standing'),
   }),
 });
 
@@ -213,13 +215,14 @@ export function validateParams(p, arena) {
     throw new GladeParamError('h', v.h, `must divide both arena spans (${spanX} x ${spanY} mm); ` +
       (nearby.length > 0 ? `nearby valid values: ${nearby.join(', ')}` : 'no value in range divides both spans'));
   }
-  if (v.E_spawn_min >= v.E_cap) {
-    throw new GladeParamError('E_spawn_min', v.E_spawn_min, `must be below E_cap (${v.E_cap})`);
+  if (v.water_spawn_min >= v.water_cap) {
+    throw new GladeParamError('water_spawn_min', v.water_spawn_min, `must be below water_cap (${v.water_cap})`);
   }
-  const cellPayable = v.E_spawn_min * (v.h * v.h) / 1e6;
+  const cellPayable = v.water_spawn_min * (v.h * v.h) / 1e6;
   if (cellPayable < v.grass.seed_energy) {
-    throw new GladeParamError('grass.seed_energy', v.grass.seed_energy, `exceeds what one cell at E_spawn_min can pay ` +
-      `(E_spawn_min * h² = ${cellPayable} E); lower grass.seed_energy or raise E_spawn_min or h`);
+    throw new GladeParamError('grass.seed_energy', v.grass.seed_energy, 'exceeds what one cell at ' +
+      `water_spawn_min can pay (water_spawn_min * h² = ${cellPayable} water); lower grass.seed_energy or raise ` +
+      'water_spawn_min or h');
   }
   const cells = (spanX / v.h) * (spanY / v.h);
   for (const key of /** @type {const} */ (['D', 'D_spill'])) {

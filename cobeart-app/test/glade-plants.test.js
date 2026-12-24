@@ -23,7 +23,7 @@ const setup = async ({ grass = {}, ...overrides } = {}, arena = SMALL) => {
   const scratch = sim.createPlantScratch(state.grid, state.capacity);
   const add = (x, y, options) => addPlant(sim, state, species, x, y, options);
   const feed = () => sim.feed(state, params, species, scratch);
-  const books = () => sim.totalEnergy(state.grid) + sim.totalPlantEnergy(state, species);
+  const books = () => sim.totalWater(state.grid) + sim.totalPlantEnergy(state, species);
   /** E one plant of living size 1 pays per step. */
   const upkeep = species.organs.leaf.upkeep[0] * params.dt;
   return { sim, params, state, species, scratch, add, feed, books, upkeep };
@@ -133,7 +133,7 @@ test('an engine step gets all that was held and the time owed, and the estimate 
   t.add(AT, AT);
   const pool = state.plants;
   state.grid.density.fill(1e6);
-  const before = sim.totalEnergy(state.grid);
+  const before = sim.totalWater(state.grid);
   const energy = sim.plantEnergy(pool.plant[0], species)[0];
   let consumed = 0;
   for (let k = 0; k < 9; k++) consumed += t.feed();
@@ -146,7 +146,7 @@ test('an engine step gets all that was held and the time owed, and the estimate 
   assert.equal(pool.owed[0], 0);
   assert.equal(pool.reserve[0], pool.plant[0].reserve[0]);
   assert.equal(pool.size[0], sim.livingSize(pool.plant[0]));
-  near(sim.plantEnergy(pool.plant[0], species)[0] + consumed, energy + before - sim.totalEnergy(state.grid),
+  near(sim.plantEnergy(pool.plant[0], species)[0] + consumed, energy + before - sim.totalWater(state.grid),
     'the held energy went into the plant', 1e-9);
 });
 
@@ -283,17 +283,17 @@ const assertPoisson = (observed, trials, lambda, params) => {
   assert.ok(Math.abs(observed - mean) < 4 * sd, `observed ${observed}, expected ${mean.toFixed(1)} ± ${sd.toFixed(1)}`);
 };
 
-test('spawn rate matches lambda_max at and above E_cap, and the linear ramp halfway', async () => {
+test('spawn rate matches lambda_max at and above water_cap, and the linear ramp halfway', async () => {
   const atCap = await spawnCount(1e6, 30);
   assertPoisson(atCap.total, 30 * atCap.cells, atCap.params.lambda_max, atCap.params);
   const { params } = await setup();
-  const mid = await spawnCount((params.E_spawn_min + params.E_cap) / 2, 60);
+  const mid = await spawnCount((params.water_spawn_min + params.water_cap) / 2, 60);
   assertPoisson(mid.total, 60 * mid.cells, params.lambda_max / 2, mid.params);
 });
 
-test('cells at or below E_spawn_min neither spawn nor draw from the RNG', async () => {
+test('cells at or below water_spawn_min neither spawn nor draw from the RNG', async () => {
   const { sim, params, state, species, scratch } = await setup();
-  state.grid.density.fill(params.E_spawn_min);
+  state.grid.density.fill(params.water_spawn_min);
   const rng = Array.from(state.rng);
   assert.equal(sim.spawn(state, params, species, scratch), 0);
   assert.deepEqual(Array.from(state.rng), rng);
@@ -305,9 +305,9 @@ test('a new plant is paid for by its cell with grass.seed_energy and starts with
   // A used slot must not hand on its values.
   state.plants.held.fill(9);
   state.plants.owed.fill(9);
-  const before = sim.totalEnergy(state.grid);
+  const before = sim.totalWater(state.grid);
   assert.ok(sim.spawn(state, params, species, scratch) > 3);
-  near(before - sim.totalEnergy(state.grid), 0.03 * state.count, 'ground paid', 1e-9);
+  near(before - sim.totalWater(state.grid), 0.03 * state.count, 'ground paid', 1e-9);
   near(sim.totalPlantEnergy(state, species), 0.03 * state.count, 'plants hold it', 1e-12);
   const pool = state.plants;
   assert.equal(pool.plant.length, state.count);
@@ -319,11 +319,11 @@ test('a new plant is paid for by its cell with grass.seed_energy and starts with
   }
 });
 
-test('a cell that cannot pay seed_energy does not spawn and keeps its energy', async () => {
+test('a cell that cannot pay seed_energy does not spawn and keeps its water', async () => {
   const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000 });
-  // Beyond validation on purpose: the cell is above E_spawn_min but holds less than one seed.
+  // Beyond validation on purpose: the cell is above water_spawn_min but holds less than one seed.
   params.grass.seed_energy = 1;
-  state.grid.density.fill(300); // 0.75 E per cell
+  state.grid.density.fill(300); // 0.75 water per cell
   for (let k = 0; k < 30; k++) assert.equal(sim.spawn(state, params, species, scratch), 0);
   assert.ok(state.grid.density.every((d) => d === 300));
 });
@@ -395,4 +395,74 @@ test('spawn throws when the scratch was built for another grid', async () => {
   assert.equal(wide.state.grid.density.length, state.grid.density.length);
   assert.throws(() => sim.spawn(state, params, species, sim.createPlantScratch(wide.state.grid, 16)),
     /20x5 grid but the grid is 10x10/);
+});
+
+/** Placement and main-shoot azimuth of the plants of seeds 0 to n - 1, as appendPlant and the engine make them. */
+const placements = async (n) => {
+  const sim = await loadSim();
+  const species = sim.createGrass(sim.defaultParams().grass);
+  return Array.from({ length: n }, (_, seed) => ({
+    ...sim.plantPlacement(seed),
+    azimuth: sim.createPlant(species, seed, [0.02]).shoots[0].symbol.azimuth,
+  }));
+};
+
+/** Length of the mean unit vector of `angles`: near 0 for uniform angles, 1 when they are all equal. */
+const resultant = (angles) => Math.hypot(angles.reduce((s, a) => s + Math.cos(a), 0),
+  angles.reduce((s, a) => s + Math.sin(a), 0)) / angles.length;
+
+test('equal seeds give equal rotation and size, spread uniformly over their ranges', async () => {
+  const { plantPlacement } = await loadSim();
+  const n = 20000;
+  const all = Array.from({ length: n }, (_, seed) => plantPlacement(seed));
+  assert.deepEqual(all.slice(0, 100), Array.from({ length: 100 }, (_, seed) => plantPlacement(seed)));
+  for (const [key, low, high] of [['rotation', 0, 2 * Math.PI], ['sizeUnit', -1, 1]]) {
+    const bins = new Array(10).fill(0);
+    let sum = 0;
+    for (const placement of all) {
+      const value = Math.fround(placement[key]);
+      assert.ok(value >= low && value < high, `${key} ${value}`);
+      bins[Math.floor(((value - low) / (high - low)) * bins.length)]++;
+      sum += value;
+    }
+    near(sum / n, (low + high) / 2, `mean ${key}`, 0.01 * (high - low));
+    for (const count of bins) near(count, n / bins.length, `histogram of ${key}`, 0.1 * n / bins.length);
+  }
+});
+
+test('the placement draws stay below their open ends as Float32, also at the largest draw', () => {
+  const largest = (2 ** 24 - 1) / 2 ** 24;
+  assert.ok(Math.fround(largest * 2 * Math.PI) < 2 * Math.PI);
+  assert.ok(Math.fround(2 * largest - 1) < 1);
+});
+
+test('rotation and size are uncorrelated with the azimuth of the main shoot', async () => {
+  const all = await placements(4000);
+  assert.ok(resultant(all.map((p) => p.rotation - p.azimuth)) < 0.05);
+  assert.ok(resultant(all.map((p) => p.rotation + p.azimuth)) < 0.05);
+  assert.ok(resultant(all.map((p) => Math.PI * p.sizeUnit - p.azimuth)) < 0.05);
+  assert.ok(resultant(all.map((p) => Math.PI * p.sizeUnit + p.azimuth)) < 0.05);
+});
+
+test('rotation and size stay with their plant through removal in the middle and growth of the pool', async () => {
+  const { sim, state, species } = await setup();
+  for (let k = 0; k < 6; k++) sim.appendPlant(state, species, 100 * k + 50, 50, 500 + k, 0.02);
+  const expected = () => Array.from({ length: state.count }, (_, i) => {
+    const { rotation, sizeUnit } = sim.plantPlacement(state.plants.seed[i]);
+    return [state.plants.id[i], state.plants.seed[i], Math.fround(rotation), Math.fround(sizeUnit)];
+  });
+  const actual = () => Array.from({ length: state.count }, (_, i) => (
+    [state.plants.id[i], state.plants.seed[i], state.plants.rotation[i], state.plants.sizeUnit[i]]));
+  assert.deepEqual(actual(), expected());
+
+  state.plants.plant[2].gone = true;
+  state.plants.plant[3].gone = true;
+  sim.feed(state, sim.defaultParams(), species, sim.createPlantScratch(state.grid, state.capacity));
+  assert.deepEqual([...state.plants.id.subarray(0, state.count)], [0, 1, 4, 5]);
+  assert.deepEqual(actual(), expected());
+
+  const capacity = state.capacity;
+  sim.ensureCapacity(state, capacity + 1);
+  assert.ok(state.capacity > capacity);
+  assert.deepEqual(actual(), expected());
 });

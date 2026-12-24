@@ -1,4 +1,4 @@
-// GLSL ES 3.00 sources of the energy heatmap (BRIEF.md "Rendering"); the leaf shaders are in organ/leaf-shader.mjs.
+// GLSL ES 3.00 sources of the water heatmap (BRIEF.md "Rendering"); the leaf shaders are in organ/leaf-shader.mjs.
 //
 // Arena to clip space (D18, stretch to fill): ndc = 1 - 2 * (p - arenaMin) / arenaSpan on both axes, so
 // x_max lands on the left edge, x_min on the right, y_min at the top and y_max at the bottom.
@@ -18,13 +18,13 @@ void main() {
 }
 `;
 
-/** Heatmap fragment shader: density (E/m²) on a ramp from 0 to u_eCap, magenta tint above the cap. */
+/** Heatmap fragment shader: density (water/m²) on a ramp from 0 to u_waterCap, magenta tint above the cap. */
 export const HEATMAP_FRAGMENT_SHADER = /* glsl */ `#version 300 es
 precision highp float;
 precision highp sampler2D;
 
 uniform sampler2D u_density; // R32F, NEAREST, one texel per cell
-uniform float u_eCap;        // E_cap in E/m²
+uniform float u_waterCap;    // water_cap in water/m²
 
 in vec2 v_cell;
 out vec4 outColor;
@@ -37,12 +37,12 @@ const vec3 OVER_HIGH = vec3(1.00, 0.50, 0.95);
 
 void main() {
   float d = max(texture(u_density, v_cell).r, 0.0);
-  float t = clamp(d / u_eCap, 0.0, 1.0);
+  float t = clamp(d / u_waterCap, 0.0, 1.0);
   // Black at zero so an unpowered floor stays black, then blue, teal and yellow at the cap.
   vec3 ramp = t < 0.5
     ? mix(RAMP_LOW * smoothstep(0.0, 0.15, t), RAMP_MID, smoothstep(0.15, 0.5, t))
     : mix(RAMP_MID, RAMP_HIGH, (t - 0.5) * 2.0);
-  float over = clamp((d - u_eCap) / u_eCap, 0.0, 1.0);
-  outColor = vec4(d > u_eCap ? mix(OVER_LOW, OVER_HIGH, over) : ramp, 1.0);
+  float over = clamp((d - u_waterCap) / u_waterCap, 0.0, 1.0);
+  outColor = vec4(d > u_waterCap ? mix(OVER_LOW, OVER_HIGH, over) : ramp, 1.0);
 }
 `;

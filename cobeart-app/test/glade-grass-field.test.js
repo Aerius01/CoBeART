@@ -15,12 +15,14 @@ const MAX_TEXTURE = 4096;
 const WIND = { wind_speed_mps: 5, wind_direction_deg: 30, gust_mps: 4 };
 const KEPT = ['rotation', 'scale', 'freq', 'leanX', 'leanY', 'velX', 'velY'];
 
-/** What syncGrassField reads of a pool, one plant per id; position and seed follow the id. */
+/** What syncGrassField reads of a pool, one plant per id; position, seed, rotation and size follow the id. */
 const pool = (ids) => ({
   x: Float32Array.from(ids, (id) => 100 * id),
   y: Float32Array.from(ids, (id) => 70 * id),
   id: Uint32Array.from(ids),
   seed: Uint32Array.from(ids, (id) => 1000 + id),
+  rotation: Float32Array.from(ids, (id) => (2.4 * id) % (2 * Math.PI)),
+  sizeUnit: Float32Array.from(ids, (id) => ((0.37 * id) % 2) - 1),
 });
 
 const slot = (field, i) => Object.fromEntries(KEPT.map((key) => [key, field[key][i]]));
@@ -66,24 +68,21 @@ test('a new plant starts at rest, also in a slot a dead plant used', async () =>
   assert.deepEqual([field.leanX[1], field.leanY[1], field.velX[1], field.velY[1]], [0, 0, 0, 0]);
 });
 
-test('look comes from the seed, within range, and size_jitter applies live', async () => {
+test('rotation and size come from the pool, sway frequency from the seed, and size_jitter applies live', async () => {
   const { createGrassField, syncGrassField } = await load();
   const rows = Array.from({ length: 200 }, (_, id) => id);
+  const plants = pool(rows);
   const a = createGrassField(MAX_TEXTURE);
   const b = createGrassField(MAX_TEXTURE);
-  syncGrassField(a, pool(rows), rows.length, 0.2);
-  syncGrassField(b, pool(rows), rows.length, 0.2);
-  assert.deepEqual(a.rotation, b.rotation);
-  for (let i = 0; i < rows.length; i++) {
-    assert.ok(a.rotation[i] >= 0 && a.rotation[i] <= 2 * Math.PI);
-    assert.ok(Math.abs(a.sizeUnit[i]) <= 1);
-    assert.ok(a.freq[i] >= 0.8499 && a.freq[i] <= 1.1501);
-  }
-  assert.ok(new Set(a.rotation.subarray(0, rows.length)).size > 190);
-  const rotation = a.rotation[5];
-  syncGrassField(a, pool(rows), rows.length, 0.5);
-  assert.equal(a.rotation[5], rotation);
-  assert.equal(a.scale[5], Math.fround(1 + 0.5 * a.sizeUnit[5]));
+  syncGrassField(a, plants, rows.length, 0.2);
+  syncGrassField(b, plants, rows.length, 0.2);
+  assert.deepEqual(a.freq, b.freq);
+  assert.deepEqual(a.rotation.subarray(0, rows.length), plants.rotation);
+  for (let i = 0; i < rows.length; i++) assert.ok(a.freq[i] >= 0.8499 && a.freq[i] <= 1.1501);
+  assert.ok(new Set(a.freq.subarray(0, rows.length)).size > 190);
+  assert.equal(a.scale[5], Math.fround(1 + 0.2 * plants.sizeUnit[5]));
+  syncGrassField(a, plants, rows.length, 0.5);
+  assert.equal(a.scale[5], Math.fround(1 + 0.5 * plants.sizeUnit[5]));
 });
 
 test('growing past the capacity keeps every plant', async () => {

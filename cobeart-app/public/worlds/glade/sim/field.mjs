@@ -8,7 +8,7 @@
  * @property {number} nx grid width the buffers were sized for
  * @property {number} ny grid height the buffers were sized for
  * @property {Float64Array} delta per-cell density change accumulated over one substep
- * @property {Float64Array} excess per-cell density above E_cap, frozen at the start of a spill substep
+ * @property {Float64Array} excess per-cell density above water_cap, frozen at the start of a spill substep
  */
 
 /**
@@ -63,11 +63,11 @@ export function substeps(D, dt, h) {
 }
 
 /**
- * Total ground energy in E: density summed over cells, times the cell area.
+ * Total ground water: density summed over cells, times the cell area.
  * @param {import('./state.mjs').Grid} grid
  * @returns {number}
  */
-export function totalEnergy(grid) {
+export function totalWater(grid) {
   let sum = 0;
   for (let i = 0; i < grid.density.length; i++) sum += grid.density[i];
   return sum * grid.h * grid.h / MM2_PER_M2;
@@ -80,14 +80,14 @@ export function totalEnergy(grid) {
 export const EDGE_BOOST_MAX = 4;
 
 /**
- * Adds the foot's energy for one step: `input_power * dt * (1 - z²/R²)³` in total (the kernel's exact integral
+ * Adds the foot's water for one step: `water_input * dt * (1 - z²/R²)³` in total (the kernel's exact integral
  * relative to z = 0), spread over the in-grid cells by f = (1 - rho²)² at their centres and renormalised to the
  * in-grid share, scaled up by at most EDGE_BOOST_MAX (GL grill G15).
  * @param {import('./state.mjs').Grid} grid mutated
  * @param {Foot} foot
  * @param {import('../params.mjs').GladeParams} params
  * @param {FieldScratch} scratch
- * @returns {number} energy deposited in E: the full total on the floor, less beyond the arena edge, 0 when absent,
+ * @returns {number} water deposited: the full total on the floor, less beyond the arena edge, 0 when absent,
  *   at z ≥ R, or when no cell centre lies in the footprint
  */
 export function deposit(grid, foot, params, scratch) {
@@ -103,7 +103,7 @@ export function deposit(grid, foot, params, scratch) {
   if (z2 >= R2) return 0;
   const a = Math.sqrt(R2 - z2);
   const lift = (R2 - z2) / R2;
-  const total = params.input_power * params.dt * lift * lift * lift;
+  const total = params.water_input * params.dt * lift * lift * lift;
 
   const { nx, ny, h, x0, y0, density } = grid;
   // Lattice cells whose centres can lie in the footprint, unclipped (indices may fall outside the grid).
@@ -218,7 +218,7 @@ export function diffuse(grid, params, scratch) {
 }
 
 /**
- * Spill: diffusion of the excess max(0, density - E_cap) with `params.D_spill`, the excess frozen at the start of
+ * Spill: diffusion of the excess max(0, density - water_cap) with `params.D_spill`, the excess frozen at the start of
  * each substep, so a cell never loses more than its excess. Each substep works only on the box of above-cap cells
  * grown by one cell, and the operator stops early once no cell is above the cap.
  * @param {import('./state.mjs').Grid} grid mutated
@@ -240,7 +240,7 @@ export function spill(grid, params, scratch) {
     for (let iy = 0; iy < ny; iy++) {
       const row = iy * nx;
       for (let ix = 0; ix < nx; ix++) {
-        const e = density[row + ix] - params.E_cap;
+        const e = density[row + ix] - params.water_cap;
         if (e > 0) {
           excess[row + ix] = e;
           if (ix < minX) minX = ix;
@@ -260,10 +260,10 @@ export function spill(grid, params, scratch) {
 
 /**
  * Ground half-life (GL grill G39): every cell's density is multiplied by 2^(-dt / ground_half_life_s), under the
- * foot too. The decayed energy leaves the system.
+ * foot too. The decayed water leaves the system.
  * @param {import('./state.mjs').Grid} grid mutated
  * @param {import('../params.mjs').GladeParams} params
- * @returns {number} E decayed this step
+ * @returns {number} water decayed this step
  */
 export function decay(grid, params) {
   const keep = 2 ** (-params.dt / params.ground_half_life_s);

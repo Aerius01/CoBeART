@@ -41,21 +41,21 @@ test('substeps keeps k = D·(dt/n)/h² at or below K_MAX = 0.3', async () => {
   }
 });
 
-test('deposit totals input_power * dt at z = 0, less when lifted, nothing at z >= R or when absent', async () => {
-  const { createState, createFieldScratch, deposit, totalEnergy, defaultParams } = await load();
+test('deposit totals water_input * dt at z = 0, less when lifted, nothing at z >= R or when absent', async () => {
+  const { createState, createFieldScratch, deposit, totalWater, defaultParams } = await load();
   const p = paramsWith(defaultParams);
-  const expected = p.input_power * p.dt;
+  const expected = p.water_input * p.dt;
   for (const [z, factor] of [[0, 1], [100, (1 - 1 / 9) ** 3], [150, 0.75 ** 3], [-100, (1 - 1 / 9) ** 3]]) {
     const { grid } = createState(p, ARENA);
     const scratch = createFieldScratch(grid);
     const got = deposit(grid, { x: 123, y: -456, z }, p, scratch);
     assert.ok(relErr(got, expected * factor) < 1e-12, `z ${z}: returned ${got}`);
-    assert.ok(relErr(totalEnergy(grid), expected * factor) < 1e-9, `z ${z}: ground ${totalEnergy(grid)}`);
+    assert.ok(relErr(totalWater(grid), expected * factor) < 1e-9, `z ${z}: ground ${totalWater(grid)}`);
   }
   for (const foot of [{ x: 0, y: 0, z: p.R }, { x: 0, y: 0, z: p.R + 50 }, null]) {
     const { grid } = createState(p, ARENA);
     assert.equal(deposit(grid, foot, p, createFieldScratch(grid)), 0);
-    assert.equal(totalEnergy(grid), 0);
+    assert.equal(totalWater(grid), 0);
   }
 });
 
@@ -65,26 +65,26 @@ test('deposit peak density matches the analytic kernel, and the footprint has th
   const { grid } = createState(p, ARENA);
   deposit(grid, { x: 25, y: 25, z: 0 }, p, createFieldScratch(grid));
   // Peak = total / ∫f dA, with ∫f dA = πR²/3 (m²) at z = 0.
-  const peak = p.input_power * p.dt / (Math.PI * (p.R / 1000) ** 2 / 3);
+  const peak = p.water_input * p.dt / (Math.PI * (p.R / 1000) ** 2 / 3);
   assert.ok(relErr(grid.density[cellOf(grid, 25, 25)], peak) < 0.01);
   assert.equal(grid.density[cellOf(grid, 25 + p.R + 10, 25)], 0);
   assert.ok(grid.density[cellOf(grid, 25 + p.R - 40, 25)] > 0);
 });
 
 test('edge renormalisation keeps the total at walls and corners', async () => {
-  const { createState, createFieldScratch, deposit, totalEnergy, defaultParams } = await load();
+  const { createState, createFieldScratch, deposit, totalWater, defaultParams } = await load();
   const p = paramsWith(defaultParams);
   for (const [x, y, z] of [[-2990, 0, 0], [2999, 2999, 0], [-3000, -3000, 120], [0, 2900, 200]]) {
     const { grid } = createState(p, ARENA);
     const got = deposit(grid, { x, y, z }, p, createFieldScratch(grid));
-    const expected = p.input_power * p.dt * (1 - (z * z) / (p.R * p.R)) ** 3;
+    const expected = p.water_input * p.dt * (1 - (z * z) / (p.R * p.R)) ** 3;
     assert.ok(relErr(got, expected) < 1e-12);
-    assert.ok(relErr(totalEnergy(grid), expected) < 1e-9, `(${x}, ${y}, ${z}): ${totalEnergy(grid)} vs ${expected}`);
+    assert.ok(relErr(totalWater(grid), expected) < 1e-9, `(${x}, ${y}, ${z}): ${totalWater(grid)} vs ${expected}`);
   }
 });
 
 test('a foot exactly at a corner deposits the full total; the boost cap is exported', async () => {
-  const { createState, createFieldScratch, deposit, totalEnergy, defaultParams, EDGE_BOOST_MAX } = await load();
+  const { createState, createFieldScratch, deposit, totalWater, defaultParams, EDGE_BOOST_MAX } = await load();
   assert.equal(EDGE_BOOST_MAX, 4);
   const p = paramsWith(defaultParams);
   for (const [x, y] of [[-3000, -3000], [3000, -3000], [-3000, 3000], [3000, 3000]]) {
@@ -92,22 +92,22 @@ test('a foot exactly at a corner deposits the full total; the boost cap is expor
       const q = { ...p, h };
       const { grid } = createState(q, ARENA);
       const got = deposit(grid, { x, y, z: 0 }, q, createFieldScratch(grid));
-      const expected = q.input_power * q.dt;
+      const expected = q.water_input * q.dt;
       assert.ok(relErr(got, expected) < 1e-12, `corner (${x}, ${y}) h ${h}: ${got} vs ${expected}`);
-      assert.ok(relErr(totalEnergy(grid), got) < 1e-9);
+      assert.ok(relErr(totalWater(grid), got) < 1e-9);
     }
   }
 });
 
 test('a foot outside a wall deposits less, fading continuously and monotonically to 0', async () => {
-  const { createState, createFieldScratch, deposit, totalEnergy, defaultParams } = await load();
+  const { createState, createFieldScratch, deposit, totalWater, defaultParams } = await load();
   const p = paramsWith(defaultParams);
-  const total = p.input_power * p.dt;
+  const total = p.water_input * p.dt;
   const amounts = [];
   for (let out = 0; out <= p.R + 20; out += 10) {
     const { grid } = createState(p, ARENA);
     const got = deposit(grid, { x: -3000 - out, y: 137, z: 0 }, p, createFieldScratch(grid));
-    assert.ok(relErr(totalEnergy(grid), got) < 1e-9 || got === 0);
+    assert.ok(relErr(totalWater(grid), got) < 1e-9 || got === 0);
     amounts.push(got);
   }
   assert.ok(relErr(amounts[0], total) < 1e-12, 'a foot on the wall injects the full total');
@@ -131,35 +131,35 @@ test('deposit rejects a non-finite foot, naming it', async () => {
   }
 });
 
-test('diffusion and spill conserve total energy to 1e-6 relative', async () => {
-  const { createState, createFieldScratch, diffuse, spill, totalEnergy, defaultParams } = await load();
+test('diffusion and spill conserve total water to 1e-6 relative', async () => {
+  const { createState, createFieldScratch, diffuse, spill, totalWater, defaultParams } = await load();
   for (const overrides of [{}, { D: 25000, dt: 1 / 15 }, { D_spill: 1e6 }, { D_spill: 1e6, dt: 1 / 15 }]) {
     const p = paramsWith(defaultParams, overrides);
     const { grid } = createState(p, ARENA);
     const scratch = createFieldScratch(grid);
-    fillNoise(grid.density, 3 * p.E_cap);
-    const before = totalEnergy(grid);
+    fillNoise(grid.density, 3 * p.water_cap);
+    const before = totalWater(grid);
     for (let s = 0; s < 10; s++) {
       diffuse(grid, p, scratch);
       spill(grid, p, scratch);
     }
-    assert.ok(relErr(totalEnergy(grid), before) < 1e-6, `${JSON.stringify(overrides)}: drift`);
+    assert.ok(relErr(totalWater(grid), before) < 1e-6, `${JSON.stringify(overrides)}: drift`);
   }
 });
 
-test('no flux leaves the grid: energy piled in a corner and along an edge stays inside', async () => {
-  const { createFieldScratch, diffuse, spill, totalEnergy, defaultParams } = await load();
+test('no flux leaves the grid: water piled in a corner and along an edge stays inside', async () => {
+  const { createFieldScratch, diffuse, spill, totalWater, defaultParams } = await load();
   const p = paramsWith(defaultParams, { D: 25000, D_spill: 1e6 });
   const grid = makeGrid(7, 5, 50);
   grid.density[0] = 5000;
   for (let ix = 0; ix < 7; ix++) grid.density[4 * 7 + ix] = 2000;
   const scratch = createFieldScratch(grid);
-  const before = totalEnergy(grid);
+  const before = totalWater(grid);
   for (let s = 0; s < 600; s++) {
     diffuse(grid, p, scratch);
     spill(grid, p, scratch);
   }
-  assert.ok(relErr(totalEnergy(grid), before) < 1e-9);
+  assert.ok(relErr(totalWater(grid), before) < 1e-9);
   // Long diffusion in a closed box flattens the field to the mean.
   const mean = grid.density.reduce((a, b) => a + b, 0) / grid.density.length;
   for (const d of grid.density) assert.ok(Math.abs(d - mean) < 1e-6 * mean);
@@ -173,7 +173,7 @@ test('no negative density at D_spill = 1e6 or at the largest D, dt and smallest 
       const p = paramsWith(defaultParams, { ...overrides, h });
       const grid = makeGrid(40, 30, h);
       // Spikes over an empty floor: the harshest case for overshoot.
-      for (let i = 0; i < grid.density.length; i += 7) grid.density[i] = 10 * p.E_cap;
+      for (let i = 0; i < grid.density.length; i += 7) grid.density[i] = 10 * p.water_cap;
       const scratch = createFieldScratch(grid);
       for (let s = 0; s < 5; s++) {
         diffuse(grid, p, scratch);
@@ -188,13 +188,13 @@ test('spill never takes a cell below the cap and leaves sub-cap fields untouched
   const { createFieldScratch, spill, defaultParams } = await load();
   const p = paramsWith(defaultParams, { D_spill: 1e6 });
   const grid = makeGrid(20, 20, 50);
-  fillNoise(grid.density, 0.99 * p.E_cap);
+  fillNoise(grid.density, 0.99 * p.water_cap);
   const before = grid.density.slice();
   spill(grid, p, createFieldScratch(grid));
   assert.deepEqual(grid.density, before);
-  grid.density[210] = 5 * p.E_cap;
+  grid.density[210] = 5 * p.water_cap;
   spill(grid, p, createFieldScratch(grid));
-  assert.ok(grid.density[210] >= p.E_cap - 1e-9);
+  assert.ok(grid.density[210] >= p.water_cap - 1e-9);
 });
 
 /** Full-grid reference spill: the operator without the hot-spot box, same weights and visiting order. */
@@ -207,7 +207,7 @@ const referenceSpill = (grid, p, substeps) => {
   const excess = new Float64Array(nx * ny);
   const delta = new Float64Array(nx * ny);
   for (let s = 0; s < n; s++) {
-    for (let i = 0; i < density.length; i++) excess[i] = Math.max(0, density[i] - p.E_cap);
+    for (let i = 0; i < density.length; i++) excess[i] = Math.max(0, density[i] - p.water_cap);
     for (let iy = 0; iy < ny; iy++) {
       for (let ix = 0; ix < nx; ix++) {
         const i = iy * nx + ix;
@@ -238,9 +238,9 @@ test('spill restricted to the hot-spot box matches the full-grid operator', asyn
   for (const [hx, hy] of [[20, 15], [0, 0], [39, 29]]) {
     const p = paramsWith(defaultParams, { D_spill: 1e6 });
     const grid = makeGrid(40, 30, 50);
-    fillNoise(grid.density, 0.9 * p.E_cap);
-    grid.density[hy * 40 + hx] = 6 * p.E_cap;
-    grid.density[Math.min(29, hy + 1) * 40 + hx] = 3 * p.E_cap;
+    fillNoise(grid.density, 0.9 * p.water_cap);
+    grid.density[hy * 40 + hx] = 6 * p.water_cap;
+    grid.density[Math.min(29, hy + 1) * 40 + hx] = 3 * p.water_cap;
     const ref = { ...grid, density: grid.density.slice() };
     const scratch = createFieldScratch(grid);
     for (let step = 0; step < 3; step++) {
@@ -248,7 +248,7 @@ test('spill restricted to the hot-spot box matches the full-grid operator', asyn
       referenceSpill(ref, p, substeps);
     }
     for (let i = 0; i < grid.density.length; i++) {
-      assert.ok(Math.abs(grid.density[i] - ref.density[i]) <= 1e-15 * p.E_cap,
+      assert.ok(Math.abs(grid.density[i] - ref.density[i]) <= 1e-15 * p.water_cap,
         `hot spot (${hx}, ${hy}) cell ${i}: ${grid.density[i]} vs ${ref.density[i]}`);
     }
     assert.ok(scratch.delta.every((d) => d === 0), 'delta is left zero');
@@ -257,16 +257,16 @@ test('spill restricted to the hot-spot box matches the full-grid operator', asyn
 
 test('a saturated blob\'s above-cap region expands under spill while a planted foot feeds it', async () => {
   const { createFieldScratch, deposit, spill, defaultParams } = await load();
-  const p = paramsWith(defaultParams, { input_power: 200 });
+  const p = paramsWith(defaultParams, { water_input: 200 });
   const grid = makeGrid(61, 61, 50);
   const c = 30;
   for (let iy = 0; iy < 61; iy++) {
     for (let ix = 0; ix < 61; ix++) {
-      if ((ix - c) ** 2 + (iy - c) ** 2 <= 9) grid.density[iy * 61 + ix] = 2 * p.E_cap;
+      if ((ix - c) ** 2 + (iy - c) ** 2 <= 9) grid.density[iy * 61 + ix] = 2 * p.water_cap;
     }
   }
   const foot = { x: (c + 0.5) * 50, y: (c + 0.5) * 50, z: 0 };
-  const saturated = () => grid.density.filter((d) => d >= p.E_cap * (1 - 1e-9)).length;
+  const saturated = () => grid.density.filter((d) => d >= p.water_cap * (1 - 1e-9)).length;
   const scratch = createFieldScratch(grid);
   const counts = [saturated()];
   for (let round = 0; round < 4; round++) {
@@ -278,7 +278,7 @@ test('a saturated blob\'s above-cap region expands under spill while a planted f
   }
   for (let i = 1; i < counts.length; i++) assert.ok(counts[i] > counts[i - 1], `saturated cells ${counts}`);
   // The cap is soft: the core sits above it, but spill keeps it within a small multiple.
-  assert.ok(Math.max(...grid.density) < 3 * p.E_cap, `peak ${Math.max(...grid.density)}`);
+  assert.ok(Math.max(...grid.density) < 3 * p.water_cap, `peak ${Math.max(...grid.density)}`);
 });
 
 /** Mean density in 50 mm annuli around (x, y) mm, out to `rMax`. */
@@ -300,7 +300,7 @@ const radialProfile = (grid, x, y, rMax) => {
 };
 
 test('h = 25 and h = 50 give matching totals and radial profiles', async () => {
-  const { createState, createFieldScratch, deposit, diffuse, spill, totalEnergy, defaultParams } = await load();
+  const { createState, createFieldScratch, deposit, diffuse, spill, totalWater, defaultParams } = await load();
   const runs = [25, 50].map((h) => {
     const p = paramsWith(defaultParams, { h });
     const { grid } = createState(p, ARENA);
@@ -311,7 +311,7 @@ test('h = 25 and h = 50 give matching totals and radial profiles', async () => {
       diffuse(grid, p, scratch);
       spill(grid, p, scratch);
     }
-    return { total: totalEnergy(grid), profile: radialProfile(grid, foot.x, foot.y, 600) };
+    return { total: totalWater(grid), profile: radialProfile(grid, foot.x, foot.y, 600) };
   });
   assert.ok(relErr(runs[0].total, runs[1].total) < 1e-9);
   const peak = Math.max(...runs[1].profile);
@@ -364,16 +364,16 @@ test('diffusion of a point source spreads isotropically with variance 2·D·t pe
   assert.ok(Math.abs(relErr(mo.m4Diag, mo.m4Axis)) < 1e-6, `fourth moments axis ${mo.m4Axis} vs diagonal ${mo.m4Diag}`);
 });
 
-test('decay halves the ground in ground_half_life_s and returns exactly the energy it removed', async () => {
-  const { decay, totalEnergy, defaultParams } = await load();
+test('decay halves the ground in ground_half_life_s and returns exactly the water it removed', async () => {
+  const { decay, totalWater, defaultParams } = await load();
   const p = paramsWith(defaultParams, { ground_half_life_s: 2, dt: 1 / 60 });
   const grid = makeGrid(20, 20, 50);
   fillNoise(grid.density, 500);
-  const initial = totalEnergy(grid);
+  const initial = totalWater(grid);
   const before = Array.from(grid.density);
   let decayed = 0;
   for (let s = 0; s < 120; s++) decayed += decay(grid, p);
-  assert.ok(relErr(totalEnergy(grid), initial / 2) < 1e-12, `${totalEnergy(grid)} after 2 s, expected ${initial / 2}`);
+  assert.ok(relErr(totalWater(grid), initial / 2) < 1e-12, `${totalWater(grid)} after 2 s, expected ${initial / 2}`);
   assert.ok(relErr(decayed, initial / 2) < 1e-12, `decayed ${decayed}, expected ${initial / 2}`);
   // Uniform in space: every cell, under the foot or not, keeps the same fraction.
   for (let i = 0; i < before.length; i++) assert.ok(relErr(grid.density[i], before[i] / 2) < 1e-12, `cell ${i}`);

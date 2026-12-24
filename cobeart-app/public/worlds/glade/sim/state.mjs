@@ -1,4 +1,4 @@
-// Glade simulation state: the energy grid, the struct-of-arrays plant pool and the RNG (GL grill G1, G3, G9, G10).
+// Glade simulation state: the water grid, the struct-of-arrays plant pool and the RNG (GL grill G1, G3, G9, G10).
 // There is one state, which the step operators change in place (GE47).
 import { validateParams } from '../params.mjs';
 import { RNG_WORDS, seedRng } from './rng.mjs';
@@ -13,7 +13,7 @@ export const INITIAL_CAPACITY = 4096;
  * @property {number} h cell size in mm
  * @property {number} x0 arena x_min in mm (grid origin)
  * @property {number} y0 arena y_min in mm (grid origin)
- * @property {Float64Array} density energy density per cell in E/m², index iy * nx + ix
+ * @property {Float64Array} density water density per cell in water/m², index iy * nx + ix
  */
 
 /**
@@ -23,6 +23,8 @@ export const INITIAL_CAPACITY = 4096;
  * @property {Float32Array} y position in mm
  * @property {Uint32Array} id birth order, ascending through the pool
  * @property {Uint32Array} seed per-plant randomness
+ * @property {Float32Array} rotation heading of the plant about the vertical, rad in [0, 2 pi), from its seed
+ * @property {Float32Array} sizeUnit size draw in [-1, 1), from the seed; `size_jitter` scales it into a size
  * @property {import('../engine/plant.mjs').Plant[]} plant the engine plant of each slot; its length is `count`
  * @property {Float64Array} held E drawn from the ground since the plant's last engine step
  * @property {Float64Array} owed s passed since the plant's last engine step
@@ -50,7 +52,7 @@ export const INITIAL_CAPACITY = 4096;
 
 /** The typed arrays of the pool; `plant` is a plain array beside them. */
 export const TYPED_KEYS = Object.freeze(/** @type {const} */ (
-  ['x', 'y', 'id', 'seed', 'held', 'owed', 'size', 'reserve']));
+  ['x', 'y', 'id', 'seed', 'rotation', 'sizeUnit', 'held', 'owed', 'size', 'reserve']));
 
 /** @param {number} capacity @returns {PlantPool} */
 function allocatePool(capacity) {
@@ -59,6 +61,8 @@ function allocatePool(capacity) {
     y: new Float32Array(capacity),
     id: new Uint32Array(capacity),
     seed: new Uint32Array(capacity),
+    rotation: new Float32Array(capacity),
+    sizeUnit: new Float32Array(capacity),
     plant: [],
     held: new Float64Array(capacity),
     owed: new Float64Array(capacity),

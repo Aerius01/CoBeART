@@ -39,7 +39,7 @@ const stillWalkingLifted = (t) => {
 
 for (const preset of ['walking', 'standing']) {
   test(`${preset}: the energy books close at every step over 60 s, with plants added and removed`, async () => {
-    const { totalEnergy, totalPlantEnergy } = await loadSim();
+    const { totalWater, totalPlantEnergy } = await loadSim();
     const params = await presetWith(preset, {});
     let deposited = 0;
     let consumed = 0;
@@ -55,7 +55,7 @@ for (const preset of ['walking', 'standing']) {
       spawned += stats.spawned;
       removed += count + stats.spawned - state.count;
       count = state.count;
-      const books = totalEnergy(state.grid) + totalPlantEnergy(state, species);
+      const books = totalWater(state.grid) + totalPlantEnergy(state, species);
       worst = Math.max(worst, Math.abs(books - (deposited - consumed - decayed)) / Math.max(books, 1));
     });
     assert.ok(spawned > 100 && removed > 100, `spawned ${spawned}, removed ${removed}`);
@@ -76,11 +76,11 @@ test('a preset switch mid-run keeps every plant and its energy, and they go on w
   const plants = state.plants.plant.slice();
   const energy = sim.totalPlantEnergy(state, species);
   assert.ok(Math.abs(sim.totalPlantEnergy(state, nextSpecies) - energy) < 1e-12, 'the switch itself moves no energy');
-  const ground = sim.totalEnergy(state.grid);
+  const ground = sim.totalWater(state.grid);
   const stats = sim.step(state, null, next, nextSpecies, scratch);
   assert.deepEqual(Array.from(state.plants.id.subarray(0, ids.length)), ids);
   assert.ok(plants.every((plant, i) => state.plants.plant[i] === plant));
-  const books = sim.totalEnergy(state.grid) + sim.totalPlantEnergy(state, nextSpecies);
+  const books = sim.totalWater(state.grid) + sim.totalPlantEnergy(state, nextSpecies);
   assert.ok(Math.abs(books - (ground + energy - stats.consumed - stats.decayed)) < 1e-9 * books);
 });
 
@@ -109,7 +109,7 @@ test('the pool grows past its initial capacity in a step and stays id-ordered', 
   const params = await presetWith('walking', { lambda_max: 5000 });
   const { state, scratch } = sim.resetState(params, ARENA);
   const species = sim.createGrass(params.grass);
-  state.grid.density.fill(params.E_cap);
+  state.grid.density.fill(params.water_cap);
   for (let k = 0; k < 120 && state.count <= sim.INITIAL_CAPACITY; k++) {
     sim.step(state, { x: 0, y: 0, z: 0 }, { ...params, min_spacing_mm: 0 }, species, scratch);
   }
@@ -119,21 +119,21 @@ test('the pool grows past its initial capacity in a step and stays id-ordered', 
   for (let i = 1; i < state.count; i++) assert.ok(state.plants.id[i] > state.plants.id[i - 1], `id order at ${i}`);
 });
 
-test('h = 25 and h = 50 give matching ground energy and plant count (G20)', async () => {
-  const { totalEnergy } = await loadSim();
+test('h = 25 and h = 50 give matching ground water and plant count (G20)', async () => {
+  const { totalWater } = await loadSim();
   const totals = { 25: { ground: 0, plants: 0 }, 50: { ground: 0, plants: 0 } };
   const seeds = [1, 2, 3];
   for (const h of [25, 50]) {
     for (const seed of seeds) {
-      const params = await presetWith('walking', { h, seed, input_power: 200, lambda_max: 20, min_spacing_mm: 15 });
+      const params = await presetWith('walking', { h, seed, water_input: 200, lambda_max: 20, min_spacing_mm: 15 });
       const state = await run(params, PATCH, 8, () => ({ x: 0, y: 0, z: FOOT_Z }));
-      totals[h].ground += totalEnergy(state.grid) / seeds.length;
+      totals[h].ground += totalWater(state.grid) / seeds.length;
       totals[h].plants += state.count / seeds.length;
     }
   }
   const groundGap = Math.abs(totals[25].ground - totals[50].ground) / totals[50].ground;
   const plantGap = Math.abs(totals[25].plants - totals[50].plants) / totals[50].plants;
   assert.ok(totals[50].plants > 100, `the run must grow a glade (${totals[50].plants} plants)`);
-  assert.ok(groundGap < 0.05, `ground energy differs by ${(groundGap * 100).toFixed(2)}%: ${JSON.stringify(totals)}`);
+  assert.ok(groundGap < 0.05, `ground water differs by ${(groundGap * 100).toFixed(2)}%: ${JSON.stringify(totals)}`);
   assert.ok(plantGap < 0.1, `plant count differs by ${(plantGap * 100).toFixed(2)}%: ${JSON.stringify(totals)}`);
 });

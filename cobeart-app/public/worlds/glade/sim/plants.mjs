@@ -1,11 +1,30 @@
 // Glade plants: feeding, engine steps, removal and spawning (BRIEF.md sections 3, 4). Operators change the state they
 // are handed in place.
 import { createPlant, livingSize, stepPlant } from '../engine/plant.mjs';
-import { nextFloat, nextU32 } from './rng.mjs';
+import { nextFloat, nextU32, seedRng } from './rng.mjs';
 import { TYPED_KEYS, bilinear, cellOf, createBilinear, ensureCapacity } from './state.mjs';
 
 /** Engine steps a plant takes per second, rounded to a whole number of simulation steps. */
 export const PLANT_STEPS_PER_S = 6;
+
+/**
+ * Xored into a plant's seed for its placement draws. The engine plant seeds its own stream with the bare seed, so
+ * sharing it would tie the rotation to the main shoot's azimuth.
+ */
+const PLACEMENT_STREAM = 0x5f356495;
+/** Draws are cut to this many steps, so that none rounds up to the open end of its range as a Float32. */
+const PLACEMENT_STEPS = 2 ** 24;
+
+/**
+ * How a plant stands, from its seed alone.
+ * @param {number} seed uint32
+ * @returns {{ rotation: number, sizeUnit: number }} `rotation` in rad in [0, 2 pi), `sizeUnit` in [-1, 1)
+ */
+export function plantPlacement(seed) {
+  const rng = seedRng((seed ^ PLACEMENT_STREAM) >>> 0);
+  const draw = () => Math.floor(nextFloat(rng, rng) * PLACEMENT_STEPS) / PLACEMENT_STEPS;
+  return { rotation: draw() * 2 * Math.PI, sizeUnit: 2 * draw() - 1 };
+}
 
 /**
  * Per-module scratch (G13). The bucket index lists the pool slots per cell (counting sort of the stored Float32
@@ -62,14 +81,14 @@ export const engineIntervalS = (dt) => engineInterval(dt) * dt;
 const cellArea = (grid) => (grid.h * grid.h) / 1e6;
 
 /**
- * Bilinear withdrawal (G12): cell i is asked for w_i * amount and gives min(ask, its energy); a short cell is not
+ * Bilinear withdrawal (G12): cell i is asked for w_i * amount and gives min(ask, its water); a short cell is not
  * made up by the others. Writes `grid.density`.
  * @param {import('./state.mjs').Grid} grid
  * @param {number} x mm
  * @param {number} y mm
- * @param {number} amount E requested
+ * @param {number} amount water requested
  * @param {import('./state.mjs').Bilinear} bil scratch from createBilinear()
- * @returns {number} E taken, at most `amount`
+ * @returns {number} water taken, at most `amount`
  */
 export function drawAt(grid, x, y, amount, bil) {
   bilinear(grid, x, y, bil);
@@ -272,6 +291,9 @@ export function appendPlant(state, species, x, y, seed, energy) {
   pool.y[i] = y;
   pool.id[i] = state.nextId;
   pool.seed[i] = seed;
+  const { rotation, sizeUnit } = plantPlacement(seed);
+  pool.rotation[i] = rotation;
+  pool.sizeUnit[i] = sizeUnit;
   pool.plant[i] = plant;
   pool.held[i] = 0;
   pool.owed[i] = 0;
@@ -283,11 +305,11 @@ export function appendPlant(state, species, x, y, seed, energy) {
 }
 
 /**
- * Spawning (BRIEF.md section 4, G17): cells in index order; a cell above E_spawn_min draws one float against
- * p = 1 - exp(-lambda * h² * dt), with lambda ramping linearly to lambda_max at E_cap. A hit draws a uniform position
- * in the cell, is rejected (no charge) within min_spacing_mm of another plant, and spawns only if its own
- * cell can pay grass.seed_energy, which the new plant starts with. New plants are appended with nextId. Writes `state`
- * and `scratch`.
+ * Spawning (BRIEF.md section 4, G17): cells in index order; a cell above water_spawn_min draws one float against
+ * p = 1 - exp(-lambda * h² * dt), with lambda ramping linearly to lambda_max at water_cap. A hit draws a uniform
+ * position in the cell, is rejected (no charge) within min_spacing_mm of another plant, and spawns only if its own
+ * cell can pay grass.seed_energy, which the new plant starts with. New plants are appended with nextId. Writes
+ * `state` and `scratch`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../engine/species.mjs').Species} species
@@ -304,7 +326,7 @@ export function spawn(state, params, species, scratch) {
   }
 
   const area = cellArea(grid);
-  const { E_spawn_min: eMin, E_cap: eCap, lambda_max: lambdaMax, dt, min_spacing_mm: spacing } = params;
+  const { water_spawn_min: spawnMin, water_cap: cap, lambda_max: lambdaMax, dt, min_spacing_mm: spacing } = params;
   const seedEnergy = params.grass.seed_energy;
   const seedDensity = seedEnergy / area;
   let spawned = 0;
@@ -313,8 +335,8 @@ export function spawn(state, params, species, scratch) {
   let bucketsBuilt = false;
   for (let c = 0; c < cells; c++) {
     const rho = density[c];
-    if (!(rho > eMin)) continue;
-    const lambda = lambdaMax * Math.min(1, (rho - eMin) / (eCap - eMin));
+    if (!(rho > spawnMin)) continue;
+    const lambda = lambdaMax * Math.min(1, (rho - spawnMin) / (cap - spawnMin));
     const p = 1 - Math.exp(-lambda * area * dt);
     if (nextFloat(rng, rng) >= p) continue;
     const ix = c % nx;

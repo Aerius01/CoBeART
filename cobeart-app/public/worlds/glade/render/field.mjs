@@ -31,7 +31,6 @@ const MM_PER_M = 1000;
  *   capacity: number,
  *   id: Uint32Array,
  *   rotation: Float32Array,
- *   sizeUnit: Float32Array,
  *   maxTextureSize: number,
  *   table: import('./organ/leaf-layout.mjs').PlantTable,
  *   records: Float32Array,
@@ -40,17 +39,17 @@ const MM_PER_M = 1000;
  *   windGain: number,
  *   wind: import('./wind.mjs').WindParams
  * }} GrassField
- *   `sizeUnit` is in [-1, 1]; `table` has `capacity` rows, of which the first `count` are written; `records` holds
+ *   `table` has `capacity` rows, of which the first `count` are written; `records` holds
  *   `leafCount` leaf records; `heightMm` bounds how far from the floor any of them reaches; `windGain` in [0, 1] is
  *   the share of the parameters' wind speed and gusts that currently blows
  */
 
 /**
  * Per-plant Float32 arrays that move with their plant when slots compact. The rest are rewritten before packing:
- * `x`, `y`, `scale` per sync and `windX`, `windY` per wind step.
+ * `x`, `y`, `rotation`, `scale` per sync and `windX`, `windY` per wind step.
  */
-const KEPT = /** @type {const} */ (['rotation', 'sizeUnit', 'freq', 'leanX', 'leanY', 'velX', 'velY']);
-const ARRAYS = /** @type {const} */ ([...KEPT, 'windX', 'windY', 'x', 'y', 'scale']);
+const KEPT = /** @type {const} */ (['freq', 'leanX', 'leanY', 'velX', 'velY']);
+const ARRAYS = /** @type {const} */ ([...KEPT, 'windX', 'windY', 'x', 'y', 'rotation', 'scale']);
 
 /**
  * @param {number} capacity
@@ -103,8 +102,8 @@ export function clearGrassField(field) {
 const keptArrays = (field) => KEPT.map((key) => field[key]);
 
 /**
- * Makes `field` mirror the pool: survivors keep their rotation, size, sway frequency, lean and lean velocity, new
- * plants start at rest and dead ones are dropped. Both lists are in ascending id, so one forward merge pass matches
+ * Makes `field` mirror the pool: survivors keep their sway frequency, lean and lean velocity, new plants
+ * start at rest and dead ones are dropped. Both lists are in ascending id, so one forward merge pass matches
  * them in place (a survivor only moves to a lower slot). Mutates `field`.
  * @param {GrassField} field
  * @param {import('../sim/state.mjs').PlantPool} plants
@@ -130,10 +129,7 @@ export function syncGrassField(field, plants, count, sizeJitter) {
       old++;
     } else {
       // Ids only grow, so a new plant follows every survivor and overwrites no slot still to be read.
-      const random = mulberry32(plants.seed[i]);
-      field.rotation[i] = random() * 2 * Math.PI;
-      field.sizeUnit[i] = 2 * random() - 1;
-      field.freq[i] = FREQ_MIN + FREQ_RANGE * random();
+      field.freq[i] = FREQ_MIN + FREQ_RANGE * mulberry32(plants.seed[i])();
       field.leanX[i] = 0;
       field.leanY[i] = 0;
       field.velX[i] = 0;
@@ -144,7 +140,8 @@ export function syncGrassField(field, plants, count, sizeJitter) {
     field.id[i] = id;
     field.x[i] = plants.x[i];
     field.y[i] = plants.y[i];
-    field.scale[i] = 1 + sizeJitter * field.sizeUnit[i];
+    field.rotation[i] = plants.rotation[i];
+    field.scale[i] = 1 + sizeJitter * plants.sizeUnit[i];
   }
   field.count = count;
 }

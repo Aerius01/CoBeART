@@ -1,4 +1,4 @@
-// Glade WebGL2 renderer (BRIEF.md "Rendering"): the context, an optional blocky energy heatmap and, over it on black,
+// Glade WebGL2 renderer (BRIEF.md "Rendering"): the context, an optional blocky water heatmap and, over it on black,
 // one instanced draw of the grass leaves in the top-down view.
 import { createGpuTimer, linkProgram } from './gl.mjs';
 import { GRASS_WIND, windUniforms } from './wind.mjs';
@@ -17,7 +17,7 @@ export class GladeWebGL2Error extends Error {
 
 /**
  * @typedef {object} RenderOptions
- * @property {boolean} [heatmap] draw the energy grid under the plants
+ * @property {boolean} [heatmap] draw the water grid under the plants
  */
 
 /**
@@ -116,7 +116,7 @@ export function createRenderer(canvas, arena, assets) {
   // Heatmap program; the full-screen triangle comes from gl_VertexID, so its VAO has no attributes.
   const heatProgram = linkProgram(gl,
     { vertex: HEATMAP_VERTEX_SHADER, fragment: HEATMAP_FRAGMENT_SHADER, label: 'Glade renderer: heatmap' });
-  const heatU = uniformLocations(gl, heatProgram, /** @type {const} */ (['u_density', 'u_eCap']));
+  const heatU = uniformLocations(gl, heatProgram, /** @type {const} */ (['u_density', 'u_waterCap']));
   const heatVao = /** @type {WebGLVertexArrayObject} */ (gl.createVertexArray());
 
   let disposed = false;
@@ -181,7 +181,7 @@ export function createRenderer(canvas, arena, assets) {
       gl.disable(gl.BLEND);
       gl.useProgram(heatProgram);
       gl.uniform1i(heatU.u_density, 1);
-      gl.uniform1f(heatU.u_eCap, params.E_cap);
+      gl.uniform1f(heatU.u_waterCap, params.water_cap);
       gl.bindVertexArray(heatVao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);

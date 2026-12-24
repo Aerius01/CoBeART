@@ -33,8 +33,8 @@ test('foot_role options match the contract role enum', async () => {
 test('PARAMS covers the brief table without the grass values; only h is structural', async () => {
   const { PARAMS } = await loadParams();
   assert.deepEqual(PARAMS.map((s) => s.key), [
-    'foot_role', 'h', 'R', 'input_power', 'foot_timeout_ms', 'ground_half_life_s', 'E_cap', 'D', 'D_spill',
-    'E_spawn_min', 'lambda_max', 'min_spacing_mm', 'plant_scale', 'size_jitter', 'wind_speed_mps',
+    'foot_role', 'h', 'R', 'water_input', 'foot_timeout_ms', 'ground_half_life_s', 'water_cap', 'D', 'D_spill',
+    'water_spawn_min', 'lambda_max', 'min_spacing_mm', 'plant_scale', 'size_jitter', 'wind_speed_mps',
     'wind_direction_deg', 'gust_mps', 'dt', 'max_steps_per_frame', 'seed',
   ]);
   assert.deepEqual(PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key), ['h']);
@@ -70,9 +70,9 @@ test('each numeric bound validates alone, or fails only on its documented cross 
   // Bounds that, with every other parameter at its default, break a cross rule: key:bound -> param named.
   const expected = new Map([
     ['h:min', 'grass.seed_energy'],
-    ['E_cap:min', 'E_spawn_min'],
-    ['E_spawn_min:min', 'grass.seed_energy'],
-    ['E_spawn_min:max', 'E_spawn_min'],
+    ['water_cap:min', 'water_spawn_min'],
+    ['water_spawn_min:min', 'grass.seed_energy'],
+    ['water_spawn_min:max', 'water_spawn_min'],
   ]);
   for (const spec of PARAMS.filter((s) => s.type !== 'enum')) {
     for (const bound of ['min', 'max']) {
@@ -101,7 +101,7 @@ test('spacing, size and wind hold the brief values; spacing beyond h is valid', 
     const spec = PARAMS.find((s) => s.key === key);
     assert.deepEqual([spec.default, spec.min, spec.max, spec.step, spec.kind], [def, min, max, step, 'live'], key);
   }
-  validateParams(await withDefaults({ h: 20, E_spawn_min: 100, min_spacing_mm: 400 }), ARENA);
+  validateParams(await withDefaults({ h: 20, water_spawn_min: 100, min_spacing_mm: 400 }), ARENA);
 });
 
 test('type and range violations name the parameter', async () => {
@@ -110,7 +110,7 @@ test('type and range violations name the parameter', async () => {
     ['R', -1, '[50, 1000]'],
     ['foot_timeout_ms', 60.5, 'integer'],
     ['dt', Number.NaN, 'dt = NaN'],
-    ['E_cap', '400', 'E_cap = "400"'],
+    ['water_cap', '400', 'water_cap = "400"'],
     ['foot_role', 'left_knee', 'left_foot'],
     ['max_steps_per_frame', 0, '[1, 16]'],
   ]) {
@@ -121,8 +121,8 @@ test('type and range violations name the parameter', async () => {
 
 test('unknown and missing keys are rejected by name', async () => {
   const { defaultParams, validateParams } = await loadParams();
-  const extra = { ...defaultParams(), E_capp: 1 };
-  await assertParamError(() => validateParams(extra, ARENA), 'E_capp', 'not a Glade parameter');
+  const extra = { ...defaultParams(), water_capp: 1 };
+  await assertParamError(() => validateParams(extra, ARENA), 'water_capp', 'not a Glade parameter');
   const { D, ...missing } = defaultParams();
   assert.equal(D, 2500);
   await assertParamError(() => validateParams(missing, ARENA), 'D', 'missing', '2500');
@@ -131,12 +131,12 @@ test('unknown and missing keys are rejected by name', async () => {
 test('every cross-parameter rule throws with the parameter named', async () => {
   const { validateParams } = await loadParams();
   const cases = [
-    [{ E_spawn_min: 400 }, 'E_spawn_min', 'E_cap'],
-    [{ E_spawn_min: 7 }, 'grass.seed_energy', 'E_spawn_min'],
+    [{ water_spawn_min: 400 }, 'water_spawn_min', 'water_cap'],
+    [{ water_spawn_min: 7 }, 'grass.seed_energy', 'water_spawn_min'],
     [{ max_steps_per_frame: 0 }, 'max_steps_per_frame', '[1, 16]'],
     [{ h: 35 }, 'h', '6000 x 6000', 'nearby valid values: 25, 30, 40, 50'],
-    [{ h: 15, E_spawn_min: 100 }, 'D_spill', 'h = 15 mm', 'dt = ', 'budget 2000000', 'lower D_spill to at most'],
-    [{ h: 15, E_spawn_min: 100, D: 25000, dt: 1 / 15 }, 'D', 'h = 15 mm', 'lower D to at most'],
+    [{ h: 15, water_spawn_min: 100 }, 'D_spill', 'h = 15 mm', 'dt = ', 'budget 2000000', 'lower D_spill to at most'],
+    [{ h: 15, water_spawn_min: 100, D: 25000, dt: 1 / 15 }, 'D', 'h = 15 mm', 'lower D to at most'],
   ];
   for (const [overrides, param, ...parts] of cases) {
     const p = await withDefaults(overrides);
@@ -154,7 +154,7 @@ test('h must divide both spans of a non-square arena', async () => {
 
 test('the substep budget suggestion fits and the extremes at h = 50 stay within it', async () => {
   const { GladeParamError, validateParams } = await loadParams();
-  const p = await withDefaults({ h: 15, E_spawn_min: 100 });
+  const p = await withDefaults({ h: 15, water_spawn_min: 100 });
   let fit = null;
   try {
     validateParams(p, ARENA);
@@ -169,7 +169,7 @@ test('the substep budget suggestion fits and the extremes at h = 50 stay within 
 
 test('the substep budget never suggests a value below the parameter minimum', async () => {
   const { GladeParamError, validateParams } = await loadParams();
-  const p = await withDefaults({ h: 10, E_spawn_min: 200 });
+  const p = await withDefaults({ h: 10, water_spawn_min: 200 });
   assert.throws(() => validateParams(p, ARENA), (err) => err instanceof GladeParamError && err.param === 'D_spill' &&
     !err.message.includes('at most') && err.message.includes('raise h or lower dt'));
 });
@@ -191,7 +191,7 @@ test('both presets are complete, frozen, valid and share every structural value'
 
 test('switchedParams carries foot_role, seed, wind and every structural value from the current set', async () => {
   const { PARAMS, PRESETS, switchedParams } = await loadParams();
-  const current = Object.freeze({ ...PRESETS.walking, foot_role: 'left_foot', seed: 7, h: 200, input_power: 333,
+  const current = Object.freeze({ ...PRESETS.walking, foot_role: 'left_foot', seed: 7, h: 200, water_input: 333,
     wind_speed_mps: 9, wind_direction_deg: 270, gust_mps: 11 });
   const result = switchedParams(PRESETS.standing, current);
   const carried = ['foot_role', 'seed', 'wind_speed_mps', 'wind_direction_deg', 'gust_mps',
@@ -204,7 +204,7 @@ test('switchedParams carries foot_role, seed, wind and every structural value fr
   assert.equal(result.grass, PRESETS.standing.grass, 'the grass values come with the preset');
   assert.ok(Object.isFrozen(result));
   assert.notEqual(result, PRESETS.standing);
-  assert.equal(current.input_power, 333);
+  assert.equal(current.water_input, 333);
 });
 
 test('each preset holds the grass defaults with its rates', async () => {

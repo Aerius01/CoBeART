@@ -218,3 +218,36 @@ test('a heavily shaded watered plant stops growing', async () => {
   const openSize = open.m.livingSize(open.row.plants[0].plant);
   assert.ok(!plant.dead && size < openSize / 4, `${size} against ${openSize}`);
 });
+
+test('the light of a row follows the extinction of the living species', async () => {
+  const { m, species, row, run } = await setUp(1);
+  run(5);
+  m.setShade(row, 4);
+  run(m.STEP_S, 1, false, m.STEP_S);
+  const shaded = m.readout(row, species, 0).madePerS;
+  const clear = m.createGrass({ ...m.grassDefaults(), extinction: 0 });
+  m.advanceRow(row, clear, m.STEP_S, { supply: 1, autoRestart: false });
+  const made = m.readout(row, clear, 0).madePerS;
+  // The canopy of 4 let exp(-4) through.
+  assert.ok(made > 20 * shaded && made > 1, `${made} after ${shaded}`);
+});
+
+test('a plant of the row values water by the share it is given', async () => {
+  const { m, species, row, run } = await setUp(1);
+  const { price } = await import('../public/worlds/glade/engine/economy.mjs');
+  run(12);
+  const { plant } = row.plants[0];
+  const { flows } = species.organs.leaf;
+  const { horizon_s: horizon, scarcity, value_min: floor, rates } = species.decisions;
+  const leafWater = flows.water + flows.photoWater;
+  for (const supply of [0.25, 0]) {
+    const size = m.livingSize(plant);
+    const { water: before } = plant;
+    m.advanceRow(row, species, m.STEP_S, { supply, autoRestart: false });
+    const inflow = Math.max(plant.got, supply * species.water.uptake);
+    const ratio = (before + row.plants[0].taken + inflow * horizon) / (leafWater * size * horizon);
+    const expected = (price(ratio, scarcity.water, floor.water, rates).value * flows.income) / leafWater;
+    const { value } = m.readout(row, species, 0).prices.water;
+    assert.ok(Math.abs(value - expected) < 1e-9 * expected, `supply ${supply}: ${value}, expected ${expected}`);
+  }
+});

@@ -2,8 +2,8 @@
 // The controls are bound to a candidate copy, since lil-gui writes into its object on every drag tick; a value
 // reaches the live params only after validateParams accepts it. Live keys commit on change while valid and snap
 // back on finish when invalid; structural keys (they reset the glade) commit on finish only.
-// The grass species' values sit in a folder `grass`, one closed subfolder per group. The readout (plants, leaves, frame rate, GPU time) shows and
-// hides with the panel.
+// The grass species' values sit in a folder `grass`, one closed subfolder per group. The readout (plants, leaves,
+// frame rate, GPU time) shows and hides with the panel.
 import GUI from './vendor/lil-gui.esm.min.js';
 import { PARAMS, validateParams } from './params.mjs';
 import { GRASS_VALUES } from './species/grass.mjs';

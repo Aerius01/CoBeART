@@ -289,6 +289,15 @@ async function start() {
     render();
     showReadout();
   };
+  /** @param {number} index leaf area over the ground, 0 to MAX_SHADE */
+  const shadeFromAbove = (index) => {
+    if (!(index >= 0 && index <= MAX_SHADE)) {
+      throw new Error(`shade is ${index}; give a leaf area index from 0 to ${MAX_SHADE}`);
+    }
+    params.shade = index;
+    effects.shade();
+    draw();
+  };
   window.__plantPage = {
     /** @param {number} seconds of plant time; the wind runs as long */
     advance(seconds) {
@@ -305,17 +314,13 @@ async function start() {
       params.supply = x;
       params.cut = false;
     },
-    /** @param {number} index leaf area over the ground, 0 to MAX_SHADE */
-    setShade(index) {
-      if (!(index >= 0 && index <= MAX_SHADE)) {
-        throw new Error(`setShade: index is ${index}; give a number from 0 to ${MAX_SHADE}`);
-      }
-      params.shade = index;
-      effects.shade();
-      draw();
-    },
+    setShade: shadeFromAbove,
     /** A species value or a page control, by its key. */
     set(key, value) {
+      if (key === 'shade') {
+        shadeFromAbove(value);
+        return;
+      }
       if (Object.hasOwn(values, key)) {
         values[key] = value;
         apply();

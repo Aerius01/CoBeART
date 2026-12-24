@@ -118,8 +118,8 @@ function offerOwn({ values }, project, build_s, worthAfter, prices) {
 }
 
 /**
- * Opens the root project and the seed if none is, and starts a project at every idle place that offers one. Until the
- * string or the species changes, the other places refuse.
+ * Opens the root project and the seed if none is, gives an unpaid one its present cost, and starts a project at every
+ * idle place that offers one. Until the string or the species changes, the other places refuse.
  * @param {Plant} plant changed in place
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades

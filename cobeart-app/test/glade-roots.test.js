@@ -46,7 +46,8 @@ test('the root project returns the water one more unit brings, less its upkeep, 
     const paid = rootOf(engine, plant)?.paid ?? 0;
     const energy = engine.plantEnergy(plant);
     const result = watered(engine, set, 0.01, 0.06);
-    close(engine.plantEnergy(plant), energy + result.energyMade - result.energyUsed - result.energyLost, 'books', 1e-11);
+    const booked = energy + result.energyMade - result.energyUsed - result.energyLost;
+    close(engine.plantEnergy(plant), booked, 'books', 1e-11);
     assert.equal(result.births, 0);
     const root = rootOf(engine, plant);
     if (root === undefined) break;
@@ -98,6 +99,30 @@ test('a root project keeps its cost, and a change of cost_power moves no energy'
   watered(engine, cheap, 0.01, 0.06);
   assert.equal(rootOf(engine, set.plant).cost, 3, 'unit 3 at power 1');
   close(set.plant.rootEnergy, 9, 'and the power does not revalue the old ones');
+});
+
+test('an unpaid root takes the cost of the present values at the next step, a paid one keeps its own', async () => {
+  const engine = await loadEngine();
+  const set = rootedPlant(engine, { seedEnergy: 15 });
+  const { plant, species } = set;
+  /** A step with `cost_power`, on ground where one unit more brings `more`; no energy moves but what it books. */
+  const at = (costPower, more) => {
+    const of = { ...set, species: { ...species, roots: { ...species.roots, cost_power: costPower } } };
+    const energy = engine.plantEnergy(plant);
+    const result = watered(engine, of, 0.01, more);
+    const booked = energy + result.energyMade - result.energyUsed - result.energyLost;
+    close(engine.plantEnergy(plant), booked, 'books', 1e-11);
+    const { cost, paid } = rootOf(engine, plant);
+    return [cost, paid];
+  };
+  // A unit that would bring nothing is not paid.
+  assert.deepEqual(at(3, 0.01), [8, 0]);
+  assert.deepEqual(at(8, 0.01), [256, 0]);
+  assert.deepEqual(at(1, 0.01), [2, 0]);
+  assert.deepEqual(at(3, 0.01), [8, 0]);
+  const [cost, paid] = at(3, 0.06);
+  assert.ok(cost === 8 && paid > 0 && paid < 8, `${paid} of ${cost}`);
+  assert.deepEqual(at(8, 0.01), [8, paid]);
 });
 
 test('the upkeep of the roots is paid, priced and leaves its room in the store', async () => {

@@ -27,8 +27,8 @@ import { SpeciesError, validateSpecies } from '../engine/species.mjs';
  *   wilt_water_s: number, leaf_income: number, leaf_upkeep: number, energy_cap: number, seed_store: number,
  *   wilt_energy_s: number, extinction: number, rate_base: number, rate_hunger: number, horizon_s: number,
  *   water_value_min: number, energy_value_min: number, water_scarcity: number, energy_scarcity: number,
- *   recover_share: number, candidates: number, seed_worth: number, seed_range_mm: number, phyllochron_s: number, fade_s: number, shoot_lean_deg: number,
- *   leaf_rise_mm: number, crown_spacing_mm: number
+ *   recover_share: number, candidates: number, seed_worth: number, seed_range_mm: number, phyllochron_s: number,
+ *   fade_s: number, shoot_lean_deg: number, leaf_rise_mm: number, crown_spacing_mm: number
  * }} GrassValues  one number per GRASS_VALUES entry, keyed by `key`
  */
 

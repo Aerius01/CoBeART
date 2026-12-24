@@ -90,7 +90,7 @@ test('a seed is paid before or after a root by its return, and not at all when w
   assert.equal(seedOf(engine, plant).paid, 0);
 });
 
-test('a seed keeps the cost it was opened with, and its seedling holds that, whatever seed_store is then', async () => {
+test('a seed paid into keeps its cost, and its seedling holds that, whatever seed_store is then', async () => {
   const engine = await loadEngine();
   for (const later of [0, 10]) {
     const { species, plant, bed } = seeder(engine);
@@ -111,6 +111,30 @@ test('a seed keeps the cost it was opened with, and its seedling holds that, wha
     feed(engine, plant, rich, bed);
     assert.equal(seedOf(engine, plant).cost, later + 2, 'the next seed has the price of now');
   }
+});
+
+test('an unpaid seed takes the cost of the present values at the next step, a paid one keeps its own', async () => {
+  const engine = await loadEngine();
+  // Worth less than its price, so it is not paid.
+  const { species, plant, bed } = seeder(engine, { seedWorth: 0.1 });
+  plant.energy = 15;
+  /** A step with a seedling store of `store` and seeds worth `worth`; no energy moves but what it books. */
+  const at = (store, worth) => {
+    const of = { ...species, seedling: { ...species.seedling, energy: store }, seeds: { ...species.seeds, worth } };
+    const energy = engine.plantEnergy(plant);
+    const result = feed(engine, plant, of, bed);
+    const booked = energy + result.energyMade - result.energyUsed - result.energyLost;
+    close(engine.plantEnergy(plant), booked, 'books', 1e-11);
+    const { cost, paid } = seedOf(engine, plant);
+    return [cost, paid];
+  };
+  assert.deepEqual(at(2, 0.1), [PRICE, 0]);
+  assert.deepEqual(at(15, 0.1), [17, 0]);
+  assert.deepEqual(at(0, 0.1), [2, 0]);
+  assert.deepEqual(at(2, 0.1), [PRICE, 0]);
+  const [cost, paid] = at(2, 3.6);
+  assert.ok(cost === PRICE && paid > 0 && paid < PRICE, `${paid} of ${cost}`);
+  assert.equal(at(15, 3.6)[0], PRICE);
 });
 
 test('a seed lost with its parent, unfinished or ripe, is booked and brings nothing back', async () => {
@@ -352,6 +376,29 @@ test('seeds and automatic seedlings of one step keep the spacing, also where sev
     shared += [...cells.values()].filter((count) => count > 1).length;
   }
   assert.ok(shared > 20 && mixed > 20, `${shared} cells with several seeds, ${mixed} with both kinds`);
+});
+
+test('a lone plant that a high root or seed price met only briefly still roots and seeds', async () => {
+  const ends = [];
+  for (const first of [{}, { root_cost_power: 8 }, { seed_store: 15 }]) {
+    const t = await setUp([[0, 0]]);
+    const { sim, state, params, species, scratch } = t;
+    const early = sim.createGrass({ ...params.grass, ...first });
+    const [plant] = state.plants.plant;
+    let released = 0;
+    for (let k = 0; k < 30 * 60; k++) {
+      state.grid.density.fill(params.water_cap);
+      sim.feed(state, params, k < 30 ? early : species, scratch.plants);
+      if (!sim.hasRipeSeed(plant)) continue;
+      sim.releaseSeed(plant);
+      released++;
+    }
+    assert.ok(released > 0, `no seed after ${JSON.stringify(first)}`);
+    ends.push({ units: plant.units, released });
+  }
+  console.log(`lone plant after 30 s: ${JSON.stringify(ends)}`);
+  assert.ok(ends[0].units > 1);
+  assert.deepEqual(ends.map(({ units }) => units), Array(3).fill(ends[0].units));
 });
 
 test('a parent is found again after plants before it were removed, and while the pool grows', async () => {

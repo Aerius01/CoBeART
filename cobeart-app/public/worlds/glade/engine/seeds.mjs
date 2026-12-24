@@ -2,8 +2,8 @@
 // seed is ripe: it waits on the plant, takes no more, and keeps the next one from opening until releaseSeed takes it.
 // Where it lands is the simulation's business. Pure module apart from the plant it changes.
 
-import { FIRST_UNIT_WORTH, closeProject } from './roots.mjs';
-import { PAID, SIZE, VALUE_STRIDE, takeSlot } from './slots.mjs';
+import { FIRST_UNIT_WORTH, closeProject, openOwnProject } from './roots.mjs';
+import { PAID, SIZE, VALUE_STRIDE } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./plant.mjs').Plant} Plant */
@@ -16,13 +16,13 @@ export const bodyWorth = ({ seedling }) => seedling.leaf_area + FIRST_UNIT_WORTH
 
 /**
  * Opens a seed if the plant has none, unless seeds are worth nothing. Its cost is all that a seedling of `species`
- * holds now.
+ * holds now; an unpaid seed follows a change of that.
  * @param {Plant} plant changed in place
  * @param {Species} species
  */
 export function startSeed(plant, species) {
-  if (plant.seed !== null || species.seeds.worth === 0) return;
-  plant.seed = { action: 'seed', slot: takeSlot(plant, species.seedling.energy + bodyWorth(species)) };
+  if (species.seeds.worth === 0) return;
+  plant.seed = openOwnProject(plant, plant.seed, 'seed', species.seedling.energy + bodyWorth(species));
 }
 
 /**

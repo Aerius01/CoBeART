@@ -3,7 +3,7 @@
 // open at a time. Pure module apart from the plant it changes.
 
 import { presentValues } from './economy.mjs';
-import { PAID, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
+import { PAID, SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./economy.mjs').Prices} Prices */
@@ -14,8 +14,23 @@ import { PAID, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
  * A project of the plant itself, at no place and without a blade: its root or its seed (seeds.mjs).
  * @typedef {object} PlantProject
  * @property {string} action
- * @property {number} slot of its packed numbers in the plant; its cost is fixed when it opens
+ * @property {number} slot of its packed numbers in the plant; its cost is fixed from the first payment on
  */
+
+/**
+ * Opens a project of the plant itself at `cost` if it has none. One that nothing is paid into takes `cost` anew.
+ * @param {Plant} plant changed in place
+ * @param {PlantProject | null} project the plant's open one of this `action`
+ * @param {string} action
+ * @param {number} cost the present one, in energy
+ * @returns {PlantProject} which its owner must keep
+ */
+export function openOwnProject(plant, project, action, cost) {
+  if (project === null) return { action, slot: takeSlot(plant, cost) };
+  const o = project.slot * VALUE_STRIDE;
+  if (plant.values[o + PAID] === 0) plant.values[o + SIZE] = cost;
+  return project;
+}
 
 /**
  * Gives up what a project holds and its slot.
@@ -48,13 +63,13 @@ export const uptakeOf = ({ roots }, units) => roots.uptake * units;
 export const reachOf = (reachMm, units) => reachMm * Math.sqrt(units);
 
 /**
- * Opens the project of the next unit if none is open. Unit n costs n to the power `cost_power`.
+ * Opens the project of the next unit if none is open. Unit n costs n to the power `cost_power`; an unpaid project
+ * follows a change of it.
  * @param {Plant} plant changed in place
  * @param {Species} species
  */
 export function startRoot(plant, species) {
-  if (plant.root !== null) return;
-  plant.root = { action: 'root', slot: takeSlot(plant, (plant.units + 1) ** species.roots.cost_power) };
+  plant.root = openOwnProject(plant, plant.root, 'root', (plant.units + 1) ** species.roots.cost_power);
 }
 
 /**

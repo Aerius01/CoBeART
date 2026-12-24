@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. Ends when the user has tuned both presets with the new model. Decisions are numbered `GM1`, `GM2` and so on.
 
-**Status (2026-12-24):** Phase 1 done and merged to `main`. Next: Phase 2, from the head of `main` (last code commit `db261d7`).
+**Status (2026-12-24):** Phase 1 done and merged to `main`. Phase 2 under way on `gm-2-roots-seeds`.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It describes the model as of Phase 1.
@@ -75,6 +75,14 @@ A plant's goal is to proliferate. Water comes from the foot and keeps leaves ali
 
 - **GM26 Speed (the user, after 1.4):** Phase 1 goes on although the mean step is about 1% above 5 ms. The optimization review at the gate looks for savings, and the orchestrator measures again before the hand-over.
 - **GM27 Crowded plants stop when their size is steady** (the user, after 1.4): the mean area changes by less than 5% over the last quarter. Single late leaves are fine. Lone plants bear none.
+
+**Phase 2 grill (2026-12-24)**
+- **GM28 Frame rate after the model is complete.** Measure and profile once roots and seeds are in, then improve what is slow.
+- **GM29 A drop's gain is what the store can take:** `min(recover_share * size, room in the store)` times the value of energy. With a full store it is zero. Over 3 seeds crowded plants end about 2% larger; the reference model does not have this rule.
+- **GM30 Six new sliders:** `root_uptake`, `root_upkeep`, `root_reach_mm`, `root_cost_power` (group water), `seed_worth`, `seed_range_mm` (group decisions). The least root build time (3 phyllochrons) and the worth of the first root (1) are constants. `absorb_max` goes, which makes 31 grass values.
+- **GM31 Root reach is in mm of ground,** the same for every plant: neither `plant_scale` nor the size draw changes it.
+- **GM32 A seed carries what was paid for it.** If `seed_store` changes while a seed is under way or waiting, its seedling still starts with the energy its parent paid for.
+- **GM33 Settled by the orchestrator:** the engine knows no ground cells; the simulation tells a plant what the ground can supply to its present root units and to one more. A plant's supply is what lies in the cells its roots reach (GM25 said the four cells it draws from). A seed lands uniformly in a disc of radius `seed_range_mm` around its parent, one try per decision; outside the arena, on dry ground or too close to a plant it fails and is kept. Plants' seeds are sown before the automatic ones of the same step.
 
 **Superseded:** GE7, GE9 and GE29 (weighted draw and saving up), GE33 (paid at the start), GE34 (cost by length), GE35, GE36 and GE41 (shoot weights), GE13 and GE37 (a dying leaf's share now goes to the plant's store), and the drawing order's cap `absorb_max` in GE48 once roots exist; for a dropped leaf also today's rule that every fading leaf counts toward the lean. There is no switch back to the old rules.
 
@@ -183,24 +191,34 @@ At the end of this phase the world's grass lives by the new model, without root 
 
 At the end of this phase the model is complete.
 
-**Open for the grill:**
-- The user saw about 45 fps in the app with a full standing meadow (Outcomes, Phase 1), and roots and seeds add load. Measure the app first (GPU and script time at its window size, on the RTX 4070), then ask whether to optimize before or after this phase. The reserve options are in the Outcomes.
-- `dropLeaves` counts the recovered share at the energy price also when a full store cannot take it, so a leaf can be dropped for a return that is lost. Keep or correct?
+**Facts (checked 2026-12-24 at `4b06ceb`):**
+- 280 tests and the fitness rules pass. The reference model reprints its Phase 2 numbers exactly.
+- Step bench: mean 3.97 ms, worst 5.68 ms (3240 plants), so about 1 ms is left for this phase.
+- Frame rate: a full standing meadow in headless Chromium on the RTX 4070 runs at 232 fps uncapped at 2112 x 2100 pixels, the size of the app's canvas (script 4.2 ms, GPU 2.2 ms per frame). The 45 fps the user saw therefore do not come from the simulation or the drawing. Probably the Electron window's presentation; not measured.
+- The reference model with roots but without seeds from plants (`lambda_max` 150 / 400), means of 3 seeds. Standing: 1253 / 2401 / 3211 plants at 10 / 20 / 30 s, lone 18.3, crowded 13.1. Walking: 589 / 669 plants at 10 / 20 s, lone 16.4, crowded 12.2, a tenth of the area after 8 s. With a single root unit: lone 8.6 and 6.6. These are the targets of 2.1; the lone 12.2 holds only once plants also pay for seeds.
+- Reach that does not grow with the units changes these numbers by less than 5%, so only a test on scarce water can see it.
 
 ### 2.1 Roots (Sonnet, wave 1)
 
-- **Owns:** new `engine/roots.mjs`, `engine/plant.mjs`, `engine/projects.mjs`, `engine/slots.mjs`, `species/grass.mjs`, `sim/plants.mjs`, their tests, new `cobeart-app/test/glade-roots.test.js`
-- **Scope:** GM14, from the reference model's `roots.mjs`. The first unit comes with the seedling and draws from today's four cells; further units draw evenly from the cells in reach. The worth of a unit is the extra water it would deliver. The fixed uptake goes.
-- **From the Phase 1 structure review:** a project is still exactly one leaf (`plan`, `valueProjects`, `invest` in `projects.mjs`; `buildOrgans`, `updateBlades` in `plant.mjs`); a root project has no blade. Uptake becomes a value per plant that the pool mirrors: write all mirrored values (`water`, `need`, `alive`, uptake) in one function, used by `stepDue` and `appendPlant` in `sim/plants.mjs`. What a plant asks of the ground is stated twice, in `demand` (plant page) and in packed form in `draw`; define the uptake once for both.
-- **Must pass:** balances and equal runs; on wet ground a lone standing plant ends within 10% of area 12.2; on scarce water, plants with reach grow larger than plants whose units add uptake only; water drawn never makes a cell negative.
+- **Owns:** new `engine/roots.mjs`, `engine/plant.mjs`, `engine/projects.mjs`, `engine/slots.mjs`, `engine/species.mjs`, `species/grass.mjs`, `sim/plants.mjs`, `sim/state.mjs`, `cobeart-app/test/glade-*.test.js` and `test/helpers/glade-*.js`, new `cobeart-app/test/glade-roots.test.js`; `dev/plant-row.mjs` and `dev/step-bench.mjs` only as far as needed to keep them running
+- **Scope:** GM14, GM29, GM31, GM33 and the four root values of GM30.
+  - A plant starts with one root unit. Unit n costs `n ** root_cost_power` (default 3); the first is worth 1. A species states `roots: {uptake, upkeep, reach_mm, cost_power}`; `water.uptake` goes.
+  - The plant remembers the energy it paid into its roots, so that a live change of `root_cost_power` moves no energy. `plantEnergy` counts it. Everything is lost with the plant's death.
+  - Root upkeep joins the leaves' upkeep in the price of energy, in the room for photosynthesis and in `payUpkeep`.
+  - One root project at a time, always open, cost fixed when it opens, rate cost / (3 phyllochrons), delay left / rate, worth as in the reference: extra water per s at the price of water, less the upkeep of one unit at that of energy, each discounted.
+  - `Surroundings` gets the water per s the ground can supply to the present units and to one more. Reach is `root_reach_mm * sqrt(units)`; cells count whose centre lies within, at least the plant's own. What n units can be supplied is `min(n * uptake, water in those cells / horizon)`.
+  - Drawing keeps the two passes, oldest first. The first unit's share is drawn from the four cells as today, the others' evenly from the cells in reach. A short cell is not made up by the others.
+  - The pool mirrors a plant's root units; uptake follows live from them and the species. The cells in reach are kept per plant, are found anew when the units or the reach change, and move with the plant when the pool compacts or grows.
+- **Structure:** a project no longer has to be one leaf at a place. The root project belongs to the plant, has no blade and no light, and stays out of the string. 2.2 adds a seed the same way and must need no further restructuring. All mirrored values (`water`, `need`, `alive`, units) are written in one function, used by `stepDue` and `appendPlant`. The uptake is defined once, for `demand` and for `draw`.
+- **Must pass:** both books exact after every step, also while the four root values change live and through deaths; equal runs; the reference numbers for roots without seeds (Facts) within 10%; on scarce water, plants with reach grow larger than with units that add uptake only; no cell below zero; reached cells equal a brute-force search, also at the arena's edge and for `h` 200; after compaction, pool growth and a live reach change every plant's cells equal freshly found ones; the root project's return equals the reference formula computed independently in the test; a full store drops no leaf for a gain it cannot take; the speed target; the plant page loads and runs without console errors.
 
 ### 2.2 Seeds from plants (Opus, wave 2)
 
-- **Owns:** `engine/plant.mjs`, `engine/projects.mjs`, `species/grass.mjs`, `sim/plants.mjs`, `sim/step.mjs`, `params.mjs`, their tests, `cobeart-app/test/glade-scenarios.test.js`, `dev/step-bench.mjs` (it repeats the order of `step` and the turn rule of `stepDue`; keep it true)
+- **Owns:** `engine/plant.mjs`, `engine/projects.mjs`, `engine/species.mjs`, new `engine/seeds.mjs` if useful, `species/grass.mjs`, `sim/plants.mjs`, `sim/state.mjs`, `sim/step.mjs`, `params.mjs`, `cobeart-app/test/glade-*.test.js` and `test/helpers/glade-*.js`, `dev/plant-row.mjs` as far as needed to keep it running, `dev/step-bench.mjs` (it repeats the order of `step` and the turn rule of `stepDue`; keep it true)
 - **Uses:** 2.1
 - **Why Opus:** energy moves between plants while the pool changes size.
-- **Scope:** GM15 and GM17. Automatic seeds and plants' seeds share one function for threshold, spacing and water payment. The parent pays exactly what the seedling holds. Standing `lambda_max` becomes 15.
-- **Must pass:** Phase 2 reference numbers within 10% (plants at 10, 20 and 30 s standing and at 20 s walking; crowded area); balances and equal runs; no two plants closer than `min_spacing_mm`; a surrounded plant holds one finished seed and its store stays at or below the cap; an unfinished or waiting seed is lost with its parent and booked; the speed target.
+- **Scope:** GM15, GM17, GM32, GM33 and the two seed values of GM30. The seed project costs `seed_store` + the first leaf's area + 1 for the first root (3.09), its rate is cost / phyllochron, and its return is `seed_worth / (left to pay * value of energy)`, without a delay. Automatic seeds and plants' seeds share one function for threshold, spacing and water payment. The parent pays exactly what the seedling holds. Standing `lambda_max` becomes 15.
+- **Must pass:** Phase 2 reference numbers within 10% (plants at 10, 20 and 30 s standing and at 20 s walking; crowded area); balances and equal runs; no two plants closer than `min_spacing_mm`; a surrounded plant holds one finished seed and its store stays at or below the cap; an unfinished or waiting seed is lost with its parent and booked; a seedling whose seed was paid before `seed_store` changed holds what was paid; `energySeeded` counts only plants without a parent; energy a parent pays equals what its seedling holds, plant by plant; seeds that fail (outside, dry, too close, cell too poor) cost nothing and stay; two seeds landing in one cell in the same step keep the spacing; the speed target.
 
 ### 2.3 Readouts for roots and seeds (Sonnet, wave 3)
 

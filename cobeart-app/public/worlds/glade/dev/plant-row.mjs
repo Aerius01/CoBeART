@@ -14,7 +14,7 @@ const TIME_TOLERANCE = 1e-9;
 /** A plant's own light map, wide enough for its leaves: the plants of the row do not shade each other. */
 const GROUND = { x: [-500, 500], y: [-500, 500], z: [0, 2500] };
 /** Upright and at the size of the model, as the page draws it. */
-const PLACE = Object.freeze({ x: 0, y: 0, rotation: 0, mmPerModelMetre: 1000 });
+export const PLACE = Object.freeze({ x: 0, y: 0, rotation: 0, mmPerModelMetre: 1000 });
 
 /** @typedef {import('../engine/species.mjs').Species} Species */
 

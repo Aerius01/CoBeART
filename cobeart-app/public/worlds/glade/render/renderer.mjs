@@ -1,14 +1,11 @@
 // Glade WebGL2 renderer (BRIEF.md "Rendering"): the context and one instanced draw of the grass leaves in the top-down
 // view on black, optionally over a blocky view of the ground water; or, alone, a view of the light on the floor.
-import { groundLight } from '../engine/light.mjs';
+import { COLUMN_MM, groundLight } from '../engine/light.mjs';
 import { createDataTexture, createGpuTimer, linkProgram } from './gl.mjs';
 import { GRASS_WIND, windUniforms } from './wind.mjs';
 import { createLeafRenderer } from './organ/leaf-renderer.mjs';
 import { LIGHT_FRAGMENT_SHADER, SCREEN_VERTEX_SHADER, WATER_FRAGMENT_SHADER } from './shaders.mjs';
 import { topDownMatrix } from './view.mjs';
-
-/** The side of a column of engine/light.mjs, mm. */
-const LIGHT_COLUMN_MM = 25;
 
 /** Raised when the browser cannot create a WebGL2 context. */
 export class GladeWebGL2Error extends Error {
@@ -115,10 +112,10 @@ export function createRenderer(canvas, arena, assets) {
    * @param {import('../engine/light.mjs').LightMap} map
    */
   function assertLightMap({ nx, ny, x0, y0 }) {
-    if (x0 !== arenaMinX || y0 !== arenaMinY || nx !== Math.ceil(arenaSpanX / LIGHT_COLUMN_MM) ||
-        ny !== Math.ceil(arenaSpanY / LIGHT_COLUMN_MM)) {
+    if (x0 !== arenaMinX || y0 !== arenaMinY || nx !== Math.ceil(arenaSpanX / COLUMN_MM) ||
+        ny !== Math.ceil(arenaSpanY / COLUMN_MM)) {
       throw new Error(`renderer: state.light (origin (${x0}, ${y0}) mm, ${nx}x${ny} columns) does not cover the ` +
-        `renderer arena (x [${arena.x}], y [${arena.y}] mm) in ${LIGHT_COLUMN_MM} mm columns; ` +
+        `renderer arena (x [${arena.x}], y [${arena.y}] mm) in ${COLUMN_MM} mm columns; ` +
         'build the state and the renderer from the same arena');
     }
   }
@@ -210,7 +207,7 @@ export function createRenderer(canvas, arena, assets) {
   function drawLight(map) {
     groundLight(map, cellStaging(map.nx, map.ny));
     gl.useProgram(lightProgram);
-    drawCells(lightU, map.nx, map.ny, LIGHT_COLUMN_MM);
+    drawCells(lightU, map.nx, map.ny, COLUMN_MM);
   }
 
   function resize() {

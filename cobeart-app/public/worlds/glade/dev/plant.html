@@ -55,7 +55,7 @@ import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../
 import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
 import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
 import {
-  advanceRow, createRow, poseRow, projectCells, readout, rowLeafCount, setShade,
+  PLACE, advanceRow, createRow, poseRow, projectCells, readout, rowLeafCount, setShade,
 } from './plant-row.mjs';
 import { OBLIQUE_ELEVATION_DEG, rowPositions, viewMatrix } from './plant-view.mjs';
 
@@ -66,7 +66,6 @@ const MAX_SHADE = 5;
 /** Step of the wind spring and of a scripted advance. */
 const TICK_S = 1 / 60;
 const READOUT_PERIOD_MS = 100;
-const MM_PER_MODEL_M = 1000;
 const ZOOM_RANGE = [0.2, 8];
 const ZOOM_PER_WHEEL_PX = 0.001;
 const DRAG_DEG_PER_PX = 0.4;
@@ -142,7 +141,7 @@ async function start() {
   const render = () => {
     const needed = rowLeafCount(row) * LEAF_FLOATS;
     if (needed > records.length) records = new Float32Array(2 * needed);
-    for (let i = 0; i < field.count; i++) writePlacement(table.data, i * PLANT_FLOATS, field, i, MM_PER_MODEL_M);
+    for (let i = 0; i < field.count; i++) writePlacement(table.data, i * PLANT_FLOATS, field, i, PLACE.mmPerModelMetre);
     const count = poseRow(row, species, records);
     leaves.setPlants(table);
     leaves.setLeaves(records, count);

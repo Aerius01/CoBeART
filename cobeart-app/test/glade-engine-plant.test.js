@@ -3,11 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves, expectedPrices,
+  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks,
 } = require('./helpers/glade-engine-species.js');
-
-const close = (actual, expected, message, tolerance = 1e-12) =>
-  assert.ok(Math.abs(actual - expected) < tolerance, `${message}: ${actual}, expected ${expected}`);
 
 /** The open projects of places; the root project has no light. */
 const placeProjects = (engine, plant) => engine.openProjects(plant).filter((project) => project.light !== null);
@@ -26,15 +23,6 @@ function records(engine, plant, species) {
   const end = engine.poseLeaves(plant, species, 1, 0, out, 0);
   return [...out.subarray(0, 16 * end)];
 }
-
-/** Throws unless a step moved exactly what it returns. */
-function checkBooks(engine, plant, before, result, water, what) {
-  close(plant.water, before.water + water - result.waterUsed - result.waterLost, `${what}: water`, 1e-12);
-  close(engine.plantEnergy(plant), before.energy + result.energyMade - result.energyUsed - result.energyLost,
-    `${what}: energy`, 1e-11);
-  assert.ok(plant.water >= 0 && plant.energy >= 0, `${what}: holds ${plant.water} and ${plant.energy}`);
-}
-const held = (engine, plant) => ({ water: plant.water, energy: engine.plantEnergy(plant) });
 
 test('the same seed and feeding give the same plant, other seeds other plants', async () => {
   const engine = await loadEngine();
@@ -918,13 +906,16 @@ test('symbols after an emptied shoot stay with their own shoot, and its side sho
     [[0, 0, 1, 1], [2, 0.02, 1, 1]]);
 });
 
-/** Throws unless every slot is held by one living leaf or open project, the root's included, or is free. Returns the number of slots. */
+/**
+ * Throws unless every slot is held by one living leaf or open project, the root's and the seed's included, or is free.
+ * Returns the number of slots.
+ */
 function checkSlots(engine, plant, what) {
   const count = plant.blades.length / engine.BLADE_STRIDE;
   const used = [
     ...livingLeaves(plant).map((leaf) => leaf.slot),
     ...plant.symbols.filter((s) => s.project).map((s) => s.project.slot),
-    ...(plant.root === null ? [] : [plant.root.slot]),
+    ...[plant.root, plant.seed].flatMap((own) => (own === null ? [] : [own.slot])),
     ...plant.freeSlots,
   ];
   assert.equal(used.length, count, `${what}: ${used.length} uses of ${count} slots`);
@@ -955,6 +946,22 @@ test('string and slots stay bounded over ten minutes of alternating feeding and 
     assert.equal(plant.dead, false, `seed ${seed} died`);
     assert.ok(longest[1] < 300 && longest[1] < 1.3 * longest[0], `seed ${seed}: longest ${longest}`);
   }
+});
+
+test('a seed holds its slot while it is paid and once ripe, and releasing it frees the slot', async () => {
+  const engine = await loadEngine();
+  const species = makeSpecies({ seedWorth: 3.6 });
+  const { plant, bed } = sow(engine, species);
+  let released = 0;
+  for (let i = 0; i < 60 * 6; i++) {
+    feed(engine, plant, species, bed);
+    checkSlots(engine, plant, `step ${i}`);
+    if (!engine.hasRipeSeed(plant)) continue;
+    engine.releaseSeed(plant);
+    checkSlots(engine, plant, `release at step ${i}`);
+    released++;
+  }
+  assert.ok(released > 0, 'no seed was paid');
 });
 
 test('stepPlant rejects amounts it cannot use', async () => {

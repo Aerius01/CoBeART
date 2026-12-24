@@ -2,8 +2,8 @@
 // seed is ripe: it waits on the plant, takes no more, and keeps the next one from opening until releaseSeed takes it.
 // Where it lands is the simulation's business. Pure module apart from the plant it changes.
 
-import { FIRST_UNIT_WORTH, closeProject, openOwnProject } from './roots.mjs';
-import { PAID, SIZE, VALUE_STRIDE } from './slots.mjs';
+import { FIRST_UNIT_WORTH } from './roots.mjs';
+import { PAID, SIZE, VALUE_STRIDE, closeProject, openOwnProject } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./plant.mjs').Plant} Plant */

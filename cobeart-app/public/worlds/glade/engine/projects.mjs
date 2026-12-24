@@ -7,9 +7,9 @@ import { nextFloat } from '../sim/rng.mjs';
 import { MATURE_AGE } from './blade.mjs';
 import { payProjects, presentValues, projectReturn, yieldWorth } from './economy.mjs';
 import { BLADE_STRIDE, caughtArea, fullLeafArea, placeBlade, takenFromOwn } from './light.mjs';
-import { ROOT_PHYLLOCHRONS, closeProject, rootWorth, startRoot } from './roots.mjs';
+import { ROOT_PHYLLOCHRONS, rootWorth, startRoot } from './roots.mjs';
 import { hasRipeSeed, startSeed } from './seeds.mjs';
-import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, takeSlot } from './slots.mjs';
+import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, closeProject, takeSlot } from './slots.mjs';
 import { longestSheath } from './string.mjs';
 import { SpeciesError, checkBuild, checkSymbols } from './species.mjs';
 
@@ -26,7 +26,7 @@ export const SHARE_TOLERANCE = 1e-9;
 /**
  * What `invest` reads of a valued project: a payable offer, where its numbers lie, and what to build of it.
  * @typedef {import('./economy.mjs').Offer & {slot: number,
- *   target: SpeciesSymbol | import('./roots.mjs').PlantProject}} PlantOffer
+ *   target: SpeciesSymbol | import('./slots.mjs').PlantProject}} PlantOffer
  */
 
 /**

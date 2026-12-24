@@ -1,4 +1,6 @@
-// A small grass-like species, the ground and light around one plant, and the drivers the engine tests share.
+// A small grass-like species, the ground and light around one plant, and the drivers and checks the engine tests
+// share.
+const assert = require('node:assert/strict');
 
 const loadEngine = async () => ({
   ...await import('../../public/worlds/glade/engine/species.mjs'),
@@ -158,10 +160,25 @@ function expectedPrices(engine, species, { water, energy, income, inflow, units 
   };
 }
 
+/** Throws unless `actual` is within `tolerance` of `expected`. */
+const close = (actual, expected, message, tolerance = 1e-12) =>
+  assert.ok(Math.abs(actual - expected) < tolerance, `${message}: ${actual}, expected ${expected}`);
+
+/** What checkBooks compares a plant with, taken before the step. */
+const held = (engine, plant) => ({ water: plant.water, energy: engine.plantEnergy(plant) });
+
+/** Throws unless a step that took `water` moved exactly what it returns. */
+function checkBooks(engine, plant, before, result, water, what) {
+  close(plant.water, before.water + water - result.waterUsed - result.waterLost, `${what}: water`, 1e-12);
+  close(engine.plantEnergy(plant), before.energy + result.energyMade - result.energyUsed - result.energyLost,
+    `${what}: energy`, 1e-11);
+  assert.ok(plant.water >= 0 && plant.energy >= 0, `${what}: holds ${plant.water} and ${plant.energy}`);
+}
+
 const allLeaves = (plant) => plant.shoots.flatMap((shoot) => shoot.leaves);
 const livingLeaves = (plant) => allLeaves(plant).filter((leaf) => leaf.death === null);
 
 module.exports = {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves, expectedPrices,
+  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks,
 };

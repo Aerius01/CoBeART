@@ -15,9 +15,9 @@ import { snapshotPose } from './pose.mjs';
 import {
   SHARE_TOLERANCE, drawFrom, invest, loseOwnProjects, openProjects, startProjects, valueProjects,
 } from './projects.mjs';
-import { FIRST_UNIT_WORTH, closeProject, growRoot, loseRoots, uptakeOf } from './roots.mjs';
+import { FIRST_UNIT_WORTH, growRoot, loseRoots, uptakeOf } from './roots.mjs';
 import { bodyWorth } from './seeds.mjs';
-import { GROWN, SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
+import { GROWN, SIZE, VALUE_STRIDE, closeProject, releaseSlot, takeSlot } from './slots.mjs';
 import {
   dropEmptyShoots, formatString, indexShoots, isAlive, longestSheath, speciesSymbolsAfter,
 } from './string.mjs';
@@ -60,9 +60,9 @@ const TIME_TOLERANCE = 1e-9;
  * @property {number} energy stored
  * @property {number} units root units; 0 once dead
  * @property {number} rootEnergy energy paid into the roots it has, the first unit's worth included
- * @property {import('./roots.mjs').PlantProject | null} root the open root project; null before the first step, after a
+ * @property {import('./slots.mjs').PlantProject | null} root the open root project; null before the first step, after a
  *   unit is finished until the next step, and once dead
- * @property {import('./roots.mjs').PlantProject | null} seed the seed it pays for or, ripe, waits to release; null
+ * @property {import('./slots.mjs').PlantProject | null} seed the seed it pays for or, ripe, waits to release; null
  *   before the first step, after a release until the next step, and once dead. None opens while seeds are worth nothing
  * @property {number} inflow water per s it took in lately, smoothed over its steps
  * @property {number} income energy per s it made in the last step

@@ -3,12 +3,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  L, loadEngine, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves,
+  L, loadEngine, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves, close, held, checkBooks,
 } = require('./helpers/glade-engine-species.js');
 const { loadSim, addPlant, presetWith, follow } = require('./helpers/glade-sim');
-
-const close = (actual, expected, message, tolerance = 1e-12) =>
-  assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual}, expected ${expected}`);
 
 const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 /** A 1 x 1 m arena of 20 x 20 cells. */
@@ -20,7 +17,8 @@ const rootOf = (engine, plant) => engine.openProjects(plant).find((project) => p
 
 /** A plant of one leaf that can grow nothing but roots, with no water stored: scarce enough to make a root pay. */
 function rootedPlant(engine, values = {}) {
-  const species = fixedSpecies([MAIN, L()], { uptake: 0.055, rootUpkeep: 0.02, extinction: 0, seedWater: 0, ...values });
+  const defaults = { uptake: 0.055, rootUpkeep: 0.02, extinction: 0, seedWater: 0 };
+  const species = fixedSpecies([MAIN, L()], { ...defaults, ...values });
   return { species, plant: engine.createPlant(species, 1), bed: createBed(engine, species) };
 }
 
@@ -28,7 +26,7 @@ function rootedPlant(engine, values = {}) {
 const watered = (engine, { plant, species, bed }, supply, supplyOneMore, dt = 0.1) => {
   const { flows } = species.organs.leaf;
   const water = (flows.water + flows.photoWater) * dt;
-  return step(engine, plant, species, bed, { water, supply, supplyOneMore, dt });
+  return { ...step(engine, plant, species, bed, { water, supply, supplyOneMore, dt }), water };
 };
 
 test('the root project returns the water one more unit brings, less its upkeep, and is paid into a unit', async () => {
@@ -44,10 +42,9 @@ test('the root project returns the water one more unit brings, less its upkeep, 
   while (plant.units === 1 && steps < 200) {
     steps++;
     const paid = rootOf(engine, plant)?.paid ?? 0;
-    const energy = engine.plantEnergy(plant);
+    const before = held(engine, plant);
     const result = watered(engine, set, 0.01, 0.06);
-    const booked = energy + result.energyMade - result.energyUsed - result.energyLost;
-    close(engine.plantEnergy(plant), booked, 'books', 1e-11);
+    checkBooks(engine, plant, before, result, result.water, `step ${steps}`);
     assert.equal(result.births, 0);
     const root = rootOf(engine, plant);
     if (root === undefined) break;
@@ -63,7 +60,8 @@ test('the root project returns the water one more unit brings, less its upkeep, 
     if (root.paid > 0) partly++;
   }
   assert.equal(plant.units, 2);
-  assert.ok(partly > 1 && steps === Math.ceil(3 * species.phyllochron_s / 0.1), `paid over ${partly} of ${steps} steps`);
+  assert.ok(partly > 1 && steps === Math.ceil(3 * species.phyllochron_s / 0.1),
+    `paid over ${partly} of ${steps} steps`);
   close(plant.rootEnergy, 9, 'energy in the roots');
   assert.equal(plant.root, null);
   watered(engine, set, 0.01, 0.06);
@@ -89,10 +87,9 @@ test('a root project keeps its cost, and a change of cost_power moves no energy'
   assert.equal(rootOf(engine, set.plant).cost, 8);
   const cheap = { ...set, species: { ...set.species, roots: { ...set.species.roots, cost_power: 1 } } };
   for (let k = 0; k < 100 && set.plant.units === 1; k++) {
-    const energy = engine.plantEnergy(set.plant);
+    const before = held(engine, set.plant);
     const result = watered(engine, cheap, 0.01, 0.06);
-    close(engine.plantEnergy(set.plant), energy + result.energyMade - result.energyUsed - result.energyLost, 'books',
-      1e-11);
+    checkBooks(engine, set.plant, before, result, result.water, `cheap step ${k}`);
     if (set.plant.units === 1) assert.equal(rootOf(engine, set.plant).cost, 8);
   }
   close(set.plant.rootEnergy, 9, 'the unit cost what it was opened with');
@@ -108,10 +105,9 @@ test('an unpaid root takes the cost of the present values at the next step, a pa
   /** A step with `cost_power`, on ground where one unit more brings `more`; no energy moves but what it books. */
   const at = (costPower, more) => {
     const of = { ...set, species: { ...species, roots: { ...species.roots, cost_power: costPower } } };
-    const energy = engine.plantEnergy(plant);
+    const before = held(engine, plant);
     const result = watered(engine, of, 0.01, more);
-    const booked = energy + result.energyMade - result.energyUsed - result.energyLost;
-    close(engine.plantEnergy(plant), booked, 'books', 1e-11);
+    checkBooks(engine, plant, before, result, result.water, `cost power ${costPower}, ${more} with one more`);
     const { cost, paid } = rootOf(engine, plant);
     return [cost, paid];
   };
@@ -223,7 +219,7 @@ test('the reached cells are those a search of the whole grid finds, also at the 
   assert.ok(alone > 0);
 });
 
-test('the first unit draws from the four cells around the plant, the others evenly from the cells reached', async () => {
+test('the first unit draws from the four cells around the plant, the others evenly from those reached', async () => {
   const sim = await loadSim();
   const { grid } = sim.createState(sim.defaultParams(), PATCH);
   grid.density.fill(1000);
@@ -319,7 +315,8 @@ test('cells stay with their plants through removal and growth of the pool, and f
 /** A species with other root values every time, the extremes of cost and reach among them. */
 const ROOT_SETS = [
   {}, { root_uptake: 0.5, root_upkeep: 0.08 }, { root_reach_mm: 200, root_cost_power: 1 }, { root_upkeep: 0.5 },
-  { root_reach_mm: 0, root_cost_power: 6 }, { root_uptake: 0.001, root_upkeep: 0 }, { root_uptake: 3, root_cost_power: 2 },
+  { root_reach_mm: 0, root_cost_power: 6 }, { root_uptake: 0.001, root_upkeep: 0 },
+  { root_uptake: 3, root_cost_power: 2 },
 ];
 
 /** Runs the standing glade under a foot and then without, changing the root values every half second. */
@@ -379,21 +376,23 @@ async function scarceSize(density, pinned) {
   return { size: sim.livingSize(state.plants.plant[0]), units: state.plants.units[0] };
 }
 
-test('on scarce water a plant whose units reach further grows larger than one whose units only take faster', async () => {
-  const reaching = await scarceSize(8, false);
-  const taking = await scarceSize(8, true);
-  console.log(`scarce water: ${reaching.size.toFixed(1)} leaves on ${reaching.units} units that reach, ` +
-    `${taking.size.toFixed(1)} on ${taking.units} that do not`);
-  assert.ok(reaching.size > 1.2 * taking.size, `${reaching.size} against ${taking.size}`);
-});
+test('on scarce water a plant whose units reach further grows larger than one whose units only take faster',
+  async () => {
+    const reaching = await scarceSize(8, false);
+    const taking = await scarceSize(8, true);
+    console.log(`scarce water: ${reaching.size.toFixed(1)} leaves on ${reaching.units} units that reach, ` +
+      `${taking.size.toFixed(1)} on ${taking.units} that do not`);
+    assert.ok(reaching.size > 1.2 * taking.size, `${reaching.size} against ${taking.size}`);
+  });
 
 /**
- * Plants with a leaf at the end of each of `shoots` shoots that has an older one below it, under `shade`, one step after
- * their store was set `below` the cap. Returns what the step dropped and the worth of each older leaf.
+ * Plants with a leaf at the end of each of `shoots` shoots that has an older one below it, under `shade`, one step
+ * after their store was set `below` the cap. Returns what the step dropped and the worth of each older leaf.
  */
 function dropUnder(engine, shoots, shade, below) {
   const side = [{ kind: '[' }, shootSymbol(1, [0.3, 0, 0], 0, 0), L(0.8), L(0.6), { kind: ']' }];
-  const species = fixedSpecies([MAIN, L(0.8), L(0.6), ...(shoots === 2 ? side : [])], { seedWater: 0.1, seedEnergy: 15 });
+  const symbols = [MAIN, L(0.8), L(0.6), ...(shoots === 2 ? side : [])];
+  const species = fixedSpecies(symbols, { seedWater: 0.1, seedEnergy: 15 });
   const plant = engine.createPlant(species, 1);
   const bed = createBed(engine, species);
   for (let k = 0; k < 12; k++) feed(engine, plant, species, bed);

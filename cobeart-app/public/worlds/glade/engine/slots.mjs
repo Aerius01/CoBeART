@@ -1,6 +1,6 @@
 // The slots of a plant: the packed layout of `plant.blades` and `plant.values`, one slot per living leaf or open
-// project (plant.mjs says why; a project without a leaf leaves its blade empty), and how a slot is taken and given
-// back. Pure module.
+// project (plant.mjs says why; a project without a leaf leaves its blade empty), how a slot is taken and given back,
+// and how a project of the plant itself, its root or its seed, is opened and closed. Pure module.
 
 import { BLADE_STRIDE } from './light.mjs';
 
@@ -50,4 +50,37 @@ export function takeSlot(plant, size) {
  */
 export function releaseSlot(plant, slot) {
   plant.freeSlots.push(slot);
+}
+
+/**
+ * A project of the plant itself, at no place and without a blade: its root or its seed (seeds.mjs).
+ * @typedef {object} PlantProject
+ * @property {string} action
+ * @property {number} slot of its packed numbers in the plant; its cost is fixed from the first payment on
+ */
+
+/**
+ * Opens a project of the plant itself at `cost` if it has none. One that nothing is paid into takes `cost` anew.
+ * @param {Plant} plant changed in place
+ * @param {PlantProject | null} project the plant's open one of this `action`
+ * @param {string} action
+ * @param {number} cost the present one, in energy
+ * @returns {PlantProject} which its owner must keep
+ */
+export function openOwnProject(plant, project, action, cost) {
+  if (project === null) return { action, slot: takeSlot(plant, cost) };
+  const o = project.slot * VALUE_STRIDE;
+  if (plant.values[o + PAID] === 0) plant.values[o + SIZE] = cost;
+  return project;
+}
+
+/**
+ * Gives up what a project holds and its slot.
+ * @param {Plant} plant changed in place
+ * @param {{slot: number}} project which its owner must forget
+ * @returns {number} the energy paid into it
+ */
+export function closeProject(plant, { slot }) {
+  releaseSlot(plant, slot);
+  return plant.values[slot * VALUE_STRIDE + PAID];
 }

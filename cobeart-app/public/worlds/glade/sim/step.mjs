@@ -94,7 +94,7 @@ export function totalPlantWater(state) {
 }
 
 /**
- * The energy in the plants: stores, living leaves and the paid parts of open projects.
+ * The sum of plantEnergy over the plants.
  * @param {import('./state.mjs').GladeState} state
  * @returns {number} full-size leaves
  */

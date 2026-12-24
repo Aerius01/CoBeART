@@ -3,12 +3,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  L, DT, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves,
+  L, DT, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves, close, held,
+  checkBooks,
 } = require('./helpers/glade-engine-species.js');
 const { loadSim, presetWith, follow } = require('./helpers/glade-sim');
-
-const close = (actual, expected, message, tolerance = 1e-12) =>
-  assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual}, expected ${expected}`);
 
 const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 const seedsOf = (engine, plant) => engine.openProjects(plant).filter(({ action }) => action === 'seed');
@@ -34,10 +32,9 @@ test('a seed costs all its seedling holds, returns its worth, is paid over a phy
   let steps = 0;
   while (!engine.hasRipeSeed(plant)) {
     const paid = seedOf(engine, plant)?.paid ?? 0;
-    const energy = engine.plantEnergy(plant);
+    const before = held(engine, plant);
     const result = feed(engine, plant, species, bed, 1, dt);
-    const booked = energy + result.energyMade - result.energyUsed - result.energyLost;
-    close(engine.plantEnergy(plant), booked, 'books', 1e-11);
+    checkBooks(engine, plant, before, result, result.water, `step ${steps}`);
     const seed = seedOf(engine, plant);
     assert.deepEqual([seed.cost, seed.light], [PRICE, null]);
     close(seed.ratio, 3.6 / ((PRICE - paid) * plant.prices.energy.value), `return with ${paid} paid`);
@@ -121,10 +118,9 @@ test('an unpaid seed takes the cost of the present values at the next step, a pa
   /** A step with a seedling store of `store` and seeds worth `worth`; no energy moves but what it books. */
   const at = (store, worth) => {
     const of = { ...species, seedling: { ...species.seedling, energy: store }, seeds: { ...species.seeds, worth } };
-    const energy = engine.plantEnergy(plant);
+    const before = held(engine, plant);
     const result = feed(engine, plant, of, bed);
-    const booked = energy + result.energyMade - result.energyUsed - result.energyLost;
-    close(engine.plantEnergy(plant), booked, 'books', 1e-11);
+    checkBooks(engine, plant, before, result, result.water, `store ${store}, worth ${worth}`);
     const { cost, paid } = seedOf(engine, plant);
     return [cost, paid];
   };

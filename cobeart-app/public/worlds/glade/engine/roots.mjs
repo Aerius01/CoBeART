@@ -1,47 +1,14 @@
 // A plant's roots (GM14, GM31, GM33): invisible units that raise how fast it takes up water and widen the ground it
 // draws from. The engine knows no ground cells; the simulation says what the ground can supply. One root project is
-// open at a time. Pure module apart from the plant it changes.
+// open at a time, kept in a slot (slots.mjs). Pure module apart from the plant it changes.
 
 import { presentValues } from './economy.mjs';
-import { PAID, SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
+import { closeProject, openOwnProject } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./economy.mjs').Prices} Prices */
 /** @typedef {import('./plant.mjs').Plant} Plant */
 /** @typedef {import('./plant.mjs').Surroundings} Surroundings */
-
-/**
- * A project of the plant itself, at no place and without a blade: its root or its seed (seeds.mjs).
- * @typedef {object} PlantProject
- * @property {string} action
- * @property {number} slot of its packed numbers in the plant; its cost is fixed from the first payment on
- */
-
-/**
- * Opens a project of the plant itself at `cost` if it has none. One that nothing is paid into takes `cost` anew.
- * @param {Plant} plant changed in place
- * @param {PlantProject | null} project the plant's open one of this `action`
- * @param {string} action
- * @param {number} cost the present one, in energy
- * @returns {PlantProject} which its owner must keep
- */
-export function openOwnProject(plant, project, action, cost) {
-  if (project === null) return { action, slot: takeSlot(plant, cost) };
-  const o = project.slot * VALUE_STRIDE;
-  if (plant.values[o + PAID] === 0) plant.values[o + SIZE] = cost;
-  return project;
-}
-
-/**
- * Gives up what a project holds and its slot.
- * @param {Plant} plant changed in place
- * @param {{slot: number}} project which its owner must forget
- * @returns {number} the energy paid into it
- */
-export function closeProject(plant, { slot }) {
-  releaseSlot(plant, slot);
-  return plant.values[slot * VALUE_STRIDE + PAID];
-}
 
 /** Energy the unit a plant starts with is worth. */
 export const FIRST_UNIT_WORTH = 1;

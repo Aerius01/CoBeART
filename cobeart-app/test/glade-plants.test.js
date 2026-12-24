@@ -154,6 +154,36 @@ test('a need above the uptake is asked only up to it', async () => {
   near(held[0], absorbOf(t), 'taken');
 });
 
+test('a plant of several units draws their uptake, from the cells around it and those its units reach', async () => {
+  const t = await setup(NO_ENGINE_STEP);
+  const { sim, state, species } = t;
+  // Off the centre of a cell, so that the first unit draws from four.
+  t.add(240, 260);
+  const pool = state.plants;
+  Object.assign(pool.plant[0], { units: 4, rootEnergy: 4 });
+  pool.units[0] = 4;
+  const { cells, near: reached } = sim.findReach(state.grid, 240, 260, species.roots.reach_mm, 4);
+  const bil = sim.createBilinear();
+  sim.bilinear(state.grid, 240, 260, bil);
+  const expected = new Set([...bil.index, ...cells.subarray(0, reached)]);
+  assert.ok(cells.some((c) => !expected.has(c)), 'one unit more would reach further');
+  /** Feeds from full ground with the plant's `need` and nothing stored; returns the cells that changed. */
+  const drawn = (need) => {
+    pool.need[0] = need;
+    pool.water[0] = 0;
+    pool.held[0] = 0;
+    pool.owed[0] = 0;
+    state.grid.density.fill(1e6);
+    t.feed();
+    return new Set(Array.from(state.grid.density.keys()).filter((c) => state.grid.density[c] !== 1e6));
+  };
+  const most = 4 * absorbOf(t);
+  assert.deepEqual(drawn(0), expected, 'for the reserve');
+  near(pool.held[0], Math.min(most, species.water.reserve_max), 'held for the reserve');
+  assert.deepEqual(drawn(100), expected, 'for the need');
+  near(pool.held[0], most, 'held for the need');
+});
+
 test('an engine step gets all that was held and the time owed, and the pool is re-read from the plant', async () => {
   const t = await setup();
   const { state, sim } = t;
@@ -176,7 +206,7 @@ test('an engine step gets all that was held and the time owed, and the pool is r
 });
 
 test('the supply is the uptake of the units, or what lies in the cells they reach over the horizon', async () => {
-  const t = await setup({ grass: { horizon_s: 3, root_uptake: 0.1, root_reach_mm: 56 } });
+  const t = await setup({ grass: { horizon_s: 5, root_uptake: 0.1, root_reach_mm: 56 } });
   const { sim, state, species } = t;
   const { horizon_s: horizon } = species.decisions;
   t.add(225, 225);

@@ -3,6 +3,7 @@
 
 /** @typedef {{value: number, interest: number}} Price worth of a unit now, and the discount rate of its future, 1/s */
 /** @typedef {{energy: Price, water: Price}} Prices */
+/** @typedef {{perEnergy: number, perWater: number}} PresentValues of an endless flow of one unit per second */
 /**
  * @typedef {object} LeafFlows per second of a full-size leaf
  * @property {number} income energy made in full light
@@ -40,18 +41,26 @@ export function price(x, deadly, floor, rates) {
 export const delayFactor = (interest, delay) => (1 + interest) ** -delay;
 
 /**
- * Present value of a leaf: its yield for ever from `delay` on, each flow priced and discounted by its own resource.
- * Photosynthesis counts only if it pays.
+ * What a flow of one unit per second is worth now if it starts `delay` seconds from now and never ends.
  * @param {Prices} prices
+ * @param {number} delay s
+ * @returns {PresentValues}
+ */
+export const presentValues = ({ energy, water }, delay) => ({
+  perEnergy: (energy.value / energy.interest) * delayFactor(energy.interest, delay),
+  perWater: (water.value / water.interest) * delayFactor(water.interest, delay),
+});
+
+/**
+ * Present value of a leaf: its yield for ever, each flow priced and discounted by its own resource. Photosynthesis
+ * counts only if it pays.
+ * @param {PresentValues} worth of the flows from the moment the leaf starts to yield
  * @param {LeafFlows} flows
  * @param {number} light what it catches less what it takes from its own plant, in fully lit full-size leaves
  * @param {number} size leaf area in full-size leaves
- * @param {number} delay s until it yields
  * @returns {number}
  */
-export function leafWorth({ energy, water }, flows, light, size, delay) {
-  const perEnergy = (energy.value / energy.interest) * delayFactor(energy.interest, delay);
-  const perWater = (water.value / water.interest) * delayFactor(water.interest, delay);
+export function yieldWorth({ perEnergy, perWater }, flows, light, size) {
   const photo = perEnergy * flows.income * light - perWater * flows.photoWater * size;
   return Math.max(0, photo) - perEnergy * flows.upkeep * size - perWater * flows.water * size;
 }

@@ -7,7 +7,7 @@
 
 import { seedRng } from '../sim/rng.mjs';
 import { MATURE_AGE } from './blade.mjs';
-import { leafWorth, price } from './economy.mjs';
+import { presentValues, price, yieldWorth } from './economy.mjs';
 import {
   addBlade, bladeArea, caughtByOwn, createBlade, fillOwn, fullLeafArea, placeBlade, removeBlade, takenFromOwn,
 } from './light.mjs';
@@ -492,6 +492,7 @@ function dropLeaves(plant, species, around, prices, books) {
   const { flows } = species.organs.leaf;
   const { values, index: { leaves, slots, starts } } = plant;
   const full = fullLeafArea(place.mmPerModelMetre);
+  const worth = presentValues(prices, 0);
   const unseen = plant.clock - plant.lastClock;
   const dropped = [];
   for (let s = 0; s < starts.length - 1; s++) {
@@ -500,7 +501,7 @@ function dropLeaves(plant, species, around, prices, books) {
     const size = values[slots[oldest] * VALUE_STRIDE + SIZE];
     const light = potential[oldest] - takenFromOwn(own, map, blades[oldest], oldest) / full;
     const back = species.decisions.recover_share * size * prices.energy.value;
-    if (leafWorth(prices, flows, light, size, 0) < back && leaves[oldest].birth < unseen) dropped.push(leaves[oldest]);
+    if (yieldWorth(worth, flows, light, size) < back && leaves[oldest].birth < unseen) dropped.push(leaves[oldest]);
   }
   if (dropped.length === 0) return;
   const removed = new Set();

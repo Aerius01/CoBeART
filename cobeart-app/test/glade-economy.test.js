@@ -21,12 +21,12 @@ test('price and delayFactor equal the reference', async () => {
   for (const [interest, delay, factor] of fixture.delays) close(delayFactor(interest, delay), factor, `delay ${delay}`);
 });
 
-test('leafWorth equals the reference', async () => {
-  const { leafWorth } = await load();
+test('presentValues and yieldWorth together equal the reference', async () => {
+  const { presentValues, yieldWorth } = await load();
   for (const [preset, eValue, eInterest, wValue, wInterest, light, size, row] of fixture.worths) {
     const prices = { energy: { value: eValue, interest: eInterest }, water: { value: wValue, interest: wInterest } };
     fixture.delayList.forEach((delay, i) => close(
-      leafWorth(prices, fixture.presets[preset].flows, light, size, delay), row[i],
+      yieldWorth(presentValues(prices, delay), fixture.presets[preset].flows, light, size), row[i],
       `${preset} light ${light} size ${size} delay ${delay}`));
   }
 });
@@ -77,10 +77,10 @@ test('a scarcer resource is never worth less and never has a lower interest', as
 // Only where nothing is discounted at another rate than the yield: a cost that falls faster than the income would let
 // the net rise for a while.
 test('a later yield is never worth more', async () => {
-  const { leafWorth } = await load();
+  const { presentValues, yieldWorth } = await load();
   const delays = Array.from({ length: 51 }, (_, i) => i / 5);
   const assertFalling = (prices, flows, light, size) => {
-    const series = delays.map((delay) => leafWorth(prices, flows, light, size, delay));
+    const series = delays.map((delay) => yieldWorth(presentValues(prices, delay), flows, light, size));
     for (let i = 1; i < series.length; i++) {
       if (series[0] > 0) assert.ok(series[i] <= series[i - 1], `light ${light} size ${size} delay ${delays[i]}`);
     }

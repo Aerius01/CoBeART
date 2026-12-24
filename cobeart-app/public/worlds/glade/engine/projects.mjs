@@ -3,7 +3,7 @@
 
 import { nextFloat } from '../sim/rng.mjs';
 import { MATURE_AGE } from './blade.mjs';
-import { leafWorth, payProjects, projectReturn } from './economy.mjs';
+import { payProjects, presentValues, projectReturn, yieldWorth } from './economy.mjs';
 import { caughtArea, createBlade, fullLeafArea, placeBlade, takenFromOwn } from './light.mjs';
 import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, loadBlade, storeBlade, takeSlot } from './slots.mjs';
 import { longestSheath } from './string.mjs';
@@ -121,6 +121,9 @@ export function valueProjects(plant, species, around, prices) {
   const { values, index: { projectSlots } } = plant;
   offers.length = 0;
   let worthy = false;
+  /** @type {import('./economy.mjs').PresentValues} */
+  let worth;
+  let worthDelay = NaN;
   for (let i = 0; i < projectSlots.length; i++) {
     if (i === offerPool.length) offerPool.push({ ratio: 0.5, left: 0.5, rate: 0.5 });
     const offer = offerPool[i];
@@ -131,12 +134,17 @@ export function valueProjects(plant, species, around, prices) {
     offer.left = cost - values[o + PAID];
     offer.rate = cost / phyllochron;
     const delay = offer.left / offer.rate + reference.elongation_age * phyllochron;
+    // Most projects are unpaid and share one delay, and the powers in the discount are slow.
+    if (delay !== worthDelay) {
+      worth = presentValues(prices, delay);
+      worthDelay = delay;
+    }
     // Most projects are not worth paying even if they shaded no leaf of the plant. That is quick to see.
     let light = caughtArea(map, oneBlade, false) / full;
-    offer.ratio = projectReturn(leafWorth(prices, flows, light, cost, delay), offer.left, prices.energy.value);
+    offer.ratio = projectReturn(yieldWorth(worth, flows, light, cost), offer.left, prices.energy.value);
     if (offer.ratio > 1) {
       light = addedLight(around, oneBlade);
-      offer.ratio = projectReturn(leafWorth(prices, flows, light, cost, delay), offer.left, prices.energy.value);
+      offer.ratio = projectReturn(yieldWorth(worth, flows, light, cost), offer.left, prices.energy.value);
     }
     if (offer.ratio > 1) worthy = true;
     values[o + RATIO] = offer.ratio;

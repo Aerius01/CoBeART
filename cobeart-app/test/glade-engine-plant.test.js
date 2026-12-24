@@ -498,7 +498,7 @@ function checkProjects(engine, plant, species, place, paidBefore, what) {
     const expected = addedLight(engine, map, full, blades, blade);
     // It takes a phyllochron to pay in full, and then until the leaf has unfolded.
     const delay = ((cost - paid) / cost + reference.elongation_age) * phyllochron;
-    const worth = engine.leafWorth(plant.prices, flows, expected, cost, delay);
+    const worth = engine.yieldWorth(engine.presentValues(plant.prices, delay), flows, expected, cost);
     const expectedRatio = worth / ((cost - paid) * plant.prices.energy.value);
     if (ratio > 1) {
       close(light, expected, `${what}: light of project ${i}`, 1e-6);
@@ -613,7 +613,7 @@ test('a leaf is dropped once it is worth less than the energy that comes back of
     const light = addedLight(engine, map, engine.fullLeafArea(1000), [younger], older);
     engine.addBlade(map, older);
     const { drops } = feed(engine, plant, species, { map, own, place: bed.place });
-    const worth = engine.leafWorth(plant.prices, flows, light, 0.8, 0);
+    const worth = engine.yieldWorth(engine.presentValues(plant.prices, 0), flows, light, 0.8);
     const recovered = 0.3 * 0.8;
     assert.equal(drops, worth < recovered * plant.prices.energy.value ? 1 : 0, `shade ${shade}: worth ${worth}`);
     seen[drops === 1 ? 'dropped' : 'kept']++;

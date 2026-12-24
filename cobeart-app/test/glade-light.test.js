@@ -217,6 +217,34 @@ test('blade points lie within 10 mm of the reference placement of dev/organ, age
   assert.ok(worst <= 10, `largest deviation ${worst.toFixed(2)} mm`);
 });
 
+/** Steepest shoot, rad, for which the light of a blade is meant to follow its drawing; grass splays at most 0.28. */
+const MAX_SPLAY = 0.8;
+
+test('a blade shows the area the reference mesh of dev/organ shows from above, rolled, open or enclosed', async () => {
+  const { bladePoints, BLADE_POINTS } = await load();
+  const out = new Float64Array(4 * BLADE_POINTS);
+  const compared = { rolled: 0, upright: 0, splayed: 0, enclosed: 0 };
+  for (const { age, enclosing_m, shoot, leaf, area_mm2: drawn } of fixture.cases) {
+    // Beyond MAX_SPLAY a blade that leans back over its shoot is seen edge on, where the curl left out here is most
+    // of what shows. Below age 1 it shows under 4 mm².
+    if (shoot.splay > MAX_SPLAY || age < 1) continue;
+    bladePoints(shoot, leaf, age, enclosing_m, out);
+    const area = 1e6 * out.reduce((sum, value, i) => sum + (i % 4 === 3 ? value : 0), 0);
+    // At age 1 the blade is still mostly rolled. That it shows far less than an open one is what counts there.
+    if (age === 1) {
+      if (shoot.splay > 0.3) continue;
+      near(area, drawn, 0.35 * drawn, `rolled, splay ${shoot.splay}`);
+      compared.rolled++;
+      continue;
+    }
+    near(area, drawn, (shoot.splay === 0 ? 0.1 : 0.15) * drawn, `age ${age}, splay ${shoot.splay}, mm²`);
+    if (drawn === 0) continue;
+    compared[shoot.splay === 0 ? 'upright' : 'splayed']++;
+    if (enclosing_m > leaf.sheath_m) compared.enclosed++;
+  }
+  assert.ok(Object.values(compared).every((count) => count >= 3), JSON.stringify(compared));
+});
+
 test('an enclosed blade is shortened, its area by the square of the free share', async () => {
   const { bladePoints, BLADE_POINTS } = await load();
   const shoot = { base: [0, 0, 0], azimuth: 0, splay: 0 };

@@ -6,7 +6,10 @@
 /** @typedef {import('./species.mjs').Leaf} Leaf */
 
 export const BLADE_POINTS = 4;
-/** Age in phyllochrons from which a leaf's shape no longer changes. */
+/**
+ * Age in phyllochrons from which the light map takes a leaf's shape as final. The blade's start on the sheath's wrap
+ * still moves outward until about age 7, by under 1 mm.
+ */
 export const MATURE_AGE = 3;
 
 const BLADE_M = 0.2;

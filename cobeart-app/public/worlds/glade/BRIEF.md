@@ -4,7 +4,7 @@ Living document for the Glade world. Update it as decisions are made; record eac
 
 ## Vision
 
-Vegetation grows around a performer's feet. A foot carries a field that waters the floor. Plants sprout where the ground is wet, drink from it, and make their own energy from light, which they spend on leaves. Walking leaves a short-lived trail of growth that withers once the ground is dry. Standing still saturates the ground, and the growth blooms outward into a glade that keeps widening slowly while the foot stays. The two behaviours are two parameter sets of one model, the `walking` and `standing` presets, switched by the operator (GL 5 grill G35).
+Vegetation grows around a performer's feet. A foot carries a field that waters the floor. Plants sprout where the ground is wet, drink from it, and make their own energy from light, which they spend on leaves, roots and seeds. Walking leaves a short-lived trail of growth that withers once the ground is dry. Standing still saturates the ground, and the growth blooms outward into a glade that keeps widening slowly while the foot stays. The two behaviours are two parameter sets of one model, the `walking` and `standing` presets, switched by the operator (GL 5 grill G35).
 
 ## Scope
 
@@ -87,12 +87,12 @@ Per step, in order:
 
 ### 3. Plants
 
-Each plant grows live, organ by organ, from the rules of its species (GE1 to GE50, local archive `implementation/glade/archive/ENGINE_ROADMAP.md`) and by its own economy of water, light and energy (GM1 to GM27, `ROADMAP.md`). One species so far: grass, whose only organ is a leaf. A plant is a position, an `id` (birth order, also the age priority), a `seed` that also sets its rotation and size, and a living engine plant: its string of symbols (shoots, leaves, buds, tips), a store of water and a store of energy.
+Each plant grows live, organ by organ, from the rules of its species (GE1 to GE50, local archive `implementation/glade/archive/ENGINE_ROADMAP.md`) and by its own economy of water, light and energy (GM1 to GM33, `ROADMAP.md`). One species so far: grass, whose only organ is a leaf. A plant is a position, an `id` (birth order, also the age priority), a `seed` that also sets its rotation and size, and a living engine plant: its string of symbols (shoots, leaves, buds, tips), its root units, a store of water and a store of energy.
 
 **Two resources and one condition:**
 - **Water** comes from the ground, so from the foot: the performer's only influence. Every living leaf uses it all the time.
 - **Light** falls evenly from straight above and is not stored. A leaf gets what the leaves above it let through, `exp(-extinction * leaf area above)`.
-- **Energy** is made by leaves from light (photosynthesis) and pays for new leaves and for a little upkeep. It is counted in full-size leaves: 1 is what one costs. Seedlings start with a store of 2 that comes from nowhere.
+- **Energy** is made by leaves from light (photosynthesis) and pays for new leaves, roots and seeds, and for a little upkeep of leaves and roots. It is counted in full-size leaves: 1 is what one costs. A seedling starts with a store of 2 (`seed_store`), which its parent has paid, or which comes from nowhere if it was sown automatically.
 
 **Light map** (`engine/light.mjs`): columns of 25 x 25 mm with 24 layers of 30 mm. Each blade counts as 4 points with the area it shows from above, where the renderer draws it (`engine/blade.mjs`; wind and wilting left out). Areas are whole numbers, so a leaf that goes takes its shade with it exactly.
 
@@ -101,22 +101,30 @@ Each plant grows live, organ by organ, from the rules of its species (GE1 to GE5
 2. **Water:** every leaf takes what it always needs, youngest first. Photosynthesis costs extra water in standing (`photo_share`), and a leaf skips it when it is not worth that or when the energy store is full (`energy_cap`).
 3. **Upkeep** in energy.
 4. **Starving:** in each shoot short of water, the oldest leaf wilts for good, over `wilt_water_s` without any; without energy, over `wilt_energy_s`. The shoot leans.
-5. **Dropping:** the oldest leaf of a shoot is dropped when keeping it is worth less than the share of its cost that comes back (`recover_share`), mostly because newer leaves shade it. It stops counting at once, then wilts and fades without leaning its shoot. A shoot keeps its last leaf.
-6. **Projects:** every place that can grow holds one project, a next leaf or a side shoot. When it starts it compares `candidates` positions and keeps the one that adds the most light. A project's return is the discounted future yield of its leaf over what is left to pay. Projects with a return above 1 are paid in parts, the best first, each taking at least one phyllochron. A finished one becomes a leaf that extends by itself.
+5. **Dropping:** the oldest leaf of a shoot is dropped when keeping it is worth less than the share of its cost that comes back (`recover_share`, as far as the store can take it), mostly because newer leaves shade it. It stops counting at once, then wilts and fades without leaning its shoot. A shoot keeps its last leaf.
+6. **Projects:** every place that can grow holds one project, a next leaf or a side shoot. When it starts it compares `candidates` positions and keeps the one that adds the most light. A project's return is the discounted future yield of its leaf over what is left to pay. Projects with a return above 1 are paid in parts, the best first, each taking at least one phyllochron. A finished one becomes a leaf that extends by itself. Two more projects belong to the plant itself, its next root unit and its next seed; they compete for the same energy.
 
-A plant stops growing when no project is worth its price: its own leaves and its neighbours' shade each other, or water is dear. There is no stated maximum size. A lone plant ends at about 15 full-size leaves, one in the middle of a glade at about 12.
+A plant stops growing when no project is worth its price: its own leaves and its neighbours' shade each other, or water is dear. There is no stated maximum size. A lone plant ends at 12 to 17 full-size leaves, one in the middle of a glade at about 11.
+
+**Roots** (GM14, `engine/roots.mjs`) are not drawn. A plant starts with one unit. Each unit adds uptake (`root_uptake`) and area to draw from: n units reach `root_reach_mm * sqrt(n)`, in mm of ground whatever the plant's drawn size (GM31). Unit n costs `n ^ root_cost_power`, so root systems stay small, at 2 to 3 units. The return of the next unit is the extra water the ground could give it, less its upkeep.
+
+**Seeds** (GM15, `engine/seeds.mjs`): a seed costs all that its seedling will hold, its first leaf, first root and store. Its return is `seed_worth` over what is left to pay. A paid seed is ripe: it waits on the plant, not drawn, and keeps the next one from starting. Where it lands is in section 4.
 
 **Death:** a plant dies with its last leaf and is removed once that leaf has faded. Until then it takes nothing and still blocks seeds.
 
-**Drinking** (GE48): every simulation step, in two passes over the plants, oldest first, each drawing from the four nearest cells by bilinear weights at the place where the plant was sown (GE46):
+**Drinking** (GE48): every simulation step, in two passes over the plants, oldest first, at the place where the plant was sown (GE46). The first root unit's share comes from the four nearest cells by bilinear weights, the others' evenly from the cells their roots reach:
 1. what its living leaves need;
-2. what fills its store, up to `absorb_max` per second in all.
+2. what fills its store, up to `root_uptake` per unit and second in all.
 
 A drying patch therefore thins out from the young fringe while older plants hold on. What a plant draws is held for it until its next decision. The result is deterministic, and both water and energy are booked: after every step, what ground and plants hold has changed by exactly what came in and went out.
 
-### 4. Spawning
+### 4. Seeds and spawning
 
-Spawning runs after the plant exchange, so a new plant first drinks on the next step.
+Both run after the plant exchange, so a new plant first drinks on the next step. The plants' own seeds come first, then the automatic ones, which are the founders (GM17).
+
+**Plants' seeds** (GM33): at each of its decisions a plant with a ripe seed tries one place, uniform over the disc of radius `seed_range_mm` around it. Outside the arena, on ground at or below `water_spawn_min`, too close to another plant or in a cell that cannot pay, the try fails and costs nothing. Otherwise the seedling takes root and holds exactly what its parent paid (GM32). In standing, about four of five plants come from such seeds.
+
+**Automatic seeds:**
 
 - **Rate:** `lambda` is a density, in spawns per m² per second, so `h` does not change how fast the glade fills. It ramps linearly from 0 at `water_spawn_min` to `lambda_max` at `water_cap`, and stays flat above the cap. The glade's edge therefore shows sparse sprouts thickening towards the core.
 - **Per cell:** each cell spawns as a Poisson process with probability `p = 1 - exp(-lambda(rho) * h^2 * dt)` per step, using the cell's own density, with at most one spawn per cell per step. Cells are visited in a fixed order with a seeded PRNG.
@@ -129,7 +137,7 @@ Spawning runs after the plant exchange, so a new plant first drinks on the next 
 ### Emergent behaviour (expected, to be verified by tuning)
 
 - A walking foot never saturates cells, so it leaves a trail and the glade does not expand.
-- A planted foot saturates the ground beneath it, and the spill pushes growth outward. With walking values (thirsty leaves) the glade settles (simulated at z = 100 mm: about 660 plants, 90% of them within 1.3 m, after 20 s). With standing values (leaves that need a tenth of the water, a ground half-life) it keeps widening, slowing as it grows (simulated on the 6 x 6 m arena: about 3,250 plants after 30 s, 90% within 2.9 m).
+- A planted foot saturates the ground beneath it, and the spill pushes growth outward. With walking values (thirsty leaves) the glade settles (simulated at z = 100 mm: about 720 plants, 90% of them within 1.3 m, after 20 s). With standing values (leaves that need a tenth of the water, a ground half-life) it keeps widening, slowing as it grows (simulated on the 6 x 6 m arena: about 3,500 plants after 30 s, 90% within 3 m).
 - Leaves turn over: new ones above shade old ones below, which are dropped. Plants in the middle of a glade carry fewer leaves than lone ones.
 - Spill reaching the reflecting edge backs up along it and fills inward, giving asymmetric growth near walls and corners.
 - After the foot leaves, plants live on the water left in the ground, which their leaves and the half-life drain, then lose their leaves oldest first. Walking growth is gone within about 20 s, standing growth takes a minute or more. Dense patches run dry sooner than sparse ones and thin out youngest first.
@@ -191,7 +199,7 @@ Spawning runs after the plant exchange, so a new plant first drinks on the next 
 
 ## Parameters
 
-All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `water_input` 3000, `ground_half_life_s` 15, `lambda_max` 150 and the grass values in `GRASS_RATES` (`species/grass.mjs`).
+All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `water_input` 3000, `ground_half_life_s` 15, `lambda_max` 15 and the grass values in `GRASS_RATES` (`species/grass.mjs`).
 
 | Parameter | Role | Start |
 |---|---|---|
@@ -205,7 +213,7 @@ All values are starting guesses, tuned live through the panel (see Runtime). The
 | `D` | background diffusion (mm²/s) | 2,500 |
 | `D_spill` | excess (spill) diffusion (mm²/s) | 100,000 |
 | `water_spawn_min` | spawn threshold (water/m²) | 40 |
-| `lambda_max` | spawn rate at `water_cap` (spawns per m² per second) | 400 |
+| `lambda_max` | rate of automatic seeds at `water_cap` (spawns per m² per second) | 400 |
 | `min_spacing_mm` | minimum distance at which a new plant can take root (mm) | 75 |
 | `plant_scale` | plant size, 1 is real size | 1 |
 | `size_jitter` | per-plant size variation (fraction) | 0.2 |
@@ -298,3 +306,4 @@ All sessions are done. Next: an implementation plan.
 - GG grill and live tuning (GG1 to GG20, local archive `implementation/glade/archive/GRASS_ROADMAP.md`): 3D grass replaces the sprites, so session 5's atlas, halos and frame hysteresis (sessions 3 and 5) are gone; growth follows `peak`, health is `energy / peak`, no return below `V_DEAD`; spacing is a seeding rule only, at 100 mm to start.
 - GE grills (GE1 to GE50, local archive `implementation/glade/archive/ENGINE_ROADMAP.md`): plants grow live from species rules, leaf by leaf, instead of from one recorded clump; growth and death of a plant follow its own economy of upkeep and reserve, replacing session 3's rules, the `peak` and vitality of GG5 to GG7 and the young and mature rule of GL 5.
 - GM brainstorm and grill (GM1 to GM27, `ROADMAP.md`): the ground's energy becomes water; plants make their own energy from light and spend it on projects by discounted return, which replaces the weighted draw, the saving up and the full size of `absorb_max / upkeep` of GE. The names in the older entries above (`input_power`, `E_cap`, `E_spawn_min`, `seed_energy`) are today's `water_input`, `water_cap`, `water_spawn_min` and `seed_water`.
+- GM Phase 2 grill (GM28 to GM33): root units replace the fixed `absorb_max`; plants pay for seeds of their own, and standing gets a tenth of the automatic ones; six new grass values.

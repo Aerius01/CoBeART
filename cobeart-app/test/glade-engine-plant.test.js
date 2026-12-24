@@ -96,6 +96,7 @@ test('a fully lit leaf at rest earns, uses and costs what the species says', asy
   assert.ok(result.energyMade > 0.6 * flows.income * DT && result.energyMade < 1.4 * flows.income * DT,
     `made ${result.energyMade}`);
   close(plant.income, result.energyMade / DT, 'income');
+  close(plant.need, (flows.water + flows.photoWater) * engine.livingSize(plant), 'need');
 });
 
 test('a full store makes no energy and saves the water of photosynthesis', async () => {
@@ -114,6 +115,30 @@ test('a full store makes no energy and saves the water of photosynthesis', async
   const room = feed(engine, plant, species, bed);
   assert.ok(room.energyMade > 0);
   close(room.waterUsed, (flows.water + flows.photoWater) * size * DT, 'with room again it uses all');
+});
+
+test('a leaf that misses water makes no energy, also where photosynthesis costs no extra water', async () => {
+  const engine = await loadEngine();
+  for (const photoShare of [0, 0.6]) {
+    const species = fixedSpecies([MAIN, L()], { photoShare, seedWater: 0.1 });
+    const { plant, bed } = sow(engine, species);
+    run(engine, plant, species, bed, 2);
+    plant.water = 0;
+    assert.equal(step(engine, plant, species, bed).energyMade, 0, `photo share ${photoShare}`);
+  }
+});
+
+test('a leaf whose energy does not fit the store leaves the room to a smaller one', async () => {
+  const engine = await loadEngine();
+  // The big leaf is the younger one and is served first.
+  const species = fixedSpecies([MAIN, L(0.2), L()], { seedWater: 0.1, extinction: 0 });
+  const { plant, bed } = sow(engine, species);
+  run(engine, plant, species, bed, 2);
+  const { energyMade: both, energyUsed: upkeep } = feed(engine, plant, species, bed);
+  plant.energy = species.energy.store_max + upkeep - both / 2;
+  const { energyMade: made } = feed(engine, plant, species, bed);
+  assert.ok(made > 0 && made < both / 2, `made ${made} of ${both}`);
+  assert.equal(engine.livingSize(plant), 0.2 + 1, 'leaf sizes');
 });
 
 test('a plant short of water but rich in energy chooses not to photosynthesize', async () => {
@@ -206,6 +231,63 @@ test('a dropped leaf is out of the economy at once, with its place and its shade
   // The next step pays for the younger leaf alone.
   const next = feed(engine, plant, species, bed);
   close(next.energyUsed, species.organs.leaf.flows.upkeep * 0.6 * DT, 'upkeep after the drop');
+});
+
+/** Stores against the cap before a loss: full, nearly full, and above a cap that was lowered. */
+const NEAR_CAP = [0, -0.1, 1];
+
+/** Sets the store `offset` from the cap, steps, and checks that nothing came back past the cap. */
+function loseBesideCap(engine, plant, species, offset, stepIt, what) {
+  const cap = species.energy.store_max;
+  plant.energy = cap + offset;
+  const before = held(engine, plant);
+  const result = stepIt();
+  checkBooks(engine, plant, before, result, result.water ?? 0, what);
+  const upkeep = result.energyUsed;
+  close(plant.energy, offset > 0 ? cap + offset - upkeep : cap, `${what} at ${offset}: store`);
+  assert.deepEqual(engine.openProjects(plant), [], `${what}: the project is lost`);
+  return result;
+}
+
+test('a drop beside a full store brings back no more than the store can take', async () => {
+  const engine = await loadEngine();
+  for (const offset of NEAR_CAP) {
+    const { species, plant, bed } = dropCase(engine);
+    assert.ok(engine.openProjects(plant)[0].paid > 0);
+    setRoof(engine, bed, true);
+    const result = loseBesideCap(engine, plant, species, offset, () => feed(engine, plant, species, bed), 'drop');
+    assert.equal(result.drops, 1);
+  }
+});
+
+test('a death beside a full store brings back no more than the store can take', async () => {
+  const engine = await loadEngine();
+  for (const offset of NEAR_CAP) {
+    // The bud belongs to the oldest leaf, which starves; in the dark nothing is made or built.
+    const species = fixedSpecies([MAIN, L(), BUD, L()], { photoShare: 0 });
+    const { plant, bed } = sow(engine, species);
+    for (let i = 0; i < 3; i++) feed(engine, plant, species, bed, 1, 0.05);
+    assert.ok(engine.openProjects(plant)[0].paid > 0);
+    setRoof(engine, bed, true);
+    plant.water = 0;
+    allLeaves(plant)[0].health = 0.01;
+    const result = loseBesideCap(engine, plant, species, offset,
+      () => step(engine, plant, species, bed, { dt: 0.05 }), 'death');
+    assert.equal(result.deaths, 1);
+  }
+});
+
+test('a damaged leaf that is dropped still takes wilt_s to wither', async () => {
+  const engine = await loadEngine();
+  const { species, plant, bed, older } = dropCase(engine);
+  Object.assign(older, { health: 0.5, prevHealth: 0.5 });
+  setRoof(engine, bed, true);
+  assert.equal(feed(engine, plant, species, bed).drops, 1);
+  const steps = Math.round(species.water.wilt_s / DT);
+  for (let k = 1; k < steps; k++) feed(engine, plant, species, bed);
+  close(older.health, 0.5 / steps, 'health a step before the end');
+  feed(engine, plant, species, bed);
+  assert.equal(older.health, 0);
 });
 
 test('a dropped leaf wilts over wilt_s and fades over fade_s, without leaning the shoot', async () => {
@@ -833,7 +915,20 @@ test('symbols after an emptied shoot stay with their own shoot, and its side sho
     [[0, 0, 1, 1], [2, 0.02, 1, 1]]);
 });
 
-test('the string stays bounded over ten minutes of alternating feeding and shortage', async () => {
+/** Throws unless every slot is held by one living leaf or open project, or is free. Returns the number of slots. */
+function checkSlots(engine, plant, what) {
+  const count = plant.blades.length / engine.BLADE_STRIDE;
+  const used = [
+    ...livingLeaves(plant).map((leaf) => leaf.slot),
+    ...plant.symbols.filter((s) => s.project).map((s) => s.project.slot),
+    ...plant.freeSlots,
+  ];
+  assert.equal(used.length, count, `${what}: ${used.length} uses of ${count} slots`);
+  assert.equal(new Set(used).size, count, `${what}: a slot is used twice`);
+  return count;
+}
+
+test('string and slots stay bounded over ten minutes of alternating feeding and shortage', async () => {
   const engine = await loadEngine();
   for (const seed of SEEDS.slice(0, 4)) {
     const species = makeSpecies();
@@ -844,6 +939,8 @@ test('the string stays bounded over ten minutes of alternating feeding and short
         feed(engine, plant, species, bed, i < 20 * 6 ? 1 : 0.2);
         const half = cycle < 10 ? 0 : 1;
         longest[half] = Math.max(longest[half], plant.symbols.length);
+        const slots = checkSlots(engine, plant, `seed ${seed} cycle ${cycle} step ${i}`);
+        assert.ok(slots <= 128, `seed ${seed}: ${slots} slots`);
       }
       for (const { leaves, others } of plant.shoots) {
         const buds = others.filter((s) => s.kind === 'B').length;

@@ -108,6 +108,8 @@ test('values that are missing, unknown, not finite, out of range or not whole ar
   rejects({ absorb_max: NaN }, /absorb_max is NaN/);
   rejects({ fade_s: '1' }, /fade_s is 1; give a finite number/);
   rejects({ candidates: 2.5 }, /candidates is 2.5; give a whole number from 1 to 8/);
+  rejects({ seed_store: 5, energy_cap: 4 }, /seed_store is 5, above energy_cap 4; lower seed_store to 4 or raise/);
+  assert.doesNotThrow(() => m.createGrass({ ...values, seed_store: 4, energy_cap: 4 }));
 });
 
 test('leaves of ranks 1, 3, 5, 6, 8 and 9 have the hand-computed area, scale and sheath', async () => {
@@ -282,7 +284,20 @@ test('every value at its minimum and maximum grows for 20 s or is rejected with 
       assert.ok(records.every(Number.isFinite), `${spec.key}=${end}`);
     }
   }
-  assert.deepEqual(rejected, []);
+  assert.deepEqual(rejected, ['energy_cap=1']);
+});
+
+test('the store of a lone plant never exceeds its cap, also when a lost leaf gives back all it cost', async () => {
+  const m = await load();
+  for (const changes of [{}, { recover_share: 1 }]) {
+    const species = m.createGrass({ ...m.grassDefaults(), ...changes });
+    const plant = m.createPlant(species, 1);
+    const bed = createBed(m, species);
+    for (let k = 0; k < 60 / DT; k++) {
+      feed(m, plant, species, bed);
+      assert.ok(plant.energy <= species.energy.store_max + 1e-9, `step ${k}: ${plant.energy}`);
+    }
+  }
 });
 
 test('a plant survives switching between standing and walking, and both books stay closed', async () => {

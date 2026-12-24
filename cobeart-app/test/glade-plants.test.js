@@ -125,6 +125,23 @@ test('a plant draws its need and what fills its reserve, at most its uptake in a
   near(held[2], 2 * t.needOf(2) + absorb / 100, 'filled reserve, second step');
 });
 
+test('a plant that starved draws nothing from ground that is wet again', async () => {
+  const t = await setup();
+  const { state } = t;
+  t.add(AT, AT);
+  grow(t, 2);
+  const [plant] = state.plants.plant;
+  for (let k = 0; k < 6000 && !plant.dead; k++) t.feed();
+  assert.ok(plant.dead && !plant.gone);
+  assert.equal(state.plants.alive[0], 0);
+  state.grid.density.fill(1e6);
+  for (let k = 0; k < 20; k++) {
+    t.feed();
+    assert.equal(state.plants.held[0], 0);
+  }
+  assert.ok(state.count === 1 && state.grid.density.every((d) => d === 1e6));
+});
+
 test('a need above the uptake is asked only up to it', async () => {
   const t = await setup({ ...NO_ENGINE_STEP, grass: { absorb_max: 0.01 } });
   t.add(AT, AT);

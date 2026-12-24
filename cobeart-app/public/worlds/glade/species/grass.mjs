@@ -168,7 +168,10 @@ function leafWithBud(draw, rank, shoot, leafRise_m) {
   return [leaf, { kind: 'B', rank, azimuth }, { kind: 'A', rank: rank + 1 }];
 }
 
-/** Throws unless `values` holds exactly the GRASS_VALUES keys, each finite and in range, and whole where it must be. */
+/**
+ * Throws unless `values` holds exactly the GRASS_VALUES keys, each finite, in range and whole where it must be, and a
+ * new plant's energy fits its store.
+ */
 function checkValues(values) {
   const fail = (field, problem) => {
     throw new SpeciesError('grass', field, problem);
@@ -190,6 +193,11 @@ function checkValues(values) {
     if (spec.integer && !Number.isInteger(given)) {
       fail(spec.key, `is ${given}; give a whole number from ${spec.min} to ${spec.max}`);
     }
+  }
+  const { seed_store: seed, energy_cap: cap } = values;
+  if (seed > cap) {
+    const fix = `lower seed_store to ${cap} or raise energy_cap to ${seed}`;
+    fail('seed_store', `is ${seed}, above energy_cap ${cap}; ${fix}`);
   }
 }
 

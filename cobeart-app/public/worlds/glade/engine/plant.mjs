@@ -399,9 +399,13 @@ function payUpkeep(plant, { upkeep }, size, dt, books) {
   return need - paid > SHARE_TOLERANCE * need ? (need - paid) / need : 0;
 }
 
-/** Returns to the store what comes back of `energy` that was spent on something now lost. */
+/**
+ * Returns to the store what comes back of `energy` that was spent on something now lost, as far as the store can take
+ * it (GM5). What a plant holds above a lowered cap stays.
+ */
 function salvage(plant, species, energy, books) {
-  const back = species.decisions.recover_share * energy;
+  const room = Math.max(0, species.energy.store_max - plant.energy);
+  const back = Math.min(species.decisions.recover_share * energy, room);
   plant.energy += back;
   books.energyLost += energy - back;
 }

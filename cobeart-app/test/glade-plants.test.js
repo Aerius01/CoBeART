@@ -1,7 +1,7 @@
 // Glade plants (public/worlds/glade/sim/plants.mjs, an ES module): the two draws, engine steps, removal and spawning.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadSim, addPlant } = require('./helpers/glade-sim');
+const { loadSim, addPlant, follow } = require('./helpers/glade-sim');
 
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000], z: [0, 2500] };
 /** 10 x 10 cells at the default h = 50 mm. */
@@ -20,21 +20,29 @@ const setup = async ({ grass = {}, ...overrides } = {}, arena = SMALL) => {
   const params = { ...sim.defaultParams(), ...overrides, grass: { ...sim.defaultParams().grass, ...grass } };
   const state = sim.createState(params, arena);
   const species = sim.createGrass(params.grass);
-  const scratch = sim.createPlantScratch(state.grid, state.capacity);
+  const scratch = sim.createPlantScratch(state);
   const add = (x, y, options) => addPlant(sim, state, species, x, y, options);
   const feed = () => sim.feed(state, params, species, scratch);
-  const books = () => sim.totalWater(state.grid) + sim.totalPlantEnergy(state, species);
-  /** E one plant of living size 1 pays per step. */
-  const upkeep = species.organs.leaf.upkeep[0] * params.dt;
-  return { sim, params, state, species, scratch, add, feed, books, upkeep };
+  /** Water a plant's leaves are expected to need per step. */
+  const needOf = (i) => state.plants.need[i] * params.dt;
+  return { sim, params, state, species, scratch, add, feed, needOf };
 };
 
-const absorbOf = ({ species, params }) => species.absorb_max[0] * params.dt;
+const absorbOf = ({ species, params }) => species.water.uptake * params.dt;
 const near = (got, want, what, tolerance = 1e-12) =>
   assert.ok(Math.abs(got - want) <= tolerance, `${what}: ${got} != ${want}`);
 
 /** An engine step no plant of these tests reaches, so that one feed is the two draws alone. */
 const NO_ENGINE_STEP = { dt: 1 / 240 };
+
+/** Steps plant `i` of `t` without water until it is gone. */
+const dry = ({ sim, state, params, species, scratch }, i) => {
+  const around = {
+    map: state.light, own: scratch.own, place: sim.placeOf(state.plants, i, params), water: 0, supply: 0,
+  };
+  const plant = state.plants.plant[i];
+  for (let k = 0; k < 500 && !plant.gone; k++) sim.stepPlant(plant, species, around, 0.1);
+};
 
 /** Grows the plants of `t` on rich ground for `seconds`, then empties the ground. */
 const grow = (t, seconds) => {
@@ -60,19 +68,19 @@ test('drawAt takes the weighted shares; a short cell is not made up by the other
   assert.equal(g.density[1], 0);
 });
 
-test('every upkeep is drawn before any plant grows, however hungry the oldest is', async () => {
+test('every need is drawn before any reserve is filled, however dry the oldest is', async () => {
   const t = await setup(NO_ENGINE_STEP);
-  const { state, upkeep } = t;
+  const { state } = t;
   for (let k = 0; k < 3; k++) t.add(AT, AT);
-  const { size, held, reserve } = state.plants;
-  reserve.fill(0); // All three want far more than their upkeep.
-  const need = upkeep * size[0];
-  state.grid.density[0] = (upkeep * (size[0] + size[1] + size[2])) / AREA;
+  const { held, water } = state.plants;
+  water.fill(0); // All three want far more than they need now.
+  const need = t.needOf(0);
+  state.grid.density[0] = (3 * need) / AREA;
   t.feed();
-  for (let i = 0; i < 3; i++) near(held[i], upkeep * size[i], `plant ${i} got its upkeep`);
+  for (let i = 0; i < 3; i++) near(held[i], need, `plant ${i} got its need`);
   near(state.grid.density[0], 0, 'ground', 1e-9);
 
-  // With a little more, only the oldest grows.
+  // With a little more, only the oldest fills its reserve.
   const spare = need / 3;
   held.fill(0);
   state.grid.density[0] = (3 * need + spare) / AREA;
@@ -82,141 +90,156 @@ test('every upkeep is drawn before any plant grows, however hungry the oldest is
   near(held[2], need, 'third');
 });
 
-test('short of upkeep, the oldest are served first', async () => {
+test('short of water, the oldest are served first', async () => {
   const t = await setup(NO_ENGINE_STEP);
-  const { state, upkeep } = t;
+  const { state } = t;
   for (let k = 0; k < 3; k++) t.add(AT, AT);
-  const { size, held } = state.plants;
-  state.grid.density[0] = (1.5 * upkeep * size[0]) / AREA;
+  const { held } = state.plants;
+  state.grid.density[0] = (1.5 * t.needOf(0)) / AREA;
   t.feed();
-  near(held[0], upkeep * size[0], 'oldest');
-  near(held[1], 0.5 * upkeep * size[1], 'second');
+  near(held[0], t.needOf(0), 'oldest');
+  near(held[1], 0.5 * t.needOf(1), 'second');
   near(held[2], 0, 'third');
 });
 
-test('a plant draws its upkeep and what fills its reserve, at most absorb_max in all; a dead one nothing', async () => {
+test('a plant draws its need and what fills its reserve, at most its uptake in all; a dead one nothing', async () => {
   const t = await setup(NO_ENGINE_STEP);
-  const { state, upkeep, species } = t;
+  const { state, species } = t;
   const absorb = absorbOf(t);
   for (let k = 0; k < 4; k++) t.add(100 * k + AT, AT);
-  const { size, held, reserve } = state.plants;
-  const [reserveMax] = species.reserve_max;
-  reserve[0] = 0;
-  reserve[1] = reserveMax;
-  reserve[2] = reserveMax - absorb / 100;
-  size[3] = 0; // dead
+  const { held, water, alive } = state.plants;
+  const reserveMax = species.water.reserve_max;
+  water[0] = 0;
+  water[1] = reserveMax;
+  water[2] = reserveMax - absorb / 100;
+  alive[3] = 0;
   state.grid.density.fill(1e6);
   t.feed();
   near(held[0], absorb, 'empty reserve');
-  near(held[1], upkeep * size[1], 'full reserve');
-  near(held[2], upkeep * size[2] + absorb / 100, 'nearly full reserve');
+  near(held[1], t.needOf(1), 'full reserve');
+  near(held[2], t.needOf(2) + absorb / 100, 'nearly full reserve');
   assert.equal(held[3], 0);
-  near(reserve[0], absorb - upkeep * size[0], 'estimate rises by the draw less the upkeep');
-  near(reserve[1], reserveMax, 'estimate of the full plant');
+  // What is held counts as reserve, less what the leaves have used of it since.
+  t.feed();
+  near(held[1], 2 * t.needOf(1), 'full reserve, second step');
+  near(held[2], 2 * t.needOf(2) + absorb / 100, 'filled reserve, second step');
 });
 
-test('upkeep above absorb_max is asked only up to it', async () => {
-  const t = await setup({ ...NO_ENGINE_STEP, grass: { absorb_max: 0.01, upkeep: 3 } });
+test('a need above the uptake is asked only up to it', async () => {
+  const t = await setup({ ...NO_ENGINE_STEP, grass: { absorb_max: 0.01 } });
   t.add(AT, AT);
-  const { held, reserve, size } = t.state.plants;
-  assert.ok(t.upkeep * size[0] > absorbOf(t), 'the case must be one of dear upkeep');
-  const before = reserve[0] = 0.05;
+  const { held, need } = t.state.plants;
+  need[0] = 1;
   t.state.grid.density.fill(1e6);
   t.feed();
   near(held[0], absorbOf(t), 'taken');
-  near(reserve[0], Math.max(0, before + absorbOf(t) - t.upkeep * size[0]), 'estimate');
 });
 
-test('an engine step gets all that was held and the time owed, and the estimate is re-read from the plant', async () => {
+test('an engine step gets all that was held and the time owed, and the pool is re-read from the plant', async () => {
   const t = await setup();
-  const { state, sim, species } = t;
+  const { state, sim } = t;
   t.add(AT, AT);
   const pool = state.plants;
   state.grid.density.fill(1e6);
   const before = sim.totalWater(state.grid);
-  const energy = sim.plantEnergy(pool.plant[0], species)[0];
-  let consumed = 0;
-  for (let k = 0; k < 9; k++) consumed += t.feed();
+  const start = pool.plant[0].water;
+  let used = 0;
+  for (let k = 0; k < 9; k++) used += t.feed().waterUsed;
   assert.equal(pool.plant[0].time, 0, 'id 0 has its turn at tick 10');
   assert.ok(pool.held[0] > 0);
   near(pool.owed[0], 9 * t.params.dt, 'owed');
-  consumed += t.feed();
+  used += t.feed().waterUsed;
   near(pool.plant[0].time, 10 * t.params.dt, 'the step got the time owed');
-  assert.equal(pool.held[0], 0);
-  assert.equal(pool.owed[0], 0);
-  assert.equal(pool.reserve[0], pool.plant[0].reserve[0]);
-  assert.equal(pool.size[0], sim.livingSize(pool.plant[0]));
-  near(sim.plantEnergy(pool.plant[0], species)[0] + consumed, energy + before - sim.totalWater(state.grid),
-    'the held energy went into the plant', 1e-9);
+  assert.deepEqual([pool.held[0], pool.owed[0]], [0, 0]);
+  assert.deepEqual([pool.water[0], pool.need[0], pool.alive[0]], [pool.plant[0].water, pool.plant[0].need, 1]);
+  near(pool.plant[0].water + used, start + before - sim.totalWater(state.grid), 'the held water went into the plant',
+    1e-9);
 });
 
-test('on ground that pays half the upkeep, the older plant keeps every leaf while the younger loses its own', async () => {
+test('the supply is the uptake, or what lies in the cells drawn from over the horizon', async () => {
+  const { sim, state, species } = await setup();
+  const bil = sim.createBilinear();
+  const { uptake } = species.water;
+  const { horizon_s: horizon } = species.decisions;
+  state.grid.density.fill(1e6);
+  assert.equal(sim.supplyAt(state.grid, AT, AT, species, bil), uptake);
+  state.grid.density.fill(0);
+  assert.equal(sim.supplyAt(state.grid, AT, AT, species, bil), 0);
+  // On the centre of cell 0 only that cell counts, halfway to cell 1 both do.
+  state.grid.density[0] = 40;
+  state.grid.density[1] = 80;
+  near(sim.supplyAt(state.grid, AT, AT, species, bil), (40 * AREA) / horizon, 'one cell');
+  near(sim.supplyAt(state.grid, 50, AT, species, bil), (120 * AREA) / horizon, 'two cells');
+});
+
+test('on ground that pays one of two plants, the older misses nothing while the younger starves', async () => {
   const t = await setup();
-  const { state, sim, upkeep } = t;
-  // Same seed, so both are the same plant, with the same upkeep.
+  const { state } = t;
+  // Same seed, so both are the same plant with the same need.
   t.add(AT, AT, { seed: 5 });
   t.add(AT, AT, { seed: 5 });
   grow(t, 4);
-  const { plant, size, reserve } = state.plants;
-  const leaves = () => plant.map((p) => p.leaves.filter(sim.isAlive).length);
-  const [oldLeaves, youngLeaves] = leaves();
-  assert.ok(oldLeaves > 3 && youngLeaves === oldLeaves, `both grown alike: ${leaves()}`);
-  const ids = () => Array.from(state.plants.id.subarray(0, state.count));
-  for (let k = 0; k < 600 && state.count === 2; k++) {
-    state.grid.density[0] = (upkeep * size[0]) / AREA;
+  const { plant } = state.plants;
+  for (const each of plant) assert.ok(t.sim.livingSize(each) > 2);
+  for (let k = 0; k < 1200 && state.count === 2; k++) {
+    state.grid.density[0] = Math.min(t.needOf(0), absorbOf(t)) / AREA;
     t.feed();
     assert.ok(state.grid.density[0] < 1e-9, 'the older plant takes it all');
-    assert.ok(plant[0].leaves.every((leaf) => leaf.death === null && leaf.health === 1), `step ${k}`);
+    // It drops leaves, as nothing is left over to grow on, but none of its leaves goes short.
+    assert.ok(plant[0].leaves.every((leaf) => leaf.dropped > 0 || leaf.health === 1), `step ${k}`);
   }
-  assert.deepEqual(ids(), [0], 'the younger plant starved and was removed');
-  assert.ok(reserve[0] >= 0);
+  assert.deepEqual(Array.from(state.plants.id.subarray(0, state.count)), [0], 'the younger plant starved');
 });
 
-test('the energy books close through death and removal, held energy included', async () => {
+test('both books close through death and removal, held water included, and no shade stays', async () => {
   const t = await setup();
-  const { state, books } = t;
+  const { state, sim } = t;
   for (let k = 0; k < 30; k++) t.add(AT + 100 * (k % 5), AT + 100 * (k % 3));
   grow(t, 3);
-  const initial = books();
-  let supplied = 0;
-  let consumed = 0;
+  const books = follow(sim, state);
   let diedHolding = 0;
-  for (let k = 0; k < 900; k++) {
-    // A trickle that pays a fraction of the upkeep, so plants draw up to their death.
-    if (k % 3 === 0) {
-      for (let c = 0; c < 100; c++) state.grid.density[c] += 0.0002 / AREA;
-      supplied += 0.02;
-    }
+  for (let k = 0; k < 1800; k++) {
+    // A trickle that pays a fraction of the need, so plants draw up to their death; then nothing.
+    const supplied = k % 3 === 0 && k < 900 ? 0.02 : 0;
+    for (let c = 0; c < 100; c++) state.grid.density[c] += supplied / 100 / AREA;
     const holding = state.plants.plant.map((plant, i) => !plant.dead && state.plants.held[i] > 0);
     const plants = state.plants.plant.slice();
-    consumed += t.feed();
+    const stats = t.feed();
     diedHolding += plants.filter((plant, i) => holding[i] && plant.dead).length;
-    near(books(), initial + supplied - consumed, `step ${k}`, 1e-9 * initial);
+    books.check({ waterDeposited: supplied, waterDecayed: 0, energySeeded: 0, ...stats }, `step ${k}`);
   }
-  assert.ok(diedHolding > 0, 'some plant must die holding energy');
-  assert.ok(state.count < 30, `plants must be removed (${state.count} left)`);
+  assert.ok(diedHolding > 0, 'some plant must die holding water');
+  assert.equal(state.count, 0);
+  assert.ok(state.light.area.every((a) => a === 0) && state.light.total.every((a) => a === 0), 'shade is left');
+});
+
+test('extinction is live: the light map takes it from the species', async () => {
+  const t = await setup();
+  t.add(AT, AT);
+  t.sim.feed(t.state, t.params, t.sim.createGrass({ ...t.params.grass, extinction: 0.35 }), t.scratch);
+  assert.equal(t.state.light.extinction, 0.35);
 });
 
 test('compaction moves every per-slot value with its plant and drops the references of the gone', async () => {
   const t = await setup(NO_ENGINE_STEP);
-  const { state, sim, species, upkeep } = t;
+  const { state, sim, species } = t;
   for (let k = 0; k < 4; k++) t.add(100 * k + AT, AT);
   const pool = state.plants;
   // Plants 0 and 2 starve to their last faded leaf.
   for (const i of [0, 2]) {
-    for (let k = 0; k < 200 && !pool.plant[i].gone; k++) sim.stepPlant(pool.plant[i], species, [0], 0.1);
+    dry(t, i);
     assert.ok(pool.plant[i].gone);
   }
   for (let i = 0; i < 4; i++) {
     pool.held[i] = i + 1;
     pool.owed[i] = (i + 1) / 1000;
-    pool.size[i] = (i + 1) / 10;
-    pool.reserve[i] = species.reserve_max[0] * ((i + 1) / 5);
+    pool.water[i] = species.water.reserve_max * ((i + 1) / 5);
+    pool.need[i] = 0;
   }
   const survivors = [1, 3].map((i) => ({
     x: pool.x[i], y: pool.y[i], id: pool.id[i], seed: pool.seed[i], held: pool.held[i],
-    owed: pool.owed[i] + t.params.dt, size: pool.size[i], reserve: Math.max(0, pool.reserve[i] - upkeep * pool.size[i]),
-    plant: pool.plant[i],
+    owed: pool.owed[i] + t.params.dt, water: pool.water[i], need: pool.need[i], alive: pool.alive[i],
+    rotation: pool.rotation[i], sizeUnit: pool.sizeUnit[i], plant: pool.plant[i],
   }));
   t.feed();
   assert.equal(state.count, 2);
@@ -299,8 +322,8 @@ test('cells at or below water_spawn_min neither spawn nor draw from the RNG', as
   assert.deepEqual(Array.from(state.rng), rng);
 });
 
-test('a new plant is paid for by its cell with grass.seed_energy and starts with nothing held or owed', async () => {
-  const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000, grass: { seed_energy: 0.03 } });
+test('a new plant is paid for by its cell with grass.seed_water and starts with nothing held or owed', async () => {
+  const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000, grass: { seed_water: 0.03 } });
   state.grid.density.fill(1e6);
   // A used slot must not hand on its values.
   state.plants.held.fill(9);
@@ -308,21 +331,22 @@ test('a new plant is paid for by its cell with grass.seed_energy and starts with
   const before = sim.totalWater(state.grid);
   assert.ok(sim.spawn(state, params, species, scratch) > 3);
   near(before - sim.totalWater(state.grid), 0.03 * state.count, 'ground paid', 1e-9);
-  near(sim.totalPlantEnergy(state, species), 0.03 * state.count, 'plants hold it', 1e-12);
+  near(sim.totalPlantWater(state), 0.03 * state.count, 'plants hold it', 1e-12);
+  const firstLeaf = sim.livingSize(state.plants.plant[0]);
+  near(sim.totalPlantEnergy(state), (2 + firstLeaf) * state.count, 'first leaf and store', 1e-9);
   const pool = state.plants;
   assert.equal(pool.plant.length, state.count);
   for (let i = 0; i < state.count; i++) {
     assert.equal(pool.held[i], 0);
     assert.equal(pool.owed[i], 0);
-    assert.equal(pool.size[i], sim.livingSize(pool.plant[i]));
-    assert.equal(pool.reserve[i], pool.plant[i].reserve[0]);
+    assert.deepEqual([pool.water[i], pool.need[i], pool.alive[i]], [pool.plant[i].water, pool.plant[i].need, 1]);
   }
 });
 
-test('a cell that cannot pay seed_energy does not spawn and keeps its water', async () => {
+test('a cell that cannot pay seed_water does not spawn and keeps its water', async () => {
   const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000 });
-  // Beyond validation on purpose: the cell is above water_spawn_min but holds less than one seed.
-  params.grass.seed_energy = 1;
+  // Beyond validation on purpose: the cell is above water_spawn_min but holds less than one seedling's water.
+  species.seedling.water = 1;
   state.grid.density.fill(300); // 0.75 water per cell
   for (let k = 0; k < 30; k++) assert.equal(sim.spawn(state, params, species, scratch), 0);
   assert.ok(state.grid.density.every((d) => d === 300));
@@ -380,20 +404,17 @@ test('pool growth past INITIAL_CAPACITY during spawn keeps every plant and the s
     }
   }
   assert.ok(seen.every((v) => v === 1));
-  // feed regrows its own scratch.
-  t.feed();
-  assert.equal(scratch.upkeepDrawn.length, state.capacity);
 });
 
 test('spawn throws when the scratch was built for another grid', async () => {
   const { sim, params, state, species } = await setup();
   const other = await setup({}, ARENA);
-  assert.throws(() => sim.spawn(state, params, species, sim.createPlantScratch(other.state.grid, 16)),
+  assert.throws(() => sim.spawn(state, params, species, sim.createPlantScratch(other.state)),
     /createPlantScratch/);
   // Same cell count (100), different shape.
   const wide = await setup({}, { x: [0, 1000], y: [0, 250], z: [0, 2500] });
   assert.equal(wide.state.grid.density.length, state.grid.density.length);
-  assert.throws(() => sim.spawn(state, params, species, sim.createPlantScratch(wide.state.grid, 16)),
+  assert.throws(() => sim.spawn(state, params, species, sim.createPlantScratch(wide.state)),
     /20x5 grid but the grid is 10x10/);
 });
 
@@ -403,7 +424,7 @@ const placements = async (n) => {
   const species = sim.createGrass(sim.defaultParams().grass);
   return Array.from({ length: n }, (_, seed) => ({
     ...sim.plantPlacement(seed),
-    azimuth: sim.createPlant(species, seed, [0.02]).shoots[0].symbol.azimuth,
+    azimuth: sim.createPlant(species, seed).shoots[0].symbol.azimuth,
   }));
 };
 
@@ -446,7 +467,7 @@ test('rotation and size are uncorrelated with the azimuth of the main shoot', as
 
 test('rotation and size stay with their plant through removal in the middle and growth of the pool', async () => {
   const { sim, state, species } = await setup();
-  for (let k = 0; k < 6; k++) sim.appendPlant(state, species, 100 * k + 50, 50, 500 + k, 0.02);
+  for (let k = 0; k < 6; k++) sim.appendPlant(state, species, 100 * k + 50, 50, 500 + k);
   const expected = () => Array.from({ length: state.count }, (_, i) => {
     const { rotation, sizeUnit } = sim.plantPlacement(state.plants.seed[i]);
     return [state.plants.id[i], state.plants.seed[i], Math.fround(rotation), Math.fround(sizeUnit)];
@@ -457,7 +478,7 @@ test('rotation and size stay with their plant through removal in the middle and 
 
   state.plants.plant[2].gone = true;
   state.plants.plant[3].gone = true;
-  sim.feed(state, sim.defaultParams(), species, sim.createPlantScratch(state.grid, state.capacity));
+  sim.feed(state, sim.defaultParams(), species, sim.createPlantScratch(state));
   assert.deepEqual([...state.plants.id.subarray(0, state.count)], [0, 1, 4, 5]);
   assert.deepEqual(actual(), expected());
 

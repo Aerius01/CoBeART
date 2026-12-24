@@ -1,7 +1,7 @@
-// Glade simulation step (public/worlds/glade/sim/step.mjs, an ES module): wiring and energy accounting.
+// Glade simulation step (public/worlds/glade/sim/step.mjs, an ES module): wiring and the books of water and energy.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadSim, run, presetWith } = require('./helpers/glade-sim');
+const { loadSim, run, presetWith, follow } = require('./helpers/glade-sim');
 
 /** 60 x 60 cells at h = 50 mm: room for a glade of about 1.2 m radius around the centre. */
 const ARENA = { x: [-1500, 1500], y: [-1500, 1500], z: [0, 2500] };
@@ -38,50 +38,74 @@ const stillWalkingLifted = (t) => {
 };
 
 for (const preset of ['walking', 'standing']) {
-  test(`${preset}: the energy books close at every step over 60 s, with plants added and removed`, async () => {
-    const { totalWater, totalPlantEnergy } = await loadSim();
-    const params = await presetWith(preset, {});
-    let deposited = 0;
-    let consumed = 0;
-    let decayed = 0;
+  test(`${preset}: both books close at every step over 60 s, with plants added and removed`, async () => {
+    const sim = await loadSim();
+    // Ground that dries out while the foot is away, or a standing glade would outlive the test.
+    const params = await presetWith(preset, { ground_half_life_s: 5 });
+    const species = sim.createGrass(params.grass);
+    const { state, scratch } = sim.resetState(params, PATCH);
+    const books = follow(sim, state);
     let spawned = 0;
     let removed = 0;
-    let count = 0;
-    let worst = 0;
-    await run(params, PATCH, 60, stillWalkingLifted, (state, t, stats, species) => {
-      deposited += stats.deposited;
-      consumed += stats.consumed;
-      decayed += stats.decayed;
+    for (let k = 1; k <= 3600; k++) {
+      const count = state.count;
+      const stats = sim.step(state, stillWalkingLifted(k * params.dt), params, species, scratch);
       spawned += stats.spawned;
       removed += count + stats.spawned - state.count;
-      count = state.count;
-      const books = totalWater(state.grid) + totalPlantEnergy(state, species);
-      worst = Math.max(worst, Math.abs(books - (deposited - consumed - decayed)) / Math.max(books, 1));
-    });
-    assert.ok(spawned > 100 && removed > 100, `spawned ${spawned}, removed ${removed}`);
-    assert.ok(worst < 1e-6, `worst relative imbalance ${worst}`);
+      books.check(stats, `step ${k}`);
+    }
+    console.log(`${preset}: worst relative imbalance ${books.worst().toExponential(1)}`);
+    assert.ok(spawned > 100 && removed > 20, `spawned ${spawned}, removed ${removed}`);
   });
 }
 
-test('a preset switch mid-run keeps every plant and its energy, and they go on with the new rates', async () => {
+test('presets switched back and forth keep every plant and what it holds, and the books close', async () => {
   const sim = await loadSim();
-  const params = await presetWith('walking', {});
+  let params = await presetWith('walking', {});
+  let species = sim.createGrass(params.grass);
+  const { state, scratch } = sim.resetState(params, PATCH);
+  const books = follow(sim, state);
+  for (let k = 0; k < 960; k++) {
+    if (k > 0 && k % 120 === 0) {
+      params = sim.switchedParams(sim.PRESETS[(k / 120) % 2 === 1 ? 'standing' : 'walking'], params);
+      species = sim.createGrass(params.grass);
+      const before = state.plants.plant.map((plant) => [plant, plant.water, sim.plantEnergy(plant), plant.time]);
+      // The first step after the switch gives a tenth of the plants a turn; the others keep what they hold.
+      books.check(sim.step(state, null, params, species, scratch), `switch at step ${k}`);
+      const now = new Map(state.plants.plant.map((plant) => [plant, plant]));
+      let kept = 0;
+      for (const [plant, water, energy, time] of before) {
+        if (!now.has(plant) || plant.time !== time) continue;
+        assert.deepEqual([plant.water, sim.plantEnergy(plant)], [water, energy]);
+        kept++;
+      }
+      assert.ok(kept > 0.85 * before.length, `${kept} of ${before.length} plants kept`);
+      continue;
+    }
+    books.check(sim.step(state, { x: 0, y: 0, z: FOOT_Z }, params, species, scratch), `step ${k}`);
+  }
+  assert.ok(state.count > 50);
+});
+
+test('new values of size and extinction take effect without a reset, and the map stays exact', async () => {
+  const sim = await loadSim();
+  const params = await presetWith('standing', {});
   const { state, scratch } = sim.resetState(params, PATCH);
   const species = sim.createGrass(params.grass);
-  for (let k = 0; k < 120; k++) sim.step(state, { x: 0, y: 0, z: FOOT_Z }, params, species, scratch);
-  assert.ok(state.count > 50);
-  const next = sim.switchedParams(sim.PRESETS.standing, params);
-  const nextSpecies = sim.createGrass(next.grass);
-  const ids = Array.from(state.plants.id.subarray(0, state.count));
-  const plants = state.plants.plant.slice();
-  const energy = sim.totalPlantEnergy(state, species);
-  assert.ok(Math.abs(sim.totalPlantEnergy(state, nextSpecies) - energy) < 1e-12, 'the switch itself moves no energy');
-  const ground = sim.totalWater(state.grid);
-  const stats = sim.step(state, null, next, nextSpecies, scratch);
-  assert.deepEqual(Array.from(state.plants.id.subarray(0, ids.length)), ids);
-  assert.ok(plants.every((plant, i) => state.plants.plant[i] === plant));
-  const books = sim.totalWater(state.grid) + sim.totalPlantEnergy(state, nextSpecies);
-  assert.ok(Math.abs(books - (ground + energy - stats.consumed - stats.decayed)) < 1e-9 * books);
+  for (let k = 0; k < 300; k++) sim.step(state, { x: 0, y: 0, z: FOOT_Z }, params, species, scratch);
+  const shade = () => state.light.total.reduce((sum, a) => sum + a, 0);
+  const before = shade();
+  const large = { ...params, plant_scale: 1.5, size_jitter: 0 };
+  // Without plants growing in between: one turn for every plant.
+  for (let k = 0; k < 10; k++) sim.step(state, null, large, species, scratch);
+  assert.ok(shade() > 2 * before && shade() < 2.7 * before, `shade went from ${before} to ${shade()}`);
+  for (let k = 0; k < 6000 && state.count > 0; k++) {
+    state.grid.density.fill(0);
+    sim.step(state, null, large, species, scratch);
+  }
+  assert.equal(state.count, 0);
+  assert.equal(shade(), 0);
+  assert.ok(state.light.area.every((a) => a === 0));
 });
 
 test('min_spacing_mm does not affect deposit, diffuse, spill or decay', async () => {

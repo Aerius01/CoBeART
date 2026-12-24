@@ -271,10 +271,14 @@ test("a leaf's record is poseLeaves of its plant, pointing to its plant's row, a
   assertRecords(t, 'all plants');
   blow(t.field, t.api.stepGrassWind, 30);
   const before = [2, 3].map((i) => ({ lean: [t.field.leanX[i], t.field.leanY[i]], rotation: t.field.rotation[i] }));
-  // Remove plants 0 and 1 as the simulation does.
+  // Remove plants 0 and 1 as the simulation does, after a time without water.
   for (const i of [0, 1]) {
     const plant = t.state.plants.plant[i];
-    for (let k = 0; k < 500 && !plant.gone; k++) t.sim.stepPlant(plant, t.species, [0], 0.1);
+    const around = {
+      map: t.state.light, own: t.scratch.plants.own, place: t.sim.placeOf(t.state.plants, i, t.params),
+      water: 0, supply: 0,
+    };
+    for (let k = 0; k < 500 && !plant.gone; k++) t.sim.stepPlant(plant, t.species, around, 0.1);
   }
   t.state.grid.density.fill(0);
   t.sim.feed(t.state, t.params, t.species, t.scratch.plants);
@@ -327,14 +331,18 @@ test('the leaf records grow by doubling and the height bound covers every leaf o
   const api = await load();
   const sim = await loadSim();
   const params = sim.defaultParams();
-  // Long climbing sheaths and no side shoots, so that each term of the bound is well above its rounding step.
-  const species = sim.createGrass({ ...params.grass, leaf_rise_mm: 20, side_weight: 0 });
-  const { state } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
+  // Long climbing sheaths, so that each term of the bound is well above its rounding step.
+  const species = sim.createGrass({ ...params.grass, leaf_rise_mm: 20 });
+  const { state, scratch } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
   const interval = sim.engineIntervalS(params.dt);
   for (let i = 0; i < 8; i++) {
     addPlant(sim, state, species, 50 * i + 25, 25);
     for (let k = 0; k < 60 / interval; k++) {
-      sim.stepPlant(state.plants.plant[i], species, [species.absorb_max[0] * interval], interval);
+      const { uptake } = species.water;
+      sim.stepPlant(state.plants.plant[i], species, {
+        map: state.light, own: scratch.plants.own, place: sim.placeOf(state.plants, i, params),
+        water: uptake * interval, supply: uptake,
+      }, interval);
     }
     state.plants.owed[i] = interval / 2;
   }
@@ -355,7 +363,8 @@ test('the height bound counts a raised base and a blade held up by an older, lon
   const sim = await loadSim();
   const species = sim.createGrass(sim.defaultParams().grass);
   const leaf = (birth, scale, sheath_m) => ({
-    birth, scale, sheath_m, death: null, prevHealth: 1, health: 1, azimuth: 0, phase: 0, variant: 0, angle_offset: 0,
+    birth, scale, sheath_m, fadeStart: Infinity, dropped: 0, prevHealth: 1, health: 1, azimuth: 0, phase: 0, variant: 0,
+    angle_offset: 0,
   });
   // A small old leaf on a 1 m sheath, then a full-size one whose own sheath is far shorter.
   const leaves = [leaf(0, 0.2, 1), leaf(1, 1, 0.1)];

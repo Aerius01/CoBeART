@@ -106,7 +106,7 @@ async function start() {
   };
   const restart = (seed = params.seed) => {
     params.seed = seed;
-    row = createRow(species, { seed, count: params.plants, seedEnergy: active.seed_energy });
+    row = createRow(species, { seed, count: params.plants });
     layOut();
   };
 
@@ -118,7 +118,7 @@ async function start() {
     windTime += dt;
   };
   const growBy = (dt) => advanceRow(row, species, dt,
-    { supply: params.cut ? 0 : params.supply, autoRestart: params.autoRestart, seedEnergy: active.seed_energy });
+    { supply: params.cut ? 0 : params.supply, autoRestart: params.autoRestart });
 
   const render = () => {
     const needed = rowLeafCount(row) * LEAF_FLOATS;
@@ -144,11 +144,14 @@ async function start() {
     `living leaves  ${r.livingLeaves}`,
     `fading leaves  ${r.fadingLeaves}`,
     `shoots         ${r.shoots}`,
-    `living size    ${r.sizeE.toFixed(3)} of ${r.fullSizeE.toFixed(3)} E`,
-    `reserve        ${r.reserveE.toFixed(3)} of ${r.reserveMaxE.toFixed(3)} E`,
-    `taken          ${r.takenPerS.toFixed(3)} E/s`,
+    `living area    ${r.size.toFixed(2)} full-size leaves`,
+    `water          ${r.water.toFixed(3)} of ${r.waterMax.toFixed(3)}`,
+    `water taken    ${r.takenPerS.toFixed(3)} /s`,
+    `energy         ${r.energy.toFixed(2)} of ${r.energyMax.toFixed(2)} leaves`,
+    `energy made    ${r.madePerS.toFixed(2)} leaves/s`,
     `plant age      ${r.age.toFixed(1)} s`,
     `leaf deaths    ${r.leafDeaths}`,
+    `leaves dropped ${r.leafDrops}`,
     `plants died    ${r.plantDeaths}`,
   ].join('\n');
   const showReadout = () => {
@@ -186,8 +189,8 @@ async function start() {
 
   const gui = new GUI({ title: 'Grass plant', container: byId('controls'), width: 280 });
   const page = gui.addFolder('Plant');
-  page.add(params, 'supply', 0, 1, 0.01).name('supply (of demand)').listen();
-  page.add(params, 'cut').name('cut supply').listen();
+  page.add(params, 'supply', 0, 1, 0.01).name('water supply (of demand)').listen();
+  page.add(params, 'cut').name('cut water').listen();
   page.add(params, 'speed', 0, 5, 0.1).name('speed (x)').listen();
   page.add(params, 'seed', 0, 100000, 1).listen().onFinishChange(effects.seed);
   page.add(params, 'plants', 1, 12, 1).name('plants in row').listen().onChange(effects.plants);
@@ -258,7 +261,7 @@ async function start() {
       }
       draw();
     },
-    /** @param {number} x share of the demand, 0 to 1 */
+    /** @param {number} x share of the water demand, 0 to 1 */
     setSupply(x) {
       if (!(x >= 0 && x <= 1)) throw new Error(`setSupply: supply is ${x}; give a number from 0 to 1`);
       params.supply = x;

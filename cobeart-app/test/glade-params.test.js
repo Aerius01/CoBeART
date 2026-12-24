@@ -69,9 +69,9 @@ test('each numeric bound validates alone, or fails only on its documented cross 
   const { PARAMS, GladeParamError, validateParams } = await loadParams();
   // Bounds that, with every other parameter at its default, break a cross rule: key:bound -> param named.
   const expected = new Map([
-    ['h:min', 'grass.seed_energy'],
+    ['h:min', 'grass.seed_water'],
     ['water_cap:min', 'water_spawn_min'],
-    ['water_spawn_min:min', 'grass.seed_energy'],
+    ['water_spawn_min:min', 'grass.seed_water'],
     ['water_spawn_min:max', 'water_spawn_min'],
   ]);
   for (const spec of PARAMS.filter((s) => s.type !== 'enum')) {
@@ -132,7 +132,7 @@ test('every cross-parameter rule throws with the parameter named', async () => {
   const { validateParams } = await loadParams();
   const cases = [
     [{ water_spawn_min: 400 }, 'water_spawn_min', 'water_cap'],
-    [{ water_spawn_min: 7 }, 'grass.seed_energy', 'water_spawn_min'],
+    [{ water_spawn_min: 7 }, 'grass.seed_water', 'water_spawn_min'],
     [{ max_steps_per_frame: 0 }, 'max_steps_per_frame', '[1, 16]'],
     [{ h: 35 }, 'h', '6000 x 6000', 'nearby valid values: 25, 30, 40, 50'],
     [{ h: 15, water_spawn_min: 100 }, 'D_spill', 'h = 15 mm', 'dt = ', 'budget 2000000', 'lower D_spill to at most'],
@@ -220,9 +220,9 @@ test('a faulty grass value passes the species error through; missing grass is na
   const { SpeciesError } = await import('../public/worlds/glade/engine/species.mjs');
   const p = defaultParams();
   const bad = (grass) => ({ ...p, grass: { ...p.grass, ...grass } });
-  assert.throws(() => validateParams(bad({ reserve: 0.02, leaf_cost: 0.05 }), ARENA),
-    (err) => err instanceof SpeciesError && err.field === 'reserve' && err.message.includes('leaf_cost'));
-  assert.throws(() => validateParams(bad({ upkeep: 0 }), ARENA), SpeciesError);
+  assert.throws(() => validateParams(bad({ candidates: 2.5 }), ARENA),
+    (err) => err instanceof SpeciesError && err.field === 'candidates' && err.message.includes('whole number'));
+  assert.throws(() => validateParams(bad({ leaf_income: 0 }), ARENA), SpeciesError);
   assert.throws(() => validateParams(bad({ r: 1 }), ARENA), SpeciesError);
   const { grass, ...without } = p;
   assert.ok(grass);

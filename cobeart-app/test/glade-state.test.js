@@ -61,6 +61,13 @@ test('createState builds an empty 120 x 120 grid and pool, seeded from params.se
   assert.deepEqual([...s.rng], [...seedRng(1)]);
 });
 
+test('createState builds an empty light map over the arena with the extinction of the grass', async () => {
+  const { grass } = (await loadParams()).defaultParams();
+  const { light } = await freshState({ grass: { ...grass, extinction: 0.8 } });
+  assert.deepEqual([light.nx, light.ny, light.x0, light.y0, light.extinction], [240, 240, -3000, -3000, 0.8]);
+  assert.ok(light.area.every((a) => a === 0) && light.total.every((a) => a === 0));
+});
+
 test('createState validates its params', async () => {
   const { GladeParamError } = await loadParams();
   await assert.rejects(() => freshState({ h: 35 }), GladeParamError);
@@ -139,7 +146,7 @@ test('ensureCapacity doubles, keeps every per-slot value of the live plants and 
   const { ensureCapacity, INITIAL_CAPACITY, TYPED_KEYS } = await loadState();
   const s = await freshState();
   TYPED_KEYS.forEach((key, k) => {
-    for (let i = 0; i < 10; i++) s.plants[key][i] = 100 * k + i;
+    for (let i = 0; i < 10; i++) s.plants[key][i] = 20 * k + i;
   });
   const refs = Array.from({ length: 10 }, (_, i) => ({ i }));
   s.plants.plant.push(...refs);
@@ -151,7 +158,7 @@ test('ensureCapacity doubles, keeps every per-slot value of the live plants and 
   assert.equal(s.capacity, INITIAL_CAPACITY * 4);
   TYPED_KEYS.forEach((key, k) => {
     assert.equal(s.plants[key].length, INITIAL_CAPACITY * 4, key);
-    assert.deepEqual([...s.plants[key].subarray(0, 10)], Array.from({ length: 10 }, (_, i) => 100 * k + i), key);
+    assert.deepEqual([...s.plants[key].subarray(0, 10)], Array.from({ length: 10 }, (_, i) => 20 * k + i), key);
   });
   assert.ok(s.plants.plant.every((plant, i) => plant === refs[i]));
   assert.equal(s.count, 10);

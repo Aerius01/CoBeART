@@ -13,12 +13,18 @@ import { createState } from './state.mjs';
  */
 
 /**
- * Accounting of one step. The ground's water + plantEnergy of all plants + what is held for them changes by
- * `deposited - decayed - consumed`.
+ * Accounting of one step. The water of the ground, the plants and what is held for them changes by `waterDeposited -
+ * waterDecayed - waterUsed - waterLost`, the energy of the plants by `energyMade + energySeeded - energyUsed -
+ * energyLost`.
  * @typedef {object} StepStats
- * @property {number} deposited water the foot added to the ground
- * @property {number} consumed energy that left the system through plants (upkeep, leaf costs and deaths)
- * @property {number} decayed water that left the ground through its half-life
+ * @property {number} waterDeposited added to the ground by the foot
+ * @property {number} waterDecayed left the ground through its half-life
+ * @property {number} waterUsed by leaves
+ * @property {number} waterLost with plants that died
+ * @property {number} energyMade by photosynthesis
+ * @property {number} energySeeded first leaves and stores of new plants, which come from nowhere
+ * @property {number} energyUsed for upkeep
+ * @property {number} energyLost with leaves, projects and plants that died
  * @property {number} spawned plants appended this step
  */
 
@@ -34,12 +40,11 @@ import { createState } from './state.mjs';
  */
 
 /**
- * @param {import('./state.mjs').Grid} grid
- * @param {number} capacity pool capacity to size the plant index for (it grows with the pool)
+ * @param {import('./state.mjs').GladeState} state whose grid and light map it is built for
  * @returns {StepScratch}
  */
-export function createStepScratch(grid, capacity) {
-  return { field: createFieldScratch(grid), plants: createPlantScratch(grid, capacity) };
+export function createStepScratch(state) {
+  return { field: createFieldScratch(state.grid), plants: createPlantScratch(state) };
 }
 
 /**
@@ -52,13 +57,15 @@ export function createStepScratch(grid, capacity) {
  * @returns {StepStats}
  */
 export function step(state, foot, params, species, scratch) {
-  const deposited = deposit(state.grid, foot, params, scratch.field);
+  const waterDeposited = deposit(state.grid, foot, params, scratch.field);
   diffuse(state.grid, params, scratch.field);
   spill(state.grid, params, scratch.field);
-  const decayed = decay(state.grid, params);
-  const consumed = feed(state, params, species, scratch.plants);
+  const waterDecayed = decay(state.grid, params);
+  const books = feed(state, params, species, scratch.plants);
   const spawned = spawn(state, params, species, scratch.plants);
-  return { deposited, consumed, spawned, decayed };
+  let energySeeded = 0;
+  for (let i = state.count - spawned; i < state.count; i++) energySeeded += plantEnergy(state.plants.plant[i]);
+  return { waterDeposited, waterDecayed, ...books, energySeeded, spawned };
 }
 
 /**
@@ -69,20 +76,28 @@ export function step(state, foot, params, species, scratch) {
  */
 export function resetState(params, arena) {
   const state = createState(params, arena);
-  return { state, scratch: createStepScratch(state.grid, state.capacity) };
+  return { state, scratch: createStepScratch(state) };
 }
 
 /**
- * Energy stored in the plants and held for them, in E.
+ * The water the plants store and what is held for them.
  * @param {import('./state.mjs').GladeState} state
- * @param {import('../engine/species.mjs').Species} species
  * @returns {number}
  */
-export function totalPlantEnergy(state, species) {
+export function totalPlantWater(state) {
   const { plant, held } = state.plants;
   let sum = 0;
-  for (let i = 0; i < state.count; i++) sum += plantEnergy(plant[i], species)[0] + held[i];
+  for (let i = 0; i < state.count; i++) sum += plant[i].water + held[i];
   return sum;
+}
+
+/**
+ * The energy in the plants: stores, living leaves and the paid parts of open projects.
+ * @param {import('./state.mjs').GladeState} state
+ * @returns {number} full-size leaves
+ */
+export function totalPlantEnergy(state) {
+  return state.plants.plant.reduce((sum, plant) => sum + plantEnergy(plant), 0);
 }
 
 /**

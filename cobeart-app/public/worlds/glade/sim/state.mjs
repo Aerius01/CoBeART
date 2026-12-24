@@ -1,5 +1,7 @@
-// Glade simulation state: the water grid, the struct-of-arrays plant pool and the RNG (GL grill G1, G3, G9, G10).
+// Glade simulation state: the water grid, the light map, the struct-of-arrays plant pool and the RNG
+// (GL grill G1, G3, G9, G10).
 // There is one state, which the step operators change in place (GE47).
+import { createLightMap } from '../engine/light.mjs';
 import { validateParams } from '../params.mjs';
 import { RNG_WORDS, seedRng } from './rng.mjs';
 
@@ -26,15 +28,18 @@ export const INITIAL_CAPACITY = 4096;
  * @property {Float32Array} rotation heading of the plant about the vertical, rad in [0, 2 pi), from its seed
  * @property {Float32Array} sizeUnit size draw in [-1, 1), from the seed; `size_jitter` scales it into a size
  * @property {import('../engine/plant.mjs').Plant[]} plant the engine plant of each slot; its length is `count`
- * @property {Float64Array} held E drawn from the ground since the plant's last engine step
+ * @property {Float64Array} held water drawn from the ground since the plant's last engine step
  * @property {Float64Array} owed s passed since the plant's last engine step
- * @property {Float64Array} size living size in full-size leaves, as of the last engine step; 0 for a dead plant
- * @property {Float64Array} reserve estimated reserve in E, re-read from the plant at each engine step
+ * @property {Float64Array} water the plant's own store, as of its last engine step
+ * @property {Float64Array} need water per s its leaves need, as of its last engine step
+ * @property {Uint8Array} alive 1 while the plant has a living leaf, else 0
  */
 
 /**
  * @typedef {object} GladeState
  * @property {Grid} grid
+ * @property {import('../engine/light.mjs').LightMap} light holds the blades of every living leaf, each as of its
+ *   plant's last engine step
  * @property {PlantPool} plants
  * @property {number} capacity length of every typed pool array
  * @property {number} count live plants
@@ -52,7 +57,7 @@ export const INITIAL_CAPACITY = 4096;
 
 /** The typed arrays of the pool; `plant` is a plain array beside them. */
 export const TYPED_KEYS = Object.freeze(/** @type {const} */ (
-  ['x', 'y', 'id', 'seed', 'rotation', 'sizeUnit', 'held', 'owed', 'size', 'reserve']));
+  ['x', 'y', 'id', 'seed', 'rotation', 'sizeUnit', 'held', 'owed', 'water', 'need', 'alive']));
 
 /** @param {number} capacity @returns {PlantPool} */
 function allocatePool(capacity) {
@@ -66,13 +71,15 @@ function allocatePool(capacity) {
     plant: [],
     held: new Float64Array(capacity),
     owed: new Float64Array(capacity),
-    size: new Float64Array(capacity),
-    reserve: new Float64Array(capacity),
+    water: new Float64Array(capacity),
+    need: new Float64Array(capacity),
+    alive: new Uint8Array(capacity),
   };
 }
 
 /**
- * An empty state for `params` (validated first): zero density, an empty pool, the RNG seeded from `params.seed`.
+ * An empty state for `params` (validated first): zero density, no shade, an empty pool, the RNG seeded from
+ * `params.seed`.
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../params.mjs').Arena} arena
  * @returns {GladeState}
@@ -84,6 +91,7 @@ export function createState(params, arena) {
   const ny = (arena.y[1] - arena.y[0]) / h;
   return {
     grid: { nx, ny, h, x0: arena.x[0], y0: arena.y[0], density: new Float64Array(nx * ny) },
+    light: createLightMap(arena, params.grass.extinction),
     plants: allocatePool(INITIAL_CAPACITY),
     capacity: INITIAL_CAPACITY,
     count: 0,

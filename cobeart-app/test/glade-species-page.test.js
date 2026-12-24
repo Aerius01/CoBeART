@@ -12,15 +12,14 @@ const load = async () => ({
 
 async function setUp(count, seed = 1) {
   const m = await load();
-  const values = m.grassDefaults();
-  const species = m.createGrass(values);
-  const row = m.createRow(species, { seed, count, seedEnergy: values.seed_energy });
+  const species = m.createGrass(m.grassDefaults());
+  const row = m.createRow(species, { seed, count });
   const run = (seconds, supply = 1, autoRestart = false, dt = 1 / 60) => {
     for (let i = 0; i < Math.round(seconds / dt); i++) {
-      m.advanceRow(row, species, dt, { supply, autoRestart, seedEnergy: values.seed_energy });
+      m.advanceRow(row, species, dt, { supply, autoRestart });
     }
   };
-  return { m, values, species, row, run };
+  return { m, species, row, run };
 }
 
 test('the row steps at 6 Hz, staggered, whatever the frame length', async () => {
@@ -44,13 +43,14 @@ test('a starved plant goes, and grows again with the next seed only under auto r
   const { m, species, row, run } = await setUp(1, 7);
   run(20);
   assert.equal(m.statusOf(row.plants[0]) === 'starving', false);
-  run(1, 0);
+  // The water reserve lasts a while.
+  for (let i = 0; i < 20 && m.statusOf(row.plants[0]) !== 'starving'; i++) run(0.5, 0);
   assert.equal(m.statusOf(row.plants[0]), 'starving');
   run(30, 0);
   const gone = m.readout(row, species, 0);
   assert.deepEqual([gone.status, gone.gone, gone.livingLeaves, gone.fadingLeaves, gone.plantDeaths],
     ['gone', true, 0, 0, 1]);
-  assert.ok(gone.leafDeaths > 10);
+  assert.ok(gone.leafDeaths > 0 && gone.leafDeaths + gone.leafDrops > 10);
   run(1, 1, true);
   const next = m.readout(row, species, 0);
   assert.deepEqual([next.seed, next.gone, next.plantDeaths], [8, false, 1]);
@@ -62,20 +62,18 @@ test('a starved plant goes, and grows again with the next seed only under auto r
   assert.deepEqual([third.seed, third.gone, third.plantDeaths], [9, false, 2]);
 });
 
-test('the readout gives size against full size and what is being saved for', async () => {
+test('the readout gives size, stores and flows, and whether the plant grows', async () => {
   const { m, species, row, run } = await setUp(1);
-  run(30);
+  run(3);
+  assert.equal(m.readout(row, species, 0).status, 'growing');
+  run(47);
   const r = m.readout(row, species, 0);
-  assert.equal(r.fullSizeE, 1);
-  assert.ok(r.sizeE > 0.9 && r.sizeE < 1.1 && r.reserveE <= r.reserveMaxE + 1e-9 && r.shoots > 1);
-  assert.match(r.status, /^(growing|saving for a (leaf|side shoot))$/);
-  assert.ok(Math.abs(r.takenPerS - 0.15) < 0.01, `${r.takenPerS}`);
-});
-
-test('a reserve a rounding error below zero reads as zero', async () => {
-  const { m, species, row } = await setUp(1);
-  row.plants[0].plant.reserve[0] = -1e-18;
-  assert.ok(Object.is(m.readout(row, species, 0).reserveE, 0));
+  assert.equal(r.status, 'waiting');
+  assert.ok(r.size > 12 && r.size < 19 && r.shoots > 1, `${r.size} in ${r.shoots} shoots`);
+  assert.deepEqual([r.waterMax, r.energyMax], [0.1, 20]);
+  // It asks for the water of full photosynthesis, which a full store then does not use.
+  assert.ok(r.water > 0.09 && r.water < 0.12 && r.energy > 18 && r.energy < 21, `${r.water}, ${r.energy}`);
+  assert.ok(r.takenPerS > 0 && r.takenPerS <= 0.15 + 1e-9 && r.madePerS >= 0, `${r.takenPerS}, ${r.madePerS}`);
 });
 
 test('the readout is that of the plant asked for', async () => {

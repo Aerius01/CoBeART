@@ -47,20 +47,20 @@ export const PARAMS = Object.freeze([
   param({ key: 'R', type: 'number', default: 300, min: 50, max: 1000, step: 10, unit: 'mm',
     kind: 'live', description: 'foot field sphere radius' }),
   param({ key: 'water_input', type: 'number', default: 800, min: 1, max: 5000, step: 1, unit: 'water/s',
-    kind: 'live', description: "total water input of a foot at z = 0, plants' worth per second" }),
+    kind: 'live', description: 'total water input of a foot at z = 0' }),
   param({ key: 'foot_timeout_ms', type: 'int', default: 200, min: 50, max: 2000, step: 10, unit: 'ms',
     kind: 'live', description: 'sighting age after which the foot is absent' }),
   param({ key: 'ground_half_life_s', type: 'number', default: 600, min: 1, max: 600, step: 1, unit: 's',
     kind: 'live', description: 'half-life of ground water, everywhere; the maximum 600 is slow, about 7% per minute' }),
   param({ key: 'water_cap', type: 'number', default: 400, min: 40, max: 4000, step: 10, unit: 'water/m²',
-    kind: 'live', description: 'soft ground cap, plants per m² of saturated ground' }),
+    kind: 'live', description: 'soft cap of the ground water; above it water spills outward' }),
   param({ key: 'D', type: 'number', default: 2500, min: 250, max: 25000, step: 50, unit: 'mm²/s',
     kind: 'live', description: 'background diffusion coefficient' }),
   param({ key: 'D_spill', type: 'number', default: 100000, min: 10000, max: 1000000, step: 1000, unit: 'mm²/s',
     kind: 'live', description: 'spill (excess above water_cap) diffusion coefficient' }),
   param({ key: 'water_spawn_min', type: 'number', default: 40, min: 1, max: 4000, step: 1, unit: 'water/m²',
     kind: 'live',
-    description: 'spawn threshold; below water_cap, and ground at it must pay grass.seed_energy per cell' }),
+    description: 'spawn threshold; below water_cap, and ground at it must pay grass.seed_water per cell' }),
   param({ key: 'lambda_max', type: 'number', default: 400, min: 1, max: 5000, step: 1, unit: 'spawns/(m²·s)',
     kind: 'live', description: 'spawn rate at water_cap' }),
   param({ key: 'min_spacing_mm', type: 'number', default: 75, min: 0, max: 400, step: 1, unit: 'mm',
@@ -219,9 +219,9 @@ export function validateParams(p, arena) {
     throw new GladeParamError('water_spawn_min', v.water_spawn_min, `must be below water_cap (${v.water_cap})`);
   }
   const cellPayable = v.water_spawn_min * (v.h * v.h) / 1e6;
-  if (cellPayable < v.grass.seed_energy) {
-    throw new GladeParamError('grass.seed_energy', v.grass.seed_energy, 'exceeds what one cell at ' +
-      `water_spawn_min can pay (water_spawn_min * h² = ${cellPayable} water); lower grass.seed_energy or raise ` +
+  if (cellPayable < v.grass.seed_water) {
+    throw new GladeParamError('grass.seed_water', v.grass.seed_water, 'exceeds what one cell at ' +
+      `water_spawn_min can pay (water_spawn_min * h² = ${cellPayable} water); lower grass.seed_water or raise ` +
       'water_spawn_min or h');
   }
   const cells = (spanX / v.h) * (spanY / v.h);

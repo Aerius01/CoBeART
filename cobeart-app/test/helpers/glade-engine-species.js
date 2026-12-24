@@ -1,21 +1,24 @@
-// A small grass-like species and the drivers the engine tests share.
+// A small grass-like species, the ground and light around one plant, and the drivers the engine tests share.
 
 const loadEngine = async () => ({
   ...await import('../../public/worlds/glade/engine/species.mjs'),
   ...await import('../../public/worlds/glade/engine/plant.mjs'),
-  ...await import('../../public/worlds/glade/engine/decision.mjs'),
+  ...await import('../../public/worlds/glade/engine/light.mjs'),
   ...await import('../../public/worlds/glade/engine/pose.mjs'),
   ...await import('../../public/worlds/glade/engine/string.mjs'),
 });
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+/** Time between two steps of a plant in Glade, s. */
+const DT = 1 / 6;
 
-const sizeOfRank = (rank) => Math.min(1, 0.6 + 0.1 * (rank - 1));
+const sizeOfRank = (rank) => Math.min(1, 0.4 + 0.2 * (rank - 1));
 
 function leafSymbol(draw, rank, size = sizeOfRank(rank)) {
+  const length = Math.sqrt(size);
   return {
     kind: 'L', rank, size, azimuth: (rank % 2) * Math.PI + draw() - 0.5, angle_offset: 0.2 * (draw() - 0.5),
-    scale: size * (0.9 + 0.2 * draw()), sheath_m: 0.08 * size * (0.9 + 0.2 * draw()), phase: draw(),
+    scale: length * (0.9 + 0.2 * draw()), sheath_m: 0.08 * length * (0.9 + 0.2 * draw()), phase: draw(),
     variant: Math.floor(draw() * 4),
   };
 }
@@ -23,27 +26,33 @@ function leafSymbol(draw, rank, size = sizeOfRank(rank)) {
 const shootSymbol = (order, base, azimuth, splay) => ({ kind: 'S', order, base, azimuth, splay });
 
 /**
- * Apex `A` offers the next leaf a phyllochron after the newest; bud `B` offers a side shoot once its shoot has three
- * younger leaves. `values` replaces single species or leaf values.
+ * Apex `A` always offers the next leaf; bud `B` offers a side shoot once its shoot has three younger leaves. `values`
+ * replaces single species values; `photoShare` is the part of the water only photosynthesis uses.
  */
 function makeSpecies(values = {}) {
   const {
-    absorb = 0.15, upkeep = 0.0075, cost = 0.05, reserve = 0.1, phyllochron = 0.33, lean = 25, wilt = 2, fade = 1,
-    share = 0.3, sideWeight = 0.1,
+    uptake = 0.15, water = 0.0075, photoShare = 0.6, reserve = 0.1, wiltWater = 1, income = 1.225, upkeep = 0.07,
+    store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3, extinction = 1,
+    phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3,
   } = values;
-  const costOf = (size) => [cost * size];
   return {
-    name: 'test grass', resources: ['energy'], absorb_max: [absorb], reserve_max: [reserve], phyllochron_s: phyllochron,
-    shoot_lean_deg: lean,
+    name: 'test grass', phyllochron_s: phyllochron, shoot_lean_deg: lean, extinction,
+    water: { uptake, reserve_max: reserve, wilt_s: wiltWater },
+    energy: { store_max: store, wilt_s: wiltEnergy },
+    seedling: { water: seedWater, energy: seedEnergy },
+    decisions: {
+      rates: { base, hunger }, horizon_s: horizon, value_min: { water: 0.02, energy: 0.3 },
+      scarcity: { water: 0.5, energy: 0 }, recover_share: recover, candidates,
+    },
     organs: {
       leaf: {
-        cost: [cost], upkeep: [upkeep], wilt_s: wilt, fade_s: fade, transfer_share: share,
-        variants: ['pointed', 'split_tip', 'frayed', 'torn'],
+        flows: { income, photoWater: water * photoShare, water: water * (1 - photoShare), upkeep },
+        fade_s: fade, variants: ['pointed', 'split_tip', 'frayed', 'torn'],
         reference: { sheath_m: 0.08, blade_m: 0.2, elongation_age: 2 },
       },
     },
     axiom: () => ({
-      action: 'germinate', weight: 1, cost: costOf(sizeOfRank(1)),
+      action: 'germinate',
       produce: (draw) => {
         const leaf = leafSymbol(draw, 1);
         return [shootSymbol(0, [0, 0, 0], 2 * Math.PI * draw(), 0), leaf,
@@ -51,15 +60,15 @@ function makeSpecies(values = {}) {
       },
     }),
     rules: {
-      A: ({ rank }, ctx) => (ctx.newestAge < 1 - 1e-9 ? null : {
-        action: 'leaf', weight: 1, cost: costOf(sizeOfRank(rank)),
+      A: ({ rank }) => ({
+        action: 'leaf',
         produce: (draw) => {
           const leaf = leafSymbol(draw, rank);
           return [leaf, { kind: 'B', rank, azimuth: leaf.azimuth }, { kind: 'A', rank: rank + 1 }];
         },
       }),
       B: ({ rank, azimuth }, ctx) => (ctx.newestRank - rank < 3 ? null : {
-        action: 'side shoot', weight: sideWeight * 0.5 ** ctx.shoot.order, cost: costOf(sizeOfRank(1)),
+        action: 'side shoot',
         produce: (draw) => {
           const [x, y, z] = ctx.shoot.base;
           const base = [x + 0.004 * Math.cos(azimuth), y + 0.004 * Math.sin(azimuth), z];
@@ -72,37 +81,61 @@ function makeSpecies(values = {}) {
   };
 }
 
+/** A leaf of a fixedSpecies. */
+const L = (size = 1) => ({ kind: 'L', size });
+
 /**
- * A species whose axiom is the given symbols and whose only rule is the apex of makeSpecies, for hand-made cases.
- * Leaves are written as {size}; they are born in string order.
+ * A species whose axiom is the given symbols, with the rules of makeSpecies, for hand-made cases. Leaves are written
+ * as {size}; they are born in string order.
  */
 function fixedSpecies(symbols, values = {}) {
   const species = makeSpecies(values);
-  const cost = symbols.reduce((sum, s) => sum + (s.kind === 'L' ? species.organs.leaf.cost[0] * s.size : 0), 0);
-  species.reserve_max = [Math.max(species.reserve_max[0], cost)];
   species.axiom = () => ({
-    action: 'fixed', weight: 1, cost: [cost],
+    action: 'fixed',
     produce: (draw) => symbols.map((s) => (s.kind === 'L' ? leafSymbol(draw, 1, s.size) : s)),
   });
   return species;
 }
 
-/** One step taking `supply` times the demand; returns the step's result and what was taken. */
-function feed(engine, plant, species, supply, dt) {
-  const taken = engine.demand(plant, species, dt).map((d) => supply * d);
-  return { ...engine.stepPlant(plant, species, taken, dt), taken };
+/** The light and place of one plant: what stepPlant is handed beside its water. */
+function createBed(engine, species, { mmPerModelMetre = 1000, rotation = 0 } = {}) {
+  const map = engine.createLightMap({ x: [-500, 500], y: [-500, 500], z: [0, 2500] }, species.extinction);
+  return { map, own: engine.createOwnIndex(map), place: { x: 0, y: 0, rotation, mmPerModelMetre } };
 }
 
-/** `seconds` of steps at 6 Hz. */
-function run(engine, plant, species, seconds, supply = 1, dt = 1 / 6) {
-  for (let i = 0; i < Math.round(seconds / dt); i++) feed(engine, plant, species, supply, dt);
+/** Units of leaf area per column that let no light through. */
+const ROOF = 1e7;
+/** Shuts the light out with a layer of leaf above everything (`on` false takes it away). */
+function setRoof({ map }, on) {
+  const layers = map.area.length / map.total.length;
+  for (let column = 0; column < map.total.length; column++) {
+    map.total[column] += on ? ROOF : -ROOF;
+    map.area[(column + 1) * layers - 1] += on ? ROOF : -ROOF;
+  }
+}
+
+const isBare = ({ map }) => map.area.every((a) => a === 0) && map.total.every((a) => a === 0);
+
+/** One step with `water`, while the ground could give `supply` water per s. */
+const step = (engine, plant, species, bed, { water = 0, supply = 0, dt = DT } = {}) =>
+  engine.stepPlant(plant, species, { ...bed, water, supply }, dt);
+
+/** One step taking the share `share` of what the plant asks for; returns the step's result and the water taken. */
+function feed(engine, plant, species, bed, share = 1, dt = DT) {
+  const water = share * engine.demand(plant, species, dt);
+  return { ...step(engine, plant, species, bed, { water, supply: share * species.water.uptake, dt }), water };
+}
+
+/** `seconds` of steps. */
+function run(engine, plant, species, bed, seconds, share = 1, dt = DT) {
+  for (let i = 0; i < Math.round(seconds / dt); i++) feed(engine, plant, species, bed, share, dt);
   return plant;
 }
 
 const allLeaves = (plant) => plant.shoots.flatMap((shoot) => shoot.leaves);
 const livingLeaves = (plant) => allLeaves(plant).filter((leaf) => leaf.death === null);
-const livingSize = (plant) => livingLeaves(plant).reduce((sum, leaf) => sum + leaf.size, 0);
 
 module.exports = {
-  SEEDS, loadEngine, makeSpecies, fixedSpecies, shootSymbol, feed, run, allLeaves, livingLeaves, livingSize,
+  SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
+  allLeaves, livingLeaves,
 };

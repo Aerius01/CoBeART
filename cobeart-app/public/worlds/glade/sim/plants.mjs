@@ -1,6 +1,7 @@
 // Glade plants: feeding, engine steps, removal and spawning (BRIEF.md sections 3, 4). Operators change the state they
 // are handed in place.
-import { createPlant, livingSize, stepPlant } from '../engine/plant.mjs';
+import { createOwnIndex } from '../engine/light.mjs';
+import { createPlant, stepPlant } from '../engine/plant.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
 import { TYPED_KEYS, bilinear, cellOf, createBilinear, ensureCapacity } from './state.mjs';
 
@@ -14,6 +15,7 @@ export const PLANT_STEPS_PER_S = 6;
 const PLACEMENT_STREAM = 0x5f356495;
 /** Draws are cut to this many steps, so that none rounds up to the open end of its range as a Float32. */
 const PLACEMENT_STEPS = 2 ** 24;
+const MM_PER_M = 1000;
 
 /**
  * How a plant stands, from its seed alone.
@@ -28,8 +30,7 @@ export function plantPlacement(seed) {
 
 /**
  * Per-module scratch (G13). The bucket index lists the pool slots per cell (counting sort of the stored Float32
- * positions); `spawned` holds the slot of the plant a cell spawned this step, or -1. `upkeepDrawn` carries what each
- * plant drew for upkeep from feed's first pass to its second.
+ * positions); `spawned` holds the slot of the plant a cell spawned this step, or -1.
  * @typedef {object} PlantScratch
  * @property {number} nx grid shape the scratch was built for
  * @property {number} ny
@@ -38,18 +39,15 @@ export function plantPlacement(seed) {
  * @property {Int32Array} cellItems pool slots grouped by cell, length >= the pool capacity
  * @property {Int32Array} plantCell cell of each pool slot while building the index, same length as cellItems
  * @property {Int32Array} spawned per cell: the pool slot spawned there this step, or -1
- * @property {Float64Array} upkeepDrawn per pool slot: E
+ * @property {import('../engine/light.mjs').OwnIndex} own serves every plant in turn
  */
 
 /**
- * @param {import('./state.mjs').Grid} grid
- * @param {number} capacity pool capacity to size the bucket index for (grows later with the pool)
+ * @param {import('./state.mjs').GladeState} state whose grid, light map and capacity it is built for; the bucket index
+ *   grows later with the pool
  * @returns {PlantScratch}
  */
-export function createPlantScratch(grid, capacity) {
-  if (!Number.isSafeInteger(capacity) || capacity < 0) {
-    throw new RangeError(`createPlantScratch: capacity ${capacity} must be a non-negative integer (state.capacity)`);
-  }
+export function createPlantScratch({ grid, light, capacity }) {
   const cells = grid.nx * grid.ny;
   return {
     nx: grid.nx,
@@ -59,7 +57,7 @@ export function createPlantScratch(grid, capacity) {
     cellItems: new Int32Array(capacity),
     plantCell: new Int32Array(capacity),
     spawned: new Int32Array(cells),
-    upkeepDrawn: new Float64Array(capacity),
+    own: createOwnIndex(light),
   };
 }
 
@@ -113,60 +111,104 @@ export function drawAt(grid, x, y, amount, bil) {
 }
 
 /**
- * The two draws of one simulation step (GE48), each oldest first: the upkeep of every plant's living leaves, then what
- * fills its estimated reserve, together at most `absorb_max * dt`. A dead plant (no living leaf) draws nothing. What
- * is drawn is held for the plant.
+ * The two draws of one simulation step (GE48), each oldest first: what every plant's leaves are expected to need, then
+ * what fills its estimated reserve, together at most its uptake. A dead plant (no living leaf) draws nothing. What is
+ * drawn is held for the plant.
  * @param {import('./state.mjs').GladeState} state
  * @param {number} dt s
  * @param {import('../engine/species.mjs').Species} species
  * @param {PlantScratch} scratch
  */
-function draw(state, dt, species, scratch) {
+function draw(state, dt, species, { bil }) {
   const { grid, count } = state;
-  const { x, y, held, size, reserve } = state.plants;
-  if (scratch.upkeepDrawn.length < state.capacity) scratch.upkeepDrawn = new Float64Array(state.capacity);
-  const { upkeepDrawn, bil } = scratch;
-  const upkeep = species.organs.leaf.upkeep[0] * dt;
-  const absorb = species.absorb_max[0] * dt;
-  const reserveMax = species.reserve_max[0];
-
+  const { x, y, held, owed, water, need, alive } = state.plants;
+  const uptake = species.water.uptake * dt;
+  const reserveMax = species.water.reserve_max;
   for (let i = 0; i < count; i++) {
-    if (size[i] === 0) continue;
-    const taken = drawAt(grid, x[i], y[i], Math.min(upkeep * size[i], absorb), bil);
-    upkeepDrawn[i] = taken;
-    held[i] += taken;
+    const ask = Math.min(need[i] * dt, uptake);
+    if (alive[i] && ask > 0) held[i] += drawAt(grid, x[i], y[i], ask, bil);
   }
   for (let i = 0; i < count; i++) {
-    if (size[i] === 0) continue;
-    const need = upkeep * size[i];
-    const ask = Math.min(absorb - Math.min(need, absorb), reserveMax - reserve[i]);
-    const taken = ask > 0 ? drawAt(grid, x[i], y[i], ask, bil) : 0;
-    held[i] += taken;
-    reserve[i] = Math.max(0, reserve[i] + upkeepDrawn[i] + taken - need);
+    if (!alive[i]) continue;
+    // What is held still has to pay for the time since the last engine step.
+    const room = reserveMax - water[i] - held[i] + need[i] * (owed[i] + dt);
+    const ask = Math.min(uptake - Math.min(need[i] * dt, uptake), room);
+    if (ask > 0) held[i] += drawAt(grid, x[i], y[i], ask, bil);
   }
 }
 
 /**
- * Gives every plant whose turn it is its engine step, with the energy held for it and the time it is owed.
- * @param {import('./state.mjs').GladeState} state
- * @param {number} dt s
+ * Water per s the ground can still give a plant: its uptake, or what lies in the cells it draws from, spread over the
+ * horizon of its decisions (GM25).
+ * @param {import('./state.mjs').Grid} grid
+ * @param {number} x mm
+ * @param {number} y mm
  * @param {import('../engine/species.mjs').Species} species
- * @returns {number} E consumed by the plants
+ * @param {import('./state.mjs').Bilinear} bil scratch from createBilinear()
+ * @returns {number}
  */
-function stepDue(state, dt, species) {
-  const { plant, id, held, owed, size, reserve } = state.plants;
+export function supplyAt(grid, x, y, species, bil) {
+  bilinear(grid, x, y, bil);
+  let density = 0;
+  for (let k = 0; k < 4; k++) if (bil.weight[k] > 0) density += grid.density[bil.index[k]];
+  return Math.min(species.water.uptake, (density * cellArea(grid)) / species.decisions.horizon_s);
+}
+
+/**
+ * Where and how large the renderer draws a plant.
+ * @param {import('./state.mjs').PlantPool} plants
+ * @param {number} i slot
+ * @param {import('../params.mjs').GladeParams} params
+ * @returns {import('../engine/light.mjs').PlantPlace}
+ */
+export const placeOf = ({ x, y, rotation, sizeUnit }, i, { plant_scale: plantScale, size_jitter: jitter }) => ({
+  x: x[i], y: y[i], rotation: rotation[i], mmPerModelMetre: MM_PER_M * plantScale * (1 + jitter * sizeUnit[i]),
+});
+
+/**
+ * What the plants of one step moved, summed over their StepResults.
+ * @typedef {object} PlantBooks
+ * @property {number} waterUsed
+ * @property {number} waterLost
+ * @property {number} energyMade
+ * @property {number} energyUsed
+ * @property {number} energyLost
+ */
+
+/**
+ * Gives every plant whose turn it is its engine step, with the water held for it and the time it is owed.
+ * @param {import('./state.mjs').GladeState} state
+ * @param {import('../params.mjs').GladeParams} params
+ * @param {import('../engine/species.mjs').Species} species
+ * @param {PlantScratch} scratch
+ * @returns {PlantBooks}
+ */
+function stepDue(state, params, species, { own, bil }) {
+  const { grid, light: map } = state;
+  const { x, y, id, plant, held, owed, water, need, alive } = state.plants;
+  const { dt } = params;
   const n = engineInterval(dt);
-  let consumed = 0;
+  const books = { waterUsed: 0, waterLost: 0, energyMade: 0, energyUsed: 0, energyLost: 0 };
   for (let i = 0; i < state.count; i++) {
     owed[i] += dt;
     if ((id[i] + state.tick) % n !== 0) continue;
-    consumed += stepPlant(plant[i], species, [held[i]], owed[i]).consumed[0];
+    const around = {
+      map, own, place: placeOf(state.plants, i, params), water: held[i],
+      supply: supplyAt(grid, x[i], y[i], species, bil),
+    };
+    const result = stepPlant(plant[i], species, around, owed[i]);
+    books.waterUsed += result.waterUsed;
+    books.waterLost += result.waterLost;
+    books.energyMade += result.energyMade;
+    books.energyUsed += result.energyUsed;
+    books.energyLost += result.energyLost;
     held[i] = 0;
     owed[i] = 0;
-    size[i] = livingSize(plant[i]);
-    reserve[i] = plant[i].reserve[0];
+    water[i] = plant[i].water;
+    need[i] = plant[i].need;
+    alive[i] = plant[i].dead ? 0 : 1;
   }
-  return consumed;
+  return books;
 }
 
 /** Drops the plants that are gone, keeping the order of the others. */
@@ -194,14 +236,15 @@ function removeGone(state) {
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../engine/species.mjs').Species} species
  * @param {PlantScratch} scratch
- * @returns {number} E that left the system
+ * @returns {PlantBooks}
  */
 export function feed(state, params, species, scratch) {
   state.tick++;
+  state.light.extinction = species.extinction;
   draw(state, params.dt, species, scratch);
-  const consumed = stepDue(state, params.dt, species);
+  const books = stepDue(state, params, species, scratch);
   removeGone(state);
-  return consumed;
+  return books;
 }
 
 /**
@@ -272,21 +315,19 @@ function tooClose(state, scratch, ix, iy, px, py, spacing) {
 }
 
 /**
- * Appends a plant at (x, y) mm that starts with `energy`, growing the pool if it is full. Takes nothing from the
- * ground.
+ * Appends a seedling of the species at (x, y) mm, growing the pool if it is full. Takes nothing from the ground.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../engine/species.mjs').Species} species
  * @param {number} x mm
  * @param {number} y mm
  * @param {number} seed uint32
- * @param {number} energy E
  * @returns {number} the new plant's slot
  */
-export function appendPlant(state, species, x, y, seed, energy) {
+export function appendPlant(state, species, x, y, seed) {
   const i = state.count;
   ensureCapacity(state, i + 1);
   const pool = state.plants;
-  const plant = createPlant(species, seed, [energy]);
+  const plant = createPlant(species, seed);
   pool.x[i] = x;
   pool.y[i] = y;
   pool.id[i] = state.nextId;
@@ -297,8 +338,9 @@ export function appendPlant(state, species, x, y, seed, energy) {
   pool.plant[i] = plant;
   pool.held[i] = 0;
   pool.owed[i] = 0;
-  pool.size[i] = livingSize(plant);
-  pool.reserve[i] = plant.reserve[0];
+  pool.water[i] = plant.water;
+  pool.need[i] = plant.need;
+  pool.alive[i] = 1;
   state.nextId++;
   state.count = i + 1;
   return i;
@@ -308,8 +350,7 @@ export function appendPlant(state, species, x, y, seed, energy) {
  * Spawning (BRIEF.md section 4, G17): cells in index order; a cell above water_spawn_min draws one float against
  * p = 1 - exp(-lambda * h² * dt), with lambda ramping linearly to lambda_max at water_cap. A hit draws a uniform
  * position in the cell, is rejected (no charge) within min_spacing_mm of another plant, and spawns only if its own
- * cell can pay grass.seed_energy, which the new plant starts with. New plants are appended with nextId. Writes
- * `state` and `scratch`.
+ * cell can pay the water a seedling starts with. New plants are appended with nextId. Writes `state` and `scratch`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../engine/species.mjs').Species} species
@@ -322,13 +363,12 @@ export function spawn(state, params, species, scratch) {
   const cells = nx * ny;
   if (scratch.nx !== nx || scratch.ny !== ny) {
     throw new Error(`spawn: scratch was built for a ${scratch.nx}x${scratch.ny} grid but the grid is ${nx}x${ny}; ` +
-      'build it with createPlantScratch(state.grid, state.capacity) after a structural change');
+      'build it with createPlantScratch(state) after a structural change');
   }
 
   const area = cellArea(grid);
   const { water_spawn_min: spawnMin, water_cap: cap, lambda_max: lambdaMax, dt, min_spacing_mm: spacing } = params;
-  const seedEnergy = params.grass.seed_energy;
-  const seedDensity = seedEnergy / area;
+  const seedDensity = species.seedling.water / area;
   let spawned = 0;
   // The bucket index is built when the first candidate reaches the spacing check, before any spawn this step,
   // so a step without candidates skips the O(n) rebuild.
@@ -352,7 +392,7 @@ export function spawn(state, params, species, scratch) {
     if (tooClose(state, scratch, ix, iy, px, py, spacing)) continue;
     if (density[c] < seedDensity) continue;
     density[c] -= seedDensity;
-    scratch.spawned[c] = appendPlant(state, species, px, py, nextU32(rng, rng), seedEnergy);
+    scratch.spawned[c] = appendPlant(state, species, px, py, nextU32(rng, rng));
     spawned++;
   }
   return spawned;

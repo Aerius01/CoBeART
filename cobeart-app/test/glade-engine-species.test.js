@@ -1,7 +1,7 @@
 // Faulty species and faulty builds stop with a SpeciesError naming the species and the field.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadEngine, makeSpecies } = require('./helpers/glade-engine-species.js');
+const { loadEngine, makeSpecies, createBed, step } = require('./helpers/glade-engine-species.js');
 
 /** A valid species with the value at the dotted `path` set, or removed when `value` is `REMOVE`. */
 const REMOVE = Symbol('remove');
@@ -16,16 +16,23 @@ function changed(path, value) {
 }
 
 const FAULTS = [
-  ['name', '', 'name'], ['resources', [], 'resources'], ['resources', ['a', 'a'], 'resources'],
-  ['absorb_max', REMOVE, 'absorb_max'], ['absorb_max', [1, 2], 'absorb_max'], ['absorb_max', 1, 'absorb_max'],
-  ['absorb_max', [-1], 'absorb_max[0]'], ['reserve_max', [NaN], 'reserve_max[0]'],
-  ['reserve_max', [0.04], 'reserve_max[0]'], ['phyllochron_s', 0, 'phyllochron_s'],
+  ['name', '', 'name'], ['name', REMOVE, 'name'], ['phyllochron_s', 0, 'phyllochron_s'],
   ['phyllochron_s', '1', 'phyllochron_s'], ['shoot_lean_deg', 91, 'shoot_lean_deg'], ['colour', 'green', 'colour'],
-  ['organs', REMOVE, 'organs'], ['organs.flower', {}, 'organs.flower'], ['organs.leaf.cost', [0], 'organs.leaf.cost'],
-  ['organs.leaf.cost', [0.05, 1], 'organs.leaf.cost'], ['organs.leaf.upkeep', [Infinity], 'organs.leaf.upkeep[0]'],
-  ['organs.leaf.wilt_s', 0, 'organs.leaf.wilt_s'], ['organs.leaf.fade_s', REMOVE, 'organs.leaf.fade_s'],
-  ['organs.leaf.transfer_share', 1.1, 'organs.leaf.transfer_share'],
-  ['organs.leaf.variants', 4, 'organs.leaf.variants'],
+  ['extinction', -1, 'extinction'], ['water', REMOVE, 'water'], ['water', 1, 'water'],
+  ['water.uptake', -1, 'water.uptake'], ['water.reserve_max', NaN, 'water.reserve_max'],
+  ['water.wilt_s', 0, 'water.wilt_s'], ['water.stock', 1, 'water.stock'],
+  ['energy.store_max', REMOVE, 'energy.store_max'], ['energy.wilt_s', 0, 'energy.wilt_s'],
+  ['seedling.water', -1, 'seedling.water'], ['seedling.energy', Infinity, 'seedling.energy'],
+  ['decisions.rates.base', 0, 'decisions.rates.base'], ['decisions.rates.hunger', -1, 'decisions.rates.hunger'],
+  ['decisions.horizon_s', 0, 'decisions.horizon_s'], ['decisions.value_min.energy', 0, 'decisions.value_min.energy'],
+  ['decisions.scarcity.water', -1, 'decisions.scarcity.water'],
+  ['decisions.recover_share', 1.1, 'decisions.recover_share'], ['decisions.candidates', 2.5, 'decisions.candidates'],
+  ['decisions.candidates', 0, 'decisions.candidates'],
+  ['organs', REMOVE, 'organs'], ['organs.flower', {}, 'organs.flower'],
+  ['organs.leaf.flows.income', 0, 'organs.leaf.flows.income'],
+  ['organs.leaf.flows.water', -1, 'organs.leaf.flows.water'],
+  ['organs.leaf.flows', { income: 1, photoWater: 0, water: 0, upkeep: 0 }, 'organs.leaf.flows'],
+  ['organs.leaf.fade_s', REMOVE, 'organs.leaf.fade_s'], ['organs.leaf.variants', 4, 'organs.leaf.variants'],
   ['organs.leaf.variants', [], 'organs.leaf.variants'], ['organs.leaf.variants', ['a', ''], 'organs.leaf.variants'],
   ['organs.leaf.variants', ['a', 'a'], 'organs.leaf.variants'],
   ['organs.leaf.reference.blade_m', -1, 'organs.leaf.reference.blade_m'],
@@ -58,22 +65,21 @@ const LEAF = {
 const SHOOT = { kind: 'S', order: 1, base: [0, 0, 0], azimuth: 0, splay: 0 };
 
 /** The apex rule's build with some fields replaced. */
-const build = (over) => ({ action: 'leaf', weight: 1, cost: [0.05], produce: () => [LEAF], ...over });
+const build = (over) => ({ action: 'leaf', produce: () => [LEAF], ...over });
 const producing = (...symbols) => build({ produce: () => symbols });
 
 const BAD_BUILDS = [
-  [build({ cost: [0] }), /returned cost/], [build({ cost: [-1] }), /returned cost/],
-  [build({ cost: 0.05 }), /returned cost/], [build({ cost: [0.2] }), /above reserve_max/],
-  [build({ weight: -1 }), /weight -1/], [build({ weight: NaN }), /weight NaN/], [build({ action: '' }), /action/],
-  [build({ produce: null }), /no produce/], [undefined, /return a build or null/],
-  [build({ cost: [0.01] }), /less than the 0.05 its leaves hold/],
+  [build({ action: '' }), /action/], [build({ produce: null }), /no produce/],
+  [undefined, /return a build or null/], [producing(), /0 leaves; a build makes exactly one/],
+  [producing(LEAF, LEAF), /2 leaves; a build makes exactly one/],
+  [producing({ kind: '[' }, SHOOT, { kind: 'A', rank: 1 }, LEAF, { kind: ']' }), /does not begin with a leaf/],
   [producing({ kind: 'Z' }), /kind "Z", which has no rule/],
   [producing(LEAF, { kind: 'A', rank: NaN }), /A\.rank = NaN/],
   [producing({ ...LEAF, phase: undefined }), /L\.phase = undefined/], [producing({ ...LEAF, size: 2 }), /L\.size 2/],
   [producing({ ...LEAF, variant: 4 }), /L\.variant 4/], [producing({ kind: 'L', size: 1 }), /without a finite rank/],
   [producing(SHOOT), /S outside brackets/], [producing({ kind: '[' }, LEAF, { kind: ']' }), /not followed by S/],
   [producing({ kind: '[' }, SHOOT, LEAF), /\[ without a \]/], [producing({ kind: ']' }), /\] without a \[/],
-  [producing({ kind: '[' }, { ...SHOOT, base: [0, Infinity, 0] }, { kind: ']' }), /S\.base/],
+  [producing({ kind: '[' }, { ...SHOOT, base: [0, Infinity, 0] }, LEAF, { kind: ']' }), /S\.base/],
 ];
 
 test('a bad build stops the step, naming the species and the rule', async () => {
@@ -82,8 +88,8 @@ test('a bad build stops the step, naming the species and the rule', async () => 
     const species = makeSpecies();
     species.rules.A = () => bad;
     species.rules.B = () => null;
-    const plant = engine.createPlant(species, 1, [0.15]);
-    assert.throws(() => engine.stepPlant(plant, species, [0], 0.5), (error) => {
+    const plant = engine.createPlant(species, 1);
+    assert.throws(() => step(engine, plant, species, createBed(engine, species)), (error) => {
       assert.ok(error instanceof engine.SpeciesError, `${message}: ${error}`);
       assert.match(error.message, /^species test grass: rules\.A/);
       assert.match(error.message, message);
@@ -99,7 +105,7 @@ test('a bad axiom is rejected as the axiom', async () => {
   ]) {
     const species = makeSpecies();
     species.axiom = () => producing(...symbols);
-    assert.throws(() => engine.createPlant(species, 1, [0.1]), (error) => {
+    assert.throws(() => engine.createPlant(species, 1), (error) => {
       assert.match(error.message, /^species test grass: axiom/);
       assert.match(error.message, message);
       return error instanceof engine.SpeciesError;

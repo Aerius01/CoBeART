@@ -3,9 +3,6 @@
 /** Symbol kinds the engine handles itself; every other kind belongs to the species and needs a rule. */
 export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
 
-/** Relative tolerance for amounts that differ only by rounding. */
-export const AMOUNT_TOLERANCE = 1e-9;
-
 /**
  * The `S` that opens a shoot.
  * @typedef {object} ShootSymbol
@@ -22,25 +19,44 @@ export const AMOUNT_TOLERANCE = 1e-9;
  * @typedef {object} Leaf
  * @property {'L'} kind
  * @property {number} rank position on its shoot, from 1
- * @property {number} size in full-size leaves, above 0 and at most 1; multiplies the organ's cost and upkeep
+ * @property {number} size blade area in full-size leaves, above 0 and at most 1: what the leaf costs in energy and the
+ *   share of the organ's flows it has
  * @property {number} azimuth rad
  * @property {number} angle_offset rad
- * @property {number} scale in reference leaves
+ * @property {number} scale blade length in reference leaves
  * @property {number} sheath_m full sheath length in m
  * @property {number} phase wind sway phase from 0 to 1
  * @property {number} variant index into the organ's `variants`
  * @property {number} seq number of the symbol in order of creation
  * @property {number} birth in phyllochrons on the plant's clock
- * @property {number | null} death in s on the plant's time; null while alive
- * @property {number} health from 1 (healthy) to 0 (dead)
+ * @property {number} enclosing_m longest full sheath in m among the older leaves that lived on its shoot at its birth
+ * @property {number | null} death in s on the plant's time, from which on it is out of the economy; null while alive
+ * @property {number} health from 1 (healthy) to 0 (withered)
  * @property {number} prevHealth health before the last step, from 0 to 1
- * @property {number[]} credit energy passed on to this leaf, per resource in the resource's unit
- * @property {number} missed share of its upkeep left unpaid in the last step it lived, from 0 to 1
+ * @property {number} fadeStart in s on the plant's time; Infinity until it has withered
+ * @property {number} wiltRate health a dropped leaf loses per s; 0 for every other leaf
+ * @property {0 | 1 | 2} dropped 1 if the plant dropped it in the last step, 2 if before that
+ * @property {number} slot of its packed numbers in the plant, while it lives
+ * @property {boolean} settled its blade in the light map no longer changes with its age
  */
 
 /**
- * A symbol of the species' own, as a flat object with its parameters. The engine adds `seq`.
- * @typedef {{kind: string, seq: number, [param: string]: any}} SpeciesSymbol
+ * What a place builds, from its first offer until it is finished or its place is lost. openProjects in plant.mjs tells
+ * how far it is and what it is worth.
+ * @typedef {object} Project
+ * @property {string} action
+ * @property {number} cost energy in full-size leaves
+ * @property {number} slot of its packed numbers in the plant
+ * @property {PlantSymbol[]} symbols the chosen placement, which will replace the place
+ * @property {ShootSymbol} shoot the shoot its leaf stands on
+ * @property {Leaf} leaf as produced, without the engine's fields
+ * @property {number} enclosing_m as for a leaf, when the placement was chosen
+ */
+
+/**
+ * A symbol of the species' own, as a flat object with its parameters: a place where something can grow. The engine
+ * adds `seq` and `project`.
+ * @typedef {{kind: string, seq: number, project: Project | null, [param: string]: any}} SpeciesSymbol
  */
 
 /**
@@ -49,43 +65,56 @@ export const AMOUNT_TOLERANCE = 1e-9;
  */
 
 /**
+ * What a place offers. It costs the area of the one leaf it produces.
  * @typedef {object} Build
  * @property {string} action
- * @property {number} weight
- * @property {number[]} cost per resource
- * @property {(draw: () => number) => PlantSymbol[]} produce the symbols that replace the offering symbol
+ * @property {(draw: () => number) => PlantSymbol[]} produce one possible placement: the symbols that replace the
+ *   offering symbol
  */
 
 /**
+ * All a rule may depend on beside its symbol: a place that refused is not asked again before one of these changes.
  * @typedef {object} RuleContext
  * @property {Species} species
  * @property {ShootSymbol} shoot the `S` of the symbol's shoot
  * @property {number} newestRank rank of the shoot's newest leaf
- * @property {number} newestAge its age in phyllochrons
  */
 
 /**
  * @typedef {object} LeafOrgan
- * @property {number[]} cost of a leaf of size 1, per resource
- * @property {number[]} upkeep of a leaf of size 1, per resource and second
- * @property {number} wilt_s seconds from healthy to dead with nothing paid
- * @property {number} fade_s seconds a dead leaf takes to fade
- * @property {number} transfer_share share of its cost a dying leaf passes on
+ * @property {import('./economy.mjs').LeafFlows} flows
+ * @property {number} fade_s seconds a withered leaf takes to fade
  * @property {string[]} variants texture variant names in variants.json order
- * @property {{sheath_m: number, blade_m: number, elongation_age: number}} reference the renderer's reference leaf
+ * @property {{sheath_m: number, blade_m: number, elongation_age: number}} reference the renderer's reference leaf; a
+ *   leaf is full size at the age `elongation_age` in phyllochrons
  */
 
 /**
+ * Water is in the ground's unit, energy in full-size leaves.
  * @typedef {object} Species
  * @property {string} name
- * @property {string[]} resources
- * @property {number[]} absorb_max per second
- * @property {number[]} reserve_max
  * @property {number} phyllochron_s
  * @property {number} shoot_lean_deg
+ * @property {number} extinction of the light by leaf area
+ * @property {{uptake: number, reserve_max: number, wilt_s: number}} water most taken from the ground per s, most
+ *   stored, and s from healthy to dead without any
+ * @property {{store_max: number, wilt_s: number}} energy
+ * @property {{water: number, energy: number}} seedling what a new plant starts with beside its first leaf
+ * @property {Decisions} decisions
  * @property {{leaf: LeafOrgan}} organs
  * @property {(draw: () => number) => Build} axiom
  * @property {Record<string, (symbol: SpeciesSymbol, ctx: RuleContext) => Build | null>} rules
+ */
+
+/**
+ * How a plant weighs what it could do; see economy.mjs.
+ * @typedef {object} Decisions
+ * @property {{base: number, hunger: number}} rates interest, 1/s
+ * @property {number} horizon_s time over which supply is held against demand
+ * @property {{water: number, energy: number}} value_min value of a plentiful resource
+ * @property {{water: number, energy: number}} scarcity how much more a shortage of the resource is worth
+ * @property {number} recover_share share of what a lost organ or project cost that returns to the store
+ * @property {number} candidates placements a place compares
  */
 
 export class SpeciesError extends Error {
@@ -102,10 +131,37 @@ export class SpeciesError extends Error {
   }
 }
 
-const SPECIES_KEYS = ['name', 'resources', 'absorb_max', 'reserve_max', 'phyllochron_s', 'shoot_lean_deg', 'organs',
-  'axiom', 'rules'];
-const LEAF_KEYS = ['cost', 'upkeep', 'wilt_s', 'fade_s', 'transfer_share', 'variants', 'reference'];
-const REFERENCE_KEYS = ['sheath_m', 'blade_m', 'elongation_age'];
+const positive = [(x) => x > 0, 'above 0'];
+const atLeast0 = [(x) => x >= 0, 'of at least 0'];
+const share = [(x) => x >= 0 && x <= 1, 'from 0 to 1'];
+/** The shape of a species: a nested object, `[check, range]` for a number, or the name of another check. */
+const SHAPE = {
+  name: 'name',
+  phyllochron_s: positive,
+  shoot_lean_deg: [(x) => x >= 0 && x <= 90, 'from 0 to 90'],
+  extinction: atLeast0,
+  water: { uptake: atLeast0, reserve_max: atLeast0, wilt_s: positive },
+  energy: { store_max: atLeast0, wilt_s: positive },
+  seedling: { water: atLeast0, energy: atLeast0 },
+  decisions: {
+    rates: { base: positive, hunger: atLeast0 },
+    horizon_s: positive,
+    value_min: { water: atLeast0, energy: positive },
+    scarcity: { water: atLeast0, energy: atLeast0 },
+    recover_share: share,
+    candidates: [(x) => Number.isInteger(x) && x >= 1, 'that is whole and at least 1'],
+  },
+  organs: {
+    leaf: {
+      flows: { income: positive, photoWater: atLeast0, water: atLeast0, upkeep: atLeast0 },
+      fade_s: positive,
+      variants: 'names',
+      reference: { sheath_m: positive, blade_m: positive, elongation_age: positive },
+    },
+  },
+  axiom: 'function',
+  rules: 'rules',
+};
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const show = (value) => (typeof value === 'number' ? String(value) : JSON.stringify(value) ?? String(value));
@@ -121,60 +177,48 @@ export function validateSpecies(species) {
   const fail = (field, problem) => {
     throw new SpeciesError(name, field, problem);
   };
-  const object = (value, field, keys) => {
-    if (!isObject(value)) fail(field, `is ${show(value)}; give an object with ${keys.join(', ')}`);
-    const prefix = field === 'definition' ? '' : `${field}.`;
-    for (const key of keys) if (!Object.hasOwn(value, key)) fail(prefix + key, 'is missing; add it');
-    for (const key of Object.keys(value)) {
-      if (!keys.includes(key)) fail(prefix + key, `is unknown; remove it (known: ${keys.join(', ')})`);
+  const checks = {
+    name: (value, field) => {
+      if (typeof value !== 'string' || !value) fail(field, `is ${show(value)}; give a name`);
+    },
+    names: (value, field) => {
+      if (!Array.isArray(value) || value.length === 0 || value.some((v) => typeof v !== 'string' || !v) ||
+          new Set(value).size !== value.length) {
+        fail(field, `is ${show(value)}; give a non-empty array of distinct, non-empty names`);
+      }
+    },
+    function: (value, field) => {
+      if (typeof value !== 'function') fail(field, `is ${show(value)}; give a function`);
+    },
+    rules: (value, field) => {
+      if (!isObject(value)) fail(field, 'must be an object of functions, one per symbol kind');
+      for (const [kind, rule] of Object.entries(value)) {
+        if (ENGINE_KINDS.includes(kind)) fail(`${field}.${kind}`, 'is a kind of the engine; rename the symbol');
+        checks.function(rule, `${field}.${kind}`);
+      }
+    },
+  };
+  const check = (value, shape, field) => {
+    if (typeof shape === 'string') {
+      checks[shape](value, field);
+    } else if (Array.isArray(shape)) {
+      const [ok, range] = shape;
+      if (!Number.isFinite(value) || !ok(value)) fail(field, `is ${show(value)}; give a finite number ${range}`);
+    } else {
+      const keys = Object.keys(shape);
+      if (!isObject(value)) fail(field || 'definition', `is ${show(value)}; give an object with ${keys.join(', ')}`);
+      const prefix = field && `${field}.`;
+      for (const key of keys) if (!Object.hasOwn(value, key)) fail(prefix + key, 'is missing; add it');
+      for (const key of Object.keys(value)) {
+        if (!keys.includes(key)) fail(prefix + key, `is unknown; remove it (known: ${keys.join(', ')})`);
+      }
+      for (const key of keys) check(value[key], shape[key], prefix + key);
     }
   };
-  const number = (value, field, ok, range) => {
-    if (!Number.isFinite(value) || !ok(value)) fail(field, `is ${show(value)}; give a finite number ${range}`);
-  };
-  const names = (value, field) => {
-    if (!Array.isArray(value) || value.length === 0 || value.some((v) => typeof v !== 'string' || !v) ||
-        new Set(value).size !== value.length) {
-      fail(field, `is ${show(value)}; give a non-empty array of distinct, non-empty names`);
-    }
-  };
-  const amounts = (value, field) => {
-    if (!Array.isArray(value) || value.length !== species.resources.length) {
-      fail(field, `is ${show(value)}; give an array of ${species.resources.length} numbers, one per resource`);
-    }
-    value.forEach((v, i) => number(v, `${field}[${i}]`, (x) => x >= 0, 'of at least 0'));
-  };
-  const positive = (value, field) => number(value, field, (x) => x > 0, 'above 0');
-
-  object(species, 'definition', SPECIES_KEYS);
-  if (typeof species.name !== 'string' || !species.name) fail('name', `is ${show(species.name)}; give a name`);
-  names(species.resources, 'resources');
-  amounts(species.absorb_max, 'absorb_max');
-  amounts(species.reserve_max, 'reserve_max');
-  positive(species.phyllochron_s, 'phyllochron_s');
-  number(species.shoot_lean_deg, 'shoot_lean_deg', (x) => x >= 0 && x <= 90, 'from 0 to 90');
-  object(species.organs, 'organs', ['leaf']);
-  const { leaf } = species.organs;
-  object(leaf, 'organs.leaf', LEAF_KEYS);
-  amounts(leaf.cost, 'organs.leaf.cost');
-  if (!leaf.cost.some((c) => c > 0)) fail('organs.leaf.cost', 'is all zero; give at least one positive cost');
-  amounts(leaf.upkeep, 'organs.leaf.upkeep');
-  positive(leaf.wilt_s, 'organs.leaf.wilt_s');
-  positive(leaf.fade_s, 'organs.leaf.fade_s');
-  number(leaf.transfer_share, 'organs.leaf.transfer_share', (x) => x >= 0 && x <= 1, 'from 0 to 1');
-  names(leaf.variants, 'organs.leaf.variants');
-  object(leaf.reference, 'organs.leaf.reference', REFERENCE_KEYS);
-  for (const key of REFERENCE_KEYS) positive(leaf.reference[key], `organs.leaf.reference.${key}`);
-  leaf.cost.forEach((cost, i) => {
-    if (species.reserve_max[i] < cost) {
-      fail(`reserve_max[${i}]`, `is ${species.reserve_max[i]}, below the leaf's cost ${cost}; raise it`);
-    }
-  });
-  if (typeof species.axiom !== 'function') fail('axiom', 'must be a function returning a build');
-  if (!isObject(species.rules)) fail('rules', 'must be an object of functions, one per symbol kind');
-  for (const [kind, rule] of Object.entries(species.rules)) {
-    if (ENGINE_KINDS.includes(kind)) fail(`rules.${kind}`, 'is a kind of the engine; rename the symbol');
-    if (typeof rule !== 'function') fail(`rules.${kind}`, `is ${show(rule)}; give a function`);
+  check(species, SHAPE, '');
+  const { flows } = species.organs.leaf;
+  if (!(flows.water + flows.photoWater > 0)) {
+    fail('organs.leaf.flows', 'use no water; give water or photoWater above 0');
   }
   return species;
 }
@@ -192,19 +236,6 @@ export function checkBuild(species, build, field) {
   };
   if (!isObject(build)) fail(`returned ${show(build)}; return a build or null`);
   if (typeof build.action !== 'string' || !build.action) fail(`returned action ${show(build.action)}; name it`);
-  if (!Number.isFinite(build.weight) || build.weight < 0) {
-    fail(`returned weight ${show(build.weight)}; give a finite number of at least 0`);
-  }
-  const { cost } = build;
-  if (!Array.isArray(cost) || cost.length !== species.resources.length ||
-      !cost.every((c) => Number.isFinite(c) && c >= 0) || !cost.some((c) => c > 0)) {
-    fail(`returned cost ${show(cost)}; give one finite amount of at least 0 per resource, at least one positive`);
-  }
-  for (let i = 0; i < cost.length; i++) {
-    if (cost[i] > species.reserve_max[i] * (1 + AMOUNT_TOLERANCE)) {
-      fail(`returned cost ${cost[i]} above reserve_max ${species.reserve_max[i]}; it could never be paid`);
-    }
-  }
   if (typeof build.produce !== 'function') fail('returned no produce function');
 }
 
@@ -213,7 +244,8 @@ const LEAF_NUMBERS = ['rank', 'size', 'azimuth', 'angle_offset', 'scale', 'sheat
 
 /**
  * Throws if `symbols`, produced by a build, are not a well-formed piece of a shoot: known kinds, finite parameters,
- * and every side shoot as `[`, `S`, ..., `]`. With `axiom` they must be a whole plant: `S` first and at least a leaf.
+ * exactly one leaf, and every side shoot as `[`, `S`, ..., `]`. With `axiom` they must be a whole plant: `S` first and
+ * at least a leaf.
  * @param {Species} species
  * @param {PlantSymbol[]} symbols
  * @param {string} field what produced them, for the error
@@ -226,8 +258,8 @@ export function checkSymbols(species, symbols, field, axiom = false) {
   };
   if (!Array.isArray(symbols)) fail(`produced ${show(symbols)}; produce an array of symbols`);
   if (axiom && symbols[0]?.kind !== 'S') fail('must start the plant with an S symbol');
-  if (axiom && !symbols.some((s) => s?.kind === 'L')) fail('produced no leaf; a plant starts with at least one');
   let depth = 0;
+  let leaves = 0;
   for (let i = 0; i < symbols.length; i++) {
     const symbol = symbols[i];
     const kind = symbol?.kind;
@@ -238,10 +270,13 @@ export function checkSymbols(species, symbols, field, axiom = false) {
       if (--depth < 0) fail('produced a ] without a [');
     } else if (kind === 'S' && !(symbols[i - 1]?.kind === '[' || (axiom && i === 0))) {
       fail('produced an S outside brackets; write a side shoot as [ S ... ]');
+    } else if (kind === 'S' && !axiom && symbols[i + 1]?.kind !== 'L') {
+      fail('produced a side shoot that does not begin with a leaf; put its L right after its S');
     } else if (kind !== 'S' && kind !== 'L' && !(typeof kind === 'string' && Object.hasOwn(species.rules, kind))) {
       fail(`produced a symbol of kind ${show(kind)}, which has no rule`);
     }
-    for (const [param, value] of Object.entries(symbol)) {
+    for (const param in symbol) {
+      const value = symbol[param];
       if (value === undefined || value === null || (typeof value === 'number' && !Number.isFinite(value)) ||
           (Array.isArray(value) && !value.every(Number.isFinite))) {
         fail(`produced ${kind}.${param} = ${String(value)}; give a finite value`);
@@ -255,6 +290,7 @@ export function checkSymbols(species, symbols, field, axiom = false) {
       fail(`produced S.base ${show(symbol.base)}; give [x, y, z]`);
     }
     if (kind === 'L') {
+      leaves++;
       if (!(symbol.size > 0 && symbol.size <= 1)) {
         fail(`produced L.size ${symbol.size}; give a size above 0, at most 1`);
       }
@@ -265,4 +301,6 @@ export function checkSymbols(species, symbols, field, axiom = false) {
     }
   }
   if (depth !== 0) fail('produced a [ without a ]');
+  if (axiom && leaves === 0) fail('produced no leaf; a plant starts with at least one');
+  if (!axiom && leaves !== 1) fail(`produced ${leaves} leaves; a build makes exactly one`);
 }

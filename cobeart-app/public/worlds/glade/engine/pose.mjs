@@ -20,8 +20,8 @@ const SHOOT_SIN = 5;
 const SHOOT_SPLAY = 6;
 const SHOOT_STRIDE = 7;
 const LEAF_BIRTH = 0;
-/** Infinity while the leaf lives. */
-const LEAF_DEATH = 1;
+/** Infinity until the leaf has withered. */
+const LEAF_FADE_START = 1;
 const LEAF_PREV_HEALTH = 2;
 const LEAF_HEALTH = 3;
 const LEAF_SCALE = 4;
@@ -30,7 +30,9 @@ const LEAF_SHEATH = 6;
 const LEAF_PHASE = 7;
 const LEAF_VARIANT = 8;
 const LEAF_ANGLE_OFFSET = 9;
-const LEAF_STRIDE = 10;
+/** The leaf's `dropped`. */
+const LEAF_DROPPED = 10;
+const LEAF_STRIDE = 11;
 
 // Per-shoot scratch in birth order, grown when a shoot outgrows it.
 let sheaths = new Float64Array(64);
@@ -87,7 +89,7 @@ export function snapshotPose(plant) {
     o += SHOOT_STRIDE;
     for (const leaf of leaves) {
       pose[o + LEAF_BIRTH] = leaf.birth;
-      pose[o + LEAF_DEATH] = leaf.death ?? Infinity;
+      pose[o + LEAF_FADE_START] = leaf.fadeStart;
       pose[o + LEAF_PREV_HEALTH] = leaf.prevHealth;
       pose[o + LEAF_HEALTH] = leaf.health;
       pose[o + LEAF_SCALE] = leaf.scale;
@@ -96,10 +98,17 @@ export function snapshotPose(plant) {
       pose[o + LEAF_PHASE] = leaf.phase;
       pose[o + LEAF_VARIANT] = leaf.variant;
       pose[o + LEAF_ANGLE_OFFSET] = leaf.angle_offset;
+      pose[o + LEAF_DROPPED] = leaf.dropped;
       o += LEAF_STRIDE;
     }
   }
 }
+
+/**
+ * Mean health of a shoot, by the weights of its leaves. Without weight (all newborn, or all faded out) the plain mean
+ * keeps the lean where the weighted one ends. Without leaves that count, the last of them died of shortage, at 0.
+ */
+const meanHealth = (weights, weighted, count, sum) => (weights > 0 ? weighted / weights : count > 0 ? sum / count : 0);
 
 /**
  * Writes every leaf of the plant that is born at the posed moment, shoot by shoot in birth order.
@@ -128,12 +137,18 @@ export function poseLeaves(plant, species, alpha, plantIndex, out, index) {
     let count = 0;
     let weights = 0;
     let weighted = 0;
+    let leaning = 0;
     let healthSum = 0;
+    // The same of the leaves dropped in the last step.
+    let goingWeights = 0;
+    let goingWeighted = 0;
+    let going = 0;
+    let goingHealth = 0;
     // Leaves are in birth order, so the born ones come first.
     for (let p = first; p < end && pose[p + LEAF_BIRTH] <= clock + CLOCK_TOLERANCE; p += LEAF_STRIDE, count++) {
       const age = Math.max(0, clock - pose[p + LEAF_BIRTH]);
       const extension = smoothstep(age / reference.elongation_age);
-      const fade = Math.min(1, Math.max(0, (time - pose[p + LEAF_DEATH]) / fadeSeconds));
+      const fade = Math.min(1, Math.max(0, (time - pose[p + LEAF_FADE_START]) / fadeSeconds));
       const health = pose[p + LEAF_PREV_HEALTH] + (pose[p + LEAF_HEALTH] - pose[p + LEAF_PREV_HEALTH]) * alpha;
       // Past the end of a too small `out` these writes do nothing, and the check below throws.
       const o = (next + count) * LEAF_FLOATS;
@@ -144,13 +159,27 @@ export function poseLeaves(plant, species, alpha, plantIndex, out, index) {
       fades[count] = fade;
       sheaths[count] = pose[p + LEAF_SHEATH] * extension;
       const weight = extension * (1 - fade);
-      weights += weight;
-      weighted += weight * health;
-      healthSum += health;
+      const dropped = pose[p + LEAF_DROPPED];
+      if (dropped === 0) {
+        weights += weight;
+        weighted += weight * health;
+        leaning++;
+        healthSum += health;
+      } else if (dropped === 1) {
+        goingWeights += weight;
+        goingWeighted += weight * health;
+        going++;
+        goingHealth += health;
+      }
     }
     if (count === 0) continue;
-    // Without weight (all newborn, or all faded out) the plain mean keeps the lean where the weighted one ends.
-    const health = weights > 0 ? weighted / weights : healthSum / count;
+    let health = meanHealth(weights, weighted, leaning, healthSum);
+    if (going > 0) {
+      // Dropped leaves leave the lean evenly over the step that drops them, so that the shoot does not jump (GM21).
+      const before = meanHealth(weights + goingWeights, weighted + goingWeighted, leaning + going,
+        healthSum + goingHealth);
+      health = before + (health - before) * alpha;
+    }
     const splay = Math.min(HALF_PI, pose[shoot + SHOOT_SPLAY] + lean * (1 - health));
     const outward = Math.sin(splay);
     const axisX = outward * pose[shoot + SHOOT_COS];

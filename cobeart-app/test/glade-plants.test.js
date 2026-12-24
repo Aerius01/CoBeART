@@ -485,10 +485,13 @@ test('equal seeds give equal rotation and size, spread uniformly over their rang
   }
 });
 
-test('the placement draws stay below their open ends as Float32, also at the largest draw', () => {
-  const largest = (2 ** 24 - 1) / 2 ** 24;
-  assert.ok(Math.fround(largest * 2 * Math.PI) < 2 * Math.PI);
-  assert.ok(Math.fround(2 * largest - 1) < 1);
+test('the placement draws stay below their open ends as Float32, also at the largest draw', async () => {
+  const { placementFromDraws } = await loadSim();
+  // What nextFloat returns for the largest uint32.
+  const largest = (2 ** 32 - 1) / 2 ** 32;
+  const { rotation, sizeUnit } = placementFromDraws(largest, largest);
+  assert.ok(Math.fround(rotation) < 2 * Math.PI, `rotation ${rotation}`);
+  assert.ok(Math.fround(sizeUnit) < 1, `sizeUnit ${sizeUnit}`);
 });
 
 test('rotation and size are uncorrelated with the azimuth of the main shoot', async () => {

@@ -18,14 +18,24 @@ const PLACEMENT_STEPS = 2 ** 24;
 const MM_PER_M = 1000;
 
 /**
+ * @param {number} rotationDraw in [0, 1)
+ * @param {number} sizeDraw in [0, 1)
+ * @returns {{ rotation: number, sizeUnit: number }} `rotation` in rad in [0, 2 pi), `sizeUnit` in [-1, 1), both also
+ *   as Float32
+ */
+export function placementFromDraws(rotationDraw, sizeDraw) {
+  const cut = (draw) => Math.floor(draw * PLACEMENT_STEPS) / PLACEMENT_STEPS;
+  return { rotation: cut(rotationDraw) * 2 * Math.PI, sizeUnit: 2 * cut(sizeDraw) - 1 };
+}
+
+/**
  * How a plant stands, from its seed alone.
  * @param {number} seed uint32
  * @returns {{ rotation: number, sizeUnit: number }} `rotation` in rad in [0, 2 pi), `sizeUnit` in [-1, 1)
  */
 export function plantPlacement(seed) {
   const rng = seedRng((seed ^ PLACEMENT_STREAM) >>> 0);
-  const draw = () => Math.floor(nextFloat(rng, rng) * PLACEMENT_STEPS) / PLACEMENT_STEPS;
-  return { rotation: draw() * 2 * Math.PI, sizeUnit: 2 * draw() - 1 };
+  return placementFromDraws(nextFloat(rng, rng), nextFloat(rng, rng));
 }
 
 /**

@@ -210,13 +210,10 @@ const shownProjects = (plant) => openProjects(plant)
 
 /**
  * The text of the readout's seed line.
- * @param {{paidShare: number, ripe: boolean} | null} seed
+ * @param {number | null} share of the seed's cost that is paid; null without a seed
  * @returns {string}
  */
-export function seedText(seed) {
-  if (seed === null) return 'none';
-  return seed.ripe ? 'ripe' : `${(100 * seed.paidShare).toFixed(0)}% paid`;
-}
+export const seedText = (share) => (share === null ? 'none' : `${(100 * share).toFixed(0)}% paid`);
 
 /**
  * The text of a project's cells: action, return, share paid, cost, light.
@@ -264,7 +261,7 @@ export function readout(row, species, index) {
     upkeepPerS: entry.energyUsed / STEP_S,
     prices: plant.prices && { water: { ...plant.prices.water }, energy: { ...plant.prices.energy } },
     projects,
-    seedProject: seedProject ? { paidShare: seedProject.paidShare, ripe: hasRipeSeed(plant) } : null,
+    seedPaidShare: seedProject?.paidShare ?? null,
     seedsReleased: entry.seedsReleased,
     shade: row.shade,
     shadeLight: Math.exp(-species.extinction * row.shade),

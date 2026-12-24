@@ -28,7 +28,6 @@ const TIME_TOLERANCE = 1e-9;
 /** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
 /** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 /** @typedef {import('./species.mjs').Leaf} Leaf */
-/** @typedef {import('./species.mjs').Project} Project */
 /** @typedef {import('./string.mjs').Shoot} Shoot */
 /** @typedef {import('./economy.mjs').Prices} Prices */
 
@@ -51,7 +50,7 @@ const TIME_TOLERANCE = 1e-9;
  * @typedef {object} Plant
  * @property {PlantSymbol[]} symbols the string
  * @property {Shoot[]} shoots index of the string
- * @property {Leaf[]} leaves every leaf of the string, youngest first
+ * @property {Leaf[]} leaves every leaf of the string, shoot by shoot in birth order
  * @property {PlantIndex} index
  * @property {number} water stored
  * @property {number} energy stored
@@ -154,7 +153,7 @@ function indexPlant(shoots) {
 function rewrite(plant, symbols) {
   plant.symbols = symbols;
   plant.shoots = indexShoots(symbols);
-  plant.leaves = symbols.filter((s) => s.kind === 'L').sort((a, b) => b.seq - a.seq);
+  plant.leaves = plant.shoots.flatMap((shoot) => shoot.leaves);
   plant.index = indexPlant(plant.shoots);
   plant.poseStale = true;
 }

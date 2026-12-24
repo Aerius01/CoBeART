@@ -20,7 +20,12 @@ const SHOOT_Z = 3;
 const SHOOT_COS = 4;
 const SHOOT_SIN = 5;
 const SHOOT_SPLAY = 6;
-const SHOOT_STRIDE = 7;
+/** x and y of the shoot axis at full health. */
+const SHOOT_AXIS_X = 7;
+const SHOOT_AXIS_Y = 8;
+/** 1 if every leaf is in full health before and after the last step and none is dropped or fading, else 0. */
+const SHOOT_SOUND = 9;
+const SHOOT_STRIDE = 10;
 const LEAF_BIRTH = 0;
 /** Infinity until the leaf has withered. */
 const LEAF_FADE_START = 1;
@@ -34,7 +39,9 @@ const LEAF_VARIANT = 8;
 const LEAF_ANGLE_OFFSET = 9;
 /** The leaf's `dropped`. */
 const LEAF_DROPPED = 10;
-const LEAF_STRIDE = 11;
+/** The leaf's enclosed length once the leaves of its shoot are fully extended, if the shoot is sound. */
+const LEAF_ENCLOSED = 11;
+const LEAF_STRIDE = 12;
 
 // Per-shoot scratch in birth order, grown when a shoot outgrows it.
 let sheaths = new Float64Array(64);
@@ -83,8 +90,17 @@ export function snapshotPose(plant) {
     pose[o + SHOOT_COS] = Math.cos(azimuth);
     pose[o + SHOOT_SIN] = Math.sin(azimuth);
     pose[o + SHOOT_SPLAY] = splay;
+    const outward = Math.sin(Math.min(HALF_PI, splay));
+    pose[o + SHOOT_AXIS_X] = outward * pose[o + SHOOT_COS];
+    pose[o + SHOOT_AXIS_Y] = outward * pose[o + SHOOT_SIN];
+    const sound = leaves.every((leaf) =>
+      leaf.dropped === 0 && leaf.fadeStart === Infinity && leaf.health === 1 && leaf.prevHealth === 1);
+    pose[o + SHOOT_SOUND] = sound ? 1 : 0;
     o += SHOOT_STRIDE;
+    let longest = 0;
     for (const leaf of leaves) {
+      longest = Math.max(longest, leaf.sheath_m);
+      pose[o + LEAF_ENCLOSED] = longest - leaf.sheath_m;
       pose[o + LEAF_BIRTH] = leaf.birth;
       pose[o + LEAF_FADE_START] = leaf.fadeStart;
       pose[o + LEAF_PREV_HEALTH] = leaf.prevHealth;
@@ -130,6 +146,34 @@ export function poseLeaves(plant, species, alpha, plantIndex, out, index) {
     const leafCount = pose[shoot + SHOOT_LEAVES];
     const first = shoot + SHOOT_STRIDE;
     end = first + leafCount * LEAF_STRIDE;
+    // In a shoot at rest, sound and with its youngest leaf fully extended, only the ages move. Most shoots are, so
+    // their records are written straight from the snapshot. A new record field must be written here and below. If
+    // `out` is too small, the general path throws.
+    if (pose[shoot + SHOOT_SOUND] === 1 && leafCount > 0 &&
+        clock - pose[end - LEAF_STRIDE + LEAF_BIRTH] >= reference.elongation_age &&
+        (next + leafCount) * LEAF_FLOATS <= out.length) {
+      for (let p = first; p < end; p += LEAF_STRIDE, next++) {
+        const o = next * LEAF_FLOATS;
+        const scale = pose[p + LEAF_SCALE];
+        out[o] = pose[shoot + SHOOT_X];
+        out[o + 1] = pose[shoot + SHOOT_Y];
+        out[o + 2] = pose[shoot + SHOOT_Z];
+        out[o + 3] = scale;
+        out[o + 4] = pose[shoot + SHOOT_AXIS_X];
+        out[o + 5] = pose[shoot + SHOOT_AXIS_Y];
+        out[o + 6] = pose[p + LEAF_AZIMUTH];
+        out[o + 7] = clock - pose[p + LEAF_BIRTH];
+        out[o + 8] = 1;
+        out[o + 9] = 0;
+        out[o + 10] = pose[p + LEAF_ENCLOSED];
+        out[o + 11] = pose[p + LEAF_PHASE];
+        out[o + 12] = plantIndex;
+        out[o + 13] = pose[p + LEAF_VARIANT];
+        out[o + 14] = pose[p + LEAF_ANGLE_OFFSET];
+        out[o + 15] = pose[p + LEAF_SHEATH] - scale * reference.sheath_m;
+      }
+      continue;
+    }
     reserveScratch(leafCount);
     let count = 0;
     let weights = 0;
@@ -177,10 +221,13 @@ export function poseLeaves(plant, species, alpha, plantIndex, out, index) {
         healthSum + goingHealth);
       health = before + (health - before) * alpha;
     }
-    const splay = Math.min(HALF_PI, pose[shoot + SHOOT_SPLAY] + lean * (1 - health));
-    const outward = Math.sin(splay);
-    const axisX = outward * pose[shoot + SHOOT_COS];
-    const axisY = outward * pose[shoot + SHOOT_SIN];
+    let axisX = pose[shoot + SHOOT_AXIS_X];
+    let axisY = pose[shoot + SHOOT_AXIS_Y];
+    if (health !== 1) {
+      const outward = Math.sin(Math.min(HALF_PI, pose[shoot + SHOOT_SPLAY] + lean * (1 - health)));
+      axisX = outward * pose[shoot + SHOOT_COS];
+      axisY = outward * pose[shoot + SHOOT_SIN];
+    }
     if ((next + count) * LEAF_FLOATS > out.length) {
       throw new Error(`poseLeaves: record ${next + count - 1} does not fit ${out.length} floats; allocate ` +
         `${LEAF_FLOATS} per leaf, leafCount(plant) per plant`);

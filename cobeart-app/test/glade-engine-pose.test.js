@@ -46,6 +46,43 @@ test('the records equal those of writeLeaf for the same values', async () => {
   assert.throws(() => engine.poseLeaves(plant, species, 1.1, 0, out, 0), /alpha is 1\.1/);
 });
 
+test('a shoot at rest is posed as one that still grows, at every age and in every state of its leaves', async () => {
+  const engine = await loadEngine();
+  const side = shootSymbol(1, [0.004, 0.001, 0], 1.2, 0.3);
+  const species = fixedSpecies([shootSymbol(0, [0.01, 0.02, 0.03], 0.7, 0.1), L(1), L(0.5), L(0.7),
+    { kind: '[' }, side, L(0.9), L(0.4), { kind: ']' }]);
+  const records = (plant, alpha) => {
+    engine.snapshotPose(plant);
+    const out = new Float32Array(16 * plant.leaves.length);
+    return [...out.subarray(0, 16 * engine.poseLeaves(plant, species, alpha, 3, out, 0))];
+  };
+  /** The same plant with a leaf in every shoot that is never born: it gets no record, but its shoot is not at rest. */
+  const growing = (plant) => {
+    const shoots = plant.shoots.map(({ leaves, ...shoot }) =>
+      ({ ...shoot, leaves: [...leaves, { ...leaves[0], birth: Infinity }] }));
+    return { ...plant, shoots, leaves: shoots.flatMap(({ leaves }) => leaves), pose: new Float64Array(0) };
+  };
+  const states = [{}, { health: 0.5 }, { prevHealth: 0.5 }, { dropped: 1 }, { dropped: 2 }, { fadeStart: 0.1 }];
+  for (const state of states) {
+    for (const damaged of [1, 3]) {
+      const plant = engine.createPlant(species, 1);
+      allLeaves(plant).forEach((leaf, k) => {
+        leaf.birth = [0, 0.6, 1.3, 0.2, 0.9][k];
+      });
+      plant.shoots[0].leaves.slice(0, damaged).forEach((leaf) => Object.assign(leaf, state));
+      Object.assign(plant, { lastClock: 0.25, lastDt: DT, time: 0.4 });
+      for (plant.clock = 0.25; plant.clock <= 11.5; plant.clock += 0.25) {
+        for (const alpha of [0, 0.37, 1]) {
+          assert.deepEqual(records(plant, alpha), records(growing(plant), alpha),
+            `${JSON.stringify(state)} on ${damaged} leaves, clock ${plant.clock}, alpha ${alpha}`);
+        }
+      }
+      assert.equal(records(plant, 1).length, 5 * 16);
+      assert.throws(() => engine.poseLeaves(plant, species, 1, 0, new Float32Array(4 * 16), 0), /does not fit 64 floats/);
+    }
+  }
+});
+
 test('a leaf not yet born at the posed moment is not written', async () => {
   const engine = await loadEngine();
   const species = makeSpecies();

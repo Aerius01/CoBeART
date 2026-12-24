@@ -433,15 +433,12 @@ test('pool growth past INITIAL_CAPACITY during spawn keeps every plant and the s
   assert.equal(state.plants.plant.length, spawned);
   assert.ok(state.capacity >= state.count);
   for (let i = 0; i < state.count; i++) assert.equal(state.plants.id[i], i);
-  // The next call regrows the bucket index to the capacity it starts with and must see every plant in its bucket.
-  const capacity = state.capacity;
-  const seen = new Uint8Array(state.count);
+  // The next call builds the index anew, extends it, and must have every plant once in its cell.
   sim.spawn(state, params, species, scratch);
-  assert.ok(scratch.cellItems.length >= capacity);
+  assert.ok(state.count > spawned);
+  const seen = new Uint8Array(state.count);
   for (let c = 0; c < state.grid.density.length; c++) {
-    for (let k = scratch.cellStart[c]; k < scratch.cellStart[c + 1]; k++) {
-      const i = scratch.cellItems[k];
-      if (i >= seen.length) continue; // spawned by the last call, after the buckets were built
+    for (let i = scratch.first[c]; i >= 0; i = scratch.next[i]) {
       assert.equal(sim.cellOf(state.grid, state.plants.x[i], state.plants.y[i]), c);
       seen[i]++;
     }

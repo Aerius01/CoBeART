@@ -99,8 +99,9 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
  * @property {{reserve_max: number, wilt_s: number}} water most stored, and s from healthy to dead without any
  * @property {Roots} roots
  * @property {{store_max: number, wilt_s: number}} energy
- * @property {{water: number, energy: number}} seedling what a new plant starts with beside its first leaf
- *   and root unit
+ * @property {{water: number, energy: number, leaf_area: number}} seedling the stores a new plant starts with, and the
+ *   area of the leaf its axiom produces, the same for every seed, so that a seed has a price before its plant exists
+ * @property {Seeds} seeds
  * @property {Decisions} decisions
  * @property {{leaf: LeafOrgan}} organs
  * @property {(draw: () => number) => Build} axiom
@@ -114,6 +115,13 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
  * @property {number} upkeep energy per s a unit uses to stay alive
  * @property {number} reach_mm radius of ground the first unit draws from; n units reach sqrt(n) times this
  * @property {number} cost_power unit n costs n to this power, in energy
+ */
+
+/**
+ * The seeds plants make (seeds.mjs).
+ * @typedef {object} Seeds
+ * @property {number} worth of one to its parent, which weighs it against the energy still to pay; 0: no seeds
+ * @property {number} range_mm how far from its parent a seed can land
  */
 
 /**
@@ -153,7 +161,8 @@ const SHAPE = {
   water: { reserve_max: atLeast0, wilt_s: positive },
   roots: { uptake: atLeast0, upkeep: atLeast0, reach_mm: atLeast0, cost_power: atLeast0 },
   energy: { store_max: atLeast0, wilt_s: positive },
-  seedling: { water: atLeast0, energy: atLeast0 },
+  seedling: { water: atLeast0, energy: atLeast0, leaf_area: positive },
+  seeds: { worth: atLeast0, range_mm: atLeast0 },
   decisions: {
     rates: { base: positive, hunger: atLeast0 },
     horizon_s: positive,
@@ -248,6 +257,23 @@ export function checkBuild(species, build, field) {
   if (!isObject(build)) fail(`returned ${show(build)}; return a build or null`);
   if (typeof build.action !== 'string' || !build.action) fail(`returned action ${show(build.action)}; name it`);
   if (typeof build.produce !== 'function') fail('returned no produce function');
+}
+
+/** Difference in area that is rounding. */
+const AREA_TOLERANCE = 1e-9;
+
+/**
+ * Throws unless the leaves of a new plant have the area the species states, which is what a parent pays for.
+ * @param {Species} species
+ * @param {PlantSymbol[]} symbols checked ones, produced by the axiom
+ * @throws {SpeciesError}
+ */
+export function checkSeedling(species, symbols) {
+  const area = symbols.reduce((sum, symbol) => (symbol.kind === 'L' ? sum + symbol.size : sum), 0);
+  const { leaf_area: stated } = species.seedling;
+  if (Math.abs(area - stated) <= AREA_TOLERANCE) return;
+  throw new SpeciesError(species.name, 'seedling.leaf_area', `is ${stated}, but the axiom produced a leaf area of ` +
+    `${area}; state that area and let no draw change it`);
 }
 
 const SHOOT_NUMBERS = ['order', 'azimuth', 'splay'];

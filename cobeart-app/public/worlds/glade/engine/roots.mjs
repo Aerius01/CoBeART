@@ -1,10 +1,9 @@
 // A plant's roots (GM14, GM31, GM33): invisible units that raise how fast it takes up water and widen the ground it
 // draws from. The engine knows no ground cells; the simulation says what the ground can supply. One root project is
-// open at a time: it belongs to the plant, not to a place, and its numbers lie in a slot like any project's. Pure
-// module apart from the plant it changes.
+// open at a time. Pure module apart from the plant it changes.
 
-import { presentValues, projectReturn } from './economy.mjs';
-import { PAID, RATIO, SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
+import { presentValues } from './economy.mjs';
+import { PAID, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./economy.mjs').Prices} Prices */
@@ -12,16 +11,27 @@ import { PAID, RATIO, SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.
 /** @typedef {import('./plant.mjs').Surroundings} Surroundings */
 
 /**
- * A project of the plant itself, at no place and without a blade.
+ * A project of the plant itself, at no place and without a blade: its root or its seed (seeds.mjs).
  * @typedef {object} PlantProject
  * @property {string} action
  * @property {number} slot of its packed numbers in the plant; its cost is fixed when it opens
  */
 
+/**
+ * Gives up what a project holds and its slot.
+ * @param {Plant} plant changed in place
+ * @param {{slot: number}} project which its owner must forget
+ * @returns {number} the energy paid into it
+ */
+export function closeProject(plant, { slot }) {
+  releaseSlot(plant, slot);
+  return plant.values[slot * VALUE_STRIDE + PAID];
+}
+
 /** Energy the unit a plant starts with is worth. */
 export const FIRST_UNIT_WORTH = 1;
 /** Phyllochrons a unit takes to build at least. */
-const BUILD_PHYLLOCHRONS = 3;
+export const ROOT_PHYLLOCHRONS = 3;
 
 /**
  * @param {Species} species
@@ -48,26 +58,17 @@ export function startRoot(plant, species) {
 }
 
 /**
- * Values the open root project: the water one more unit would bring, less its upkeep, each from the time it is built
- * and priced and discounted by its own resource (GM11).
- * @param {Plant} plant changed in place
+ * Worth of one root unit more: the water it would bring, less its upkeep, each from the time it is built and priced and
+ * discounted by its own resource (GM11).
  * @param {Species} species
  * @param {Pick<Surroundings, 'supply' | 'supplyOneMore'>} around
  * @param {Prices} prices
- * @param {import('./projects.mjs').PlantOffer} offer filled for `invest`
+ * @param {number} delay s until it is built
+ * @returns {number}
  */
-export function valueRoot(plant, species, { supply, supplyOneMore }, prices, offer) {
-  const { values, root } = plant;
-  const o = root.slot * VALUE_STRIDE;
-  const cost = values[o + SIZE];
-  offer.slot = root.slot;
-  offer.target = root;
-  offer.left = cost - values[o + PAID];
-  offer.rate = cost / (BUILD_PHYLLOCHRONS * species.phyllochron_s);
-  const { perEnergy, perWater } = presentValues(prices, offer.left / offer.rate);
-  const worth = perWater * Math.max(0, supplyOneMore - supply) - perEnergy * species.roots.upkeep;
-  offer.ratio = projectReturn(worth, offer.left, prices.energy.value);
-  values[o + RATIO] = offer.ratio;
+export function rootWorth({ roots }, { supply, supplyOneMore }, prices, delay) {
+  const { perEnergy, perWater } = presentValues(prices, delay);
+  return perWater * Math.max(0, supplyOneMore - supply) - perEnergy * roots.upkeep;
 }
 
 /**
@@ -75,25 +76,18 @@ export function valueRoot(plant, species, { supply, supplyOneMore }, prices, off
  * @param {Plant} plant changed in place
  */
 export function growRoot(plant) {
-  const { slot } = plant.root;
-  plant.rootEnergy += plant.values[slot * VALUE_STRIDE + SIZE];
+  plant.rootEnergy += closeProject(plant, plant.root);
   plant.units++;
-  releaseSlot(plant, slot);
   plant.root = null;
 }
 
 /**
- * Takes all roots and the open project from a dead plant; nothing comes back.
+ * Takes all roots from a dead plant; nothing comes back.
  * @param {Plant} plant changed in place
  * @returns {number} the energy that went with them
  */
 export function loseRoots(plant) {
-  let lost = plant.rootEnergy;
-  if (plant.root !== null) {
-    lost += plant.values[plant.root.slot * VALUE_STRIDE + PAID];
-    releaseSlot(plant, plant.root.slot);
-    plant.root = null;
-  }
+  const lost = plant.rootEnergy;
   plant.units = 0;
   plant.rootEnergy = 0;
   return lost;

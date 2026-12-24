@@ -62,7 +62,7 @@ export const PARAMS = Object.freeze([
     kind: 'live',
     description: 'spawn threshold; below water_cap, and ground at it must pay grass.seed_water per cell' }),
   param({ key: 'lambda_max', type: 'number', default: 400, min: 1, max: 5000, step: 1, unit: 'spawns/(m²·s)',
-    kind: 'live', description: 'spawn rate at water_cap' }),
+    kind: 'live', description: 'rate of automatic seeds at water_cap, beside those of the plants' }),
   param({ key: 'min_spacing_mm', type: 'number', default: 75, min: 0, max: 400, step: 1, unit: 'mm',
     kind: 'live', description: 'minimum distance at which a new plant can take root' }),
   param({ key: 'plant_scale', type: 'number', default: 1, min: 0.1, max: 5, step: 0.01, unit: 'x real size',
@@ -119,7 +119,7 @@ const WALKING = Object.freeze(/** @type {GladeParams} */ ({
 export const PRESETS = Object.freeze({
   walking: WALKING,
   standing: Object.freeze({
-    ...WALKING, water_input: 3000, ground_half_life_s: 15, lambda_max: 150, grass: presetGrass('standing'),
+    ...WALKING, water_input: 3000, ground_half_life_s: 15, lambda_max: 15, grass: presetGrass('standing'),
   }),
 });
 

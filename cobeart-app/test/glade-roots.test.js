@@ -336,7 +336,8 @@ test('both books close after every step while the root values change and plants 
  * single one, so that they add uptake and no reach.
  */
 async function scarceSize(density, pinned) {
-  const t = await setUp([[525, 525]]);
+  // Seeds would take the energy that shows what the water allows.
+  const t = await setUp([[525, 525]], { seed_worth: 0 });
   const { sim, state, params, species, scratch } = t;
   const one = sim.findReach(state.grid, 525, 525, species.roots.reach_mm, 1);
   for (let k = 0; k < 40 * 60; k++) {

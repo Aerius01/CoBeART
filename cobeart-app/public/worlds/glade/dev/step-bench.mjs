@@ -3,7 +3,7 @@
 import { refreshLight } from '../engine/plant.mjs';
 import { PRESETS } from '../params.mjs';
 import { decay, deposit, diffuse, spill } from '../sim/field.mjs';
-import { engineInterval, feed, placeOf, spawn } from '../sim/plants.mjs';
+import { engineInterval, feed, isDue, placeOf, sow, spawn } from '../sim/plants.mjs';
 import { resetState, step } from '../sim/step.mjs';
 import { createGrass } from '../species/grass.mjs';
 
@@ -39,7 +39,7 @@ console.log(`step: mean ${mean.toFixed(2)} ms, median ${sorted[measured >> 1].to
 
 // The split, over further steps of the same glade. Refreshing a plant's light twice changes nothing, so doing it once
 // more before `feed` shows what it costs there.
-const split = { ground: 0, light: 0, plants: 0, spawn: 0 };
+const split = { ground: 0, light: 0, plants: 0, sow: 0, spawn: 0 };
 for (let k = 0; k < measured; k++) {
   split.ground += time(() => {
     deposit(state.grid, FOOT, params, scratch.field);
@@ -48,14 +48,16 @@ for (let k = 0; k < measured; k++) {
     decay(state.grid, params);
   });
   const light = time(() => {
-    const { plant, id } = state.plants;
+    const { plant } = state.plants;
+    const next = { ...state, tick: state.tick + 1 };
     for (let i = 0; i < state.count; i++) {
-      if ((id[i] + state.tick + 1) % engineInterval(params.dt) !== 0 || plant[i].dead) continue;
+      if (!isDue(next, i, engineInterval(params.dt)) || plant[i].dead) continue;
       refreshLight(plant[i], { map: state.light, own: scratch.plants.own, place: placeOf(state.plants, i, params) });
     }
   });
   split.light += light;
   split.plants += time(() => feed(state, params, species, scratch.plants)) - light;
+  split.sow += time(() => sow(state, params, species, scratch.plants));
   split.spawn += time(() => spawn(state, params, species, scratch.plants));
 }
 console.log(`split, mean ms: ${Object.entries(split).map(([part, ms]) => `${part} ${(ms / measured).toFixed(2)}`)

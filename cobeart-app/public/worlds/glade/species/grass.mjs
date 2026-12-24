@@ -27,7 +27,7 @@ import { SpeciesError, validateSpecies } from '../engine/species.mjs';
  *   wilt_water_s: number, leaf_income: number, leaf_upkeep: number, energy_cap: number, seed_store: number,
  *   wilt_energy_s: number, extinction: number, rate_base: number, rate_hunger: number, horizon_s: number,
  *   water_value_min: number, energy_value_min: number, water_scarcity: number, energy_scarcity: number,
- *   recover_share: number, candidates: number, phyllochron_s: number, fade_s: number, shoot_lean_deg: number,
+ *   recover_share: number, candidates: number, seed_worth: number, seed_range_mm: number, phyllochron_s: number, fade_s: number, shoot_lean_deg: number,
  *   leaf_rise_mm: number, crown_spacing_mm: number
  * }} GrassValues  one number per GRASS_VALUES entry, keyed by `key`
  */
@@ -69,6 +69,9 @@ export const GRASS_VALUES = Object.freeze([
     ['energy_scarcity', 0, 0, 5, 0.1, '', 'how much extra a shortage of energy weighs'],
     ['recover_share', 0.3, 0, 1, 0.05, 'fraction', 'part of its cost that a lost leaf or bud gives back'],
     ['candidates', 3, 1, 8, 1, '', 'positions tried for each new leaf; more finds more light and grows taller', true],
+    ['seed_worth', 3.6, 0, 20, 0.1, 'leaf', 'worth of a seed to its plant; more spreads the grass faster and keeps ' +
+      'plants smaller, 0 stops plants seeding'],
+    ['seed_range_mm', 1200, 100, 6000, 50, 'mm', 'how far from its plant a seed can land'],
   ),
   ...group('shape',
     ['phyllochron_s', 0.33, 0.05, 2, 0.01, 's', 'shortest time to build a leaf, and the pace at which leaves unfold'],
@@ -140,6 +143,9 @@ const generationSize = (order) => (order > 0 ? SIDE_SHOOT_SIZE : 1);
 const leafLength = (rank, order) =>
   (rankValue(rank, BLADE_RANK1_M, REFERENCE.blade_m) / REFERENCE.blade_m) * generationSize(order);
 
+/** Cost and use follow the area, as light does; the jitter changes neither. */
+const leafArea = (rank, order) => leafLength(rank, order) ** 2;
+
 /** Ranks above the plateau: what drives a leaf's climb. */
 const ranksPastPlateau = (rank) => Math.max(0, rank - RANK_PLATEAU);
 
@@ -160,8 +166,7 @@ function leafWithBud(draw, rank, shoot, leafRise_m) {
   const length = leafLength(rank, shoot.order);
   const azimuth = wrap(shoot.azimuth + (rank - 1) * Math.PI + spread(draw, AZIMUTH_JITTER_RAD));
   const leaf = {
-    // Cost and use follow the area, as light does; the jitter changes neither.
-    kind: 'L', rank, size: length ** 2, azimuth,
+    kind: 'L', rank, size: leafArea(rank, shoot.order), azimuth,
     angle_offset: spread(draw, ANGLE_JITTER_RAD),
     scale: length * (1 + spread(draw, BLADE_JITTER)),
     // The climb lifts each blade above the older ones; it does not change the size.
@@ -225,7 +230,8 @@ export function createGrass(values) {
     water: { reserve_max: v.water_reserve, wilt_s: v.wilt_water_s },
     roots: { uptake: v.root_uptake, upkeep: v.root_upkeep, reach_mm: v.root_reach_mm, cost_power: v.root_cost_power },
     energy: { store_max: v.energy_cap, wilt_s: v.wilt_energy_s },
-    seedling: { water: v.seed_water, energy: v.seed_store },
+    seedling: { water: v.seed_water, energy: v.seed_store, leaf_area: leafArea(1, 0) },
+    seeds: { worth: v.seed_worth, range_mm: v.seed_range_mm },
     decisions: {
       rates: { base: v.rate_base, hunger: v.rate_hunger },
       horizon_s: v.horizon_s,

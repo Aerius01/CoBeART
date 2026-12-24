@@ -23,6 +23,8 @@ const FAULTS = [
   ['water.wilt_s', 0, 'water.wilt_s'], ['water.stock', 1, 'water.stock'],
   ['energy.store_max', REMOVE, 'energy.store_max'], ['energy.wilt_s', 0, 'energy.wilt_s'],
   ['seedling.water', -1, 'seedling.water'], ['seedling.energy', Infinity, 'seedling.energy'],
+  ['seedling.leaf_area', 0, 'seedling.leaf_area'],
+  ['seeds', REMOVE, 'seeds'], ['seeds.worth', -1, 'seeds.worth'], ['seeds.range_mm', NaN, 'seeds.range_mm'],
   ['decisions.rates.base', 0, 'decisions.rates.base'], ['decisions.rates.hunger', -1, 'decisions.rates.hunger'],
   ['decisions.horizon_s', 0, 'decisions.horizon_s'], ['decisions.value_min.energy', 0, 'decisions.value_min.energy'],
   ['decisions.scarcity.water', -1, 'decisions.scarcity.water'],

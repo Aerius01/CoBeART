@@ -12,13 +12,16 @@ import {
   BLADE_STRIDE, bladeArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, placeBlade, takenFromOwn,
 } from './light.mjs';
 import { snapshotPose } from './pose.mjs';
-import { SHARE_TOLERANCE, drawFrom, invest, openProjects, startProjects, valueProjects } from './projects.mjs';
-import { FIRST_UNIT_WORTH, growRoot, loseRoots, uptakeOf } from './roots.mjs';
-import { GROWN, PAID, SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
+import {
+  SHARE_TOLERANCE, drawFrom, invest, loseOwnProjects, openProjects, startProjects, valueProjects,
+} from './projects.mjs';
+import { FIRST_UNIT_WORTH, closeProject, growRoot, loseRoots, uptakeOf } from './roots.mjs';
+import { bodyWorth } from './seeds.mjs';
+import { GROWN, SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
 import {
   dropEmptyShoots, formatString, indexShoots, isAlive, longestSheath, speciesSymbolsAfter,
 } from './string.mjs';
-import { ENGINE_KINDS, checkBuild, checkSymbols } from './species.mjs';
+import { ENGINE_KINDS, checkBuild, checkSeedling, checkSymbols } from './species.mjs';
 
 /** Health this low is zero but for rounding. */
 const HEALTH_TOLERANCE = 1e-12;
@@ -59,6 +62,8 @@ const TIME_TOLERANCE = 1e-9;
  * @property {number} rootEnergy energy paid into the roots it has, the first unit's worth included
  * @property {import('./roots.mjs').PlantProject | null} root the open root project; null before the first step, after a
  *   unit is finished until the next step, and once dead
+ * @property {import('./roots.mjs').PlantProject | null} seed the seed it pays for or, ripe, waits to release; null
+ *   before the first step, after a release until the next step, and once dead. None opens while seeds are worth nothing
  * @property {number} inflow water per s it took in lately, smoothed over its steps
  * @property {number} income energy per s it made in the last step
  * @property {number} need water per s its leaves asked for in the last step
@@ -207,16 +212,22 @@ function updatePose(plant) {
 }
 
 /**
- * A new plant: its first leaf and root unit, which nobody pays, and the water and energy of `species.seedling`.
+ * A new plant: its first leaf and root unit, and the water and energy of `species.seedling`.
  * @param {Species} species a validated species
  * @param {number} seed integer in [0, 2^32 - 1]
+ * @param {number | null} [paid] energy its parent paid for it, all of which it holds: what its leaf and root unit are
+ *   not worth is its store (GM32). Without a parent nobody pays, and it starts with the species' store.
  * @returns {Plant}
  */
-export function createPlant(species, seed) {
-  const { water, energy } = species.seedling;
+export function createPlant(species, seed, paid = null) {
+  const { water } = species.seedling;
+  const energy = paid === null ? species.seedling.energy : paid - bodyWorth(species);
+  if (!(energy >= 0)) {
+    throw new Error(`createPlant: paid is ${paid}; a seedling of ${species.name} needs at least ${bodyWorth(species)}`);
+  }
   const plant = {
     symbols: [], shoots: [], leaves: [], index: indexPlant([]), water, energy, units: 1,
-    rootEnergy: FIRST_UNIT_WORTH, root: null, inflow: 0, income: 0, need: 0,
+    rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, inflow: 0, income: 0, need: 0,
     prices: null, mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [],
     settled: false, restless: false, poseStale: true, time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false,
     gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
@@ -225,6 +236,7 @@ export function createPlant(species, seed) {
   checkBuild(species, offer, 'axiom');
   const produced = offer.produce(drawFrom(plant));
   checkSymbols(species, produced, `axiom (${offer.action})`, true);
+  checkSeedling(species, produced);
   rewrite(plant, adopt(plant, produced));
   encloseNewborn(plant, 0);
   const { flows } = species.organs.leaf;
@@ -424,9 +436,7 @@ function salvage(plant, species, energy, books) {
 /** Gives up a place with its project. */
 function losePlace(plant, species, symbol, books) {
   if (!symbol.project) return;
-  const { slot } = symbol.project;
-  salvage(plant, species, plant.values[slot * VALUE_STRIDE + PAID], books);
-  releaseSlot(plant, slot);
+  salvage(plant, species, closeProject(plant, symbol.project), books);
   symbol.project = null;
 }
 
@@ -486,7 +496,7 @@ function retire(plant, species, books) {
   if (plant.index.leaves.length > 0) return;
   plant.dead = true;
   books.waterLost += plant.water;
-  books.energyLost += plant.energy + loseRoots(plant);
+  books.energyLost += plant.energy + loseRoots(plant) + loseOwnProjects(plant);
   Object.assign(plant, { water: 0, energy: 0, inflow: 0, income: 0, need: 0 });
 }
 
@@ -527,10 +537,10 @@ function dropLeaves(plant, species, around, prices, books) {
   readLight(plant, around);
 }
 
-/** Turns finished projects into organs: of places into what they chose, the root project into a unit. */
+/** Turns finished projects into organs: of places into what they chose, the root project into a unit. A seed stays. */
 function buildOrgans(plant, targets, books) {
-  const finished = targets.filter((target) => target !== plant.root);
-  if (finished.length < targets.length) growRoot(plant);
+  const finished = targets.filter((target) => target !== plant.root && target !== plant.seed);
+  if (targets.includes(plant.root)) growRoot(plant);
   if (finished.length === 0) return;
   const firstSeq = plant.nextSeq;
   for (const { project } of finished) releaseSlot(plant, project.slot);

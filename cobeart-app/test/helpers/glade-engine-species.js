@@ -5,6 +5,8 @@ const loadEngine = async () => ({
   ...await import('../../public/worlds/glade/engine/plant.mjs'),
   ...await import('../../public/worlds/glade/engine/projects.mjs'),
   ...await import('../../public/worlds/glade/engine/roots.mjs'),
+  ...await import('../../public/worlds/glade/engine/seeds.mjs'),
+  ...await import('../../public/worlds/glade/engine/slots.mjs'),
   ...await import('../../public/worlds/glade/engine/economy.mjs'),
   ...await import('../../public/worlds/glade/engine/light.mjs'),
   ...await import('../../public/worlds/glade/engine/pose.mjs'),
@@ -30,21 +32,23 @@ const shootSymbol = (order, base, azimuth, splay) => ({ kind: 'S', order, base, 
 
 /**
  * Apex `A` always offers the next leaf; bud `B` offers a side shoot once its shoot has three younger leaves. `values`
- * replaces single species values; `photoShare` is the part of the water only photosynthesis uses.
+ * replaces single species values; `photoShare` is the part of the water only photosynthesis uses. Its plants make no
+ * seeds unless `seedWorth` is given.
  */
 function makeSpecies(values = {}) {
   const {
     uptake = 0.15, water = 0.0075, photoShare = 0.6, reserve = 0.1, wiltWater = 1, income = 1.225, upkeep = 0.07,
     store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3, extinction = 1,
     phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3, rootUpkeep = 0, reach = 56,
-    costPower = 3,
+    costPower = 3, seedWorth = 0, seedRange = 1200,
   } = values;
   return {
     name: 'test grass', phyllochron_s: phyllochron, shoot_lean_deg: lean, extinction,
     water: { reserve_max: reserve, wilt_s: wiltWater },
     roots: { uptake, upkeep: rootUpkeep, reach_mm: reach, cost_power: costPower },
     energy: { store_max: store, wilt_s: wiltEnergy },
-    seedling: { water: seedWater, energy: seedEnergy },
+    seedling: { water: seedWater, energy: seedEnergy, leaf_area: sizeOfRank(1) },
+    seeds: { worth: seedWorth, range_mm: seedRange },
     decisions: {
       rates: { base, hunger }, horizon_s: horizon, value_min: { water: 0.02, energy: 0.3 },
       scarcity: { water: 0.5, energy: 0 }, recover_share: recover, candidates,
@@ -95,6 +99,7 @@ const L = (size = 1) => ({ kind: 'L', size });
  */
 function fixedSpecies(symbols, values = {}) {
   const species = makeSpecies(values);
+  species.seedling.leaf_area = symbols.reduce((sum, s) => (s.kind === 'L' ? sum + s.size : sum), 0);
   species.axiom = () => ({
     action: 'fixed',
     produce: (draw) => symbols.map((s) => (s.kind === 'L' ? leafSymbol(draw, 1, s.size) : s)),

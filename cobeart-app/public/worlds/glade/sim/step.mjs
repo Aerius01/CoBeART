@@ -2,7 +2,7 @@
 // Pure module: no DOM, window or WebGL, so node --test can import it.
 import { createFieldScratch, decay, deposit, diffuse, spill } from './field.mjs';
 import { plantEnergy } from '../engine/plant.mjs';
-import { createPlantScratch, feed, spawn } from './plants.mjs';
+import { createPlantScratch, feed, sow, spawn } from './plants.mjs';
 import { createState } from './state.mjs';
 
 /**
@@ -22,10 +22,11 @@ import { createState } from './state.mjs';
  * @property {number} waterUsed by leaves
  * @property {number} waterLost with plants that died
  * @property {number} energyMade by photosynthesis
- * @property {number} energySeeded first leaves and stores of new plants, which come from nowhere
+ * @property {number} energySeeded all that new plants without a parent hold, which comes from nowhere
  * @property {number} energyUsed for upkeep
  * @property {number} energyLost with leaves, projects and plants that died
- * @property {number} spawned plants appended this step
+ * @property {number} spawned plants appended this step, from both kinds of seeds
+ * @property {number} sown those of them from plants' seeds; what they hold was their parents'
  */
 
 /**
@@ -48,7 +49,7 @@ export function createStepScratch(state) {
 }
 
 /**
- * One step on `state`, changed in place: deposit, diffuse, spill, decay, feed and spawn.
+ * One step on `state`, changed in place: deposit, diffuse, spill, decay, feed, sow and spawn.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('./field.mjs').Foot} foot
  * @param {import('../params.mjs').GladeParams} params
@@ -62,10 +63,11 @@ export function step(state, foot, params, species, scratch) {
   spill(state.grid, params, scratch.field);
   const waterDecayed = decay(state.grid, params);
   const books = feed(state, params, species, scratch.plants);
-  const spawned = spawn(state, params, species, scratch.plants);
+  const sown = sow(state, params, species, scratch.plants);
+  const automatic = spawn(state, params, species, scratch.plants);
   let energySeeded = 0;
-  for (let i = state.count - spawned; i < state.count; i++) energySeeded += plantEnergy(state.plants.plant[i]);
-  return { waterDeposited, waterDecayed, ...books, energySeeded, spawned };
+  for (let i = state.count - automatic; i < state.count; i++) energySeeded += plantEnergy(state.plants.plant[i]);
+  return { waterDeposited, waterDecayed, ...books, energySeeded, spawned: sown + automatic, sown };
 }
 
 /**

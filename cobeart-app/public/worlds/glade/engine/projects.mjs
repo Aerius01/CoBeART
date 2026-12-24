@@ -1,12 +1,14 @@
 // A plant's projects (GM10 to GM12): where each idle place puts its next organ, what that and the plant's own projects
-// (its root, roots.mjs) are worth now, and the paying. plant.mjs builds what is finished and gives up what is lost.
+// (its root and its seed, roots.mjs and seeds.mjs) are worth now, and the paying. plant.mjs builds what is finished and
+// gives up what is lost.
 // Pure module apart from the plant it changes.
 
 import { nextFloat } from '../sim/rng.mjs';
 import { MATURE_AGE } from './blade.mjs';
 import { payProjects, presentValues, projectReturn, yieldWorth } from './economy.mjs';
 import { BLADE_STRIDE, caughtArea, fullLeafArea, placeBlade, takenFromOwn } from './light.mjs';
-import { startRoot, valueRoot } from './roots.mjs';
+import { ROOT_PHYLLOCHRONS, closeProject, rootWorth, startRoot } from './roots.mjs';
+import { hasRipeSeed, startSeed } from './seeds.mjs';
 import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, takeSlot } from './slots.mjs';
 import { longestSheath } from './string.mjs';
 import { SpeciesError, checkBuild, checkSymbols } from './species.mjs';
@@ -34,7 +36,8 @@ export const SHARE_TOLERANCE = 1e-9;
  * @property {number} cost energy
  * @property {number} paid energy; paid / cost is the share done
  * @property {number} ratio return as of the plant's last step: worth over the price of what was left to pay. Only a
- *   project above 1 is paid; for the others of a place this is an upper bound, as `light` is.
+ *   project above 1 is paid; for the others of a place this is an upper bound, as `light` is. 0 for a ripe seed, which
+ *   has nothing left to pay.
  * @property {number | null} light what its leaf would catch, in fully lit full-size leaves, less what it would take
  *   from the plant's own leaves. That part is left out where the project is not worth paying even without it. Null for
  *   a project without a leaf, whose `ratio` is exact.
@@ -93,23 +96,37 @@ function offerOf(species, symbol, shoot) {
   return build;
 }
 
-/** The next free offer of the scratch, appended to `offers`. */
-function addOffer() {
+/** An offer for the project in `slot`, which takes at least `build_s` to pay. Its ratio is left to the caller. */
+function addOffer(values, slot, target, build_s) {
   if (offers.length === offerPool.length) offerPool.push({ ratio: 0.5, left: 0.5, rate: 0.5, slot: 0, target: null });
   const offer = offerPool[offers.length];
   offers.push(offer);
+  const cost = values[slot * VALUE_STRIDE + SIZE];
+  offer.slot = slot;
+  offer.target = target;
+  offer.left = cost - values[slot * VALUE_STRIDE + PAID];
+  offer.rate = cost / build_s;
   return offer;
 }
 
+/** Offers a project of the plant itself, worth `worthAfter(s until it is paid)`. Returns its ratio. */
+function offerOwn({ values }, project, build_s, worthAfter, prices) {
+  const offer = addOffer(values, project.slot, project, build_s);
+  offer.ratio = projectReturn(worthAfter(offer.left / offer.rate), offer.left, prices.energy.value);
+  values[project.slot * VALUE_STRIDE + RATIO] = offer.ratio;
+  return offer.ratio;
+}
+
 /**
- * Opens the root project if none is, and starts a project at every idle place that offers one. Until the string or the
- * species changes, the other places refuse.
+ * Opens the root project and the seed if none is, and starts a project at every idle place that offers one. Until the
+ * string or the species changes, the other places refuse.
  * @param {Plant} plant changed in place
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
  */
 export function startProjects(plant, species, around) {
   startRoot(plant, species);
+  startSeed(plant, species);
   const { index } = plant;
   if (index.refusedBy === species) return;
   index.idle = index.idle.filter(({ symbol, shoot }) => {
@@ -143,15 +160,11 @@ export function valueProjects(plant, species, around, prices) {
   let worth;
   let worthDelay = NaN;
   for (let i = 0; i < projectSlots.length; i++) {
-    const offer = addOffer();
     const slot = projectSlots[i];
-    offer.slot = slot;
-    offer.target = places[i];
+    const offer = addOffer(values, slot, places[i], phyllochron);
     const o = slot * VALUE_STRIDE;
     const cost = values[o + SIZE];
     const at = slot * BLADE_STRIDE;
-    offer.left = cost - values[o + PAID];
-    offer.rate = cost / phyllochron;
     const delay = offer.left / offer.rate + reference.elongation_age * phyllochron;
     // Most projects are unpaid and share one delay, and the powers in the discount are slow.
     if (delay !== worthDelay) {
@@ -169,9 +182,19 @@ export function valueProjects(plant, species, around, prices) {
     values[o + RATIO] = offer.ratio;
     values[o + LIGHT] = light;
   }
-  const root = addOffer();
-  valueRoot(plant, species, around, prices, root);
-  return worthy || root.ratio > 1;
+  const ofRoot = offerOwn(plant, plant.root, ROOT_PHYLLOCHRONS * phyllochron,
+    (delay) => rootWorth(species, around, prices, delay), prices);
+  return offerSeed(plant, species, prices) > 1 || ofRoot > 1 || worthy;
+}
+
+/** Offers the seed, whose worth no delay changes, unless there is none or it is ripe. Returns its ratio. */
+function offerSeed(plant, species, prices) {
+  if (plant.seed === null) return 0;
+  if (hasRipeSeed(plant)) {
+    plant.values[plant.seed.slot * VALUE_STRIDE + RATIO] = 0;
+    return 0;
+  }
+  return offerOwn(plant, plant.seed, species.phyllochron_s, () => species.seeds.worth, prices);
 }
 
 /**
@@ -196,22 +219,37 @@ export function invest(plant, dt) {
     const left = values[o + SIZE] - values[o + PAID];
     if (left > SHARE_TOLERANCE * values[o + SIZE] || left > plant.energy) continue;
     plant.energy -= left;
+    values[o + PAID] = values[o + SIZE];
     finished.push(offers[i].target);
   }
   return finished;
 }
 
 /**
- * The plant's projects as of its last step, for a readout: those of its places, then its root project.
+ * Takes the root project and the seed from a dead plant; nothing comes back.
+ * @param {Plant} plant changed in place
+ * @returns {number} the energy paid into them
+ */
+export function loseOwnProjects(plant) {
+  let lost = 0;
+  for (const key of ['root', 'seed']) {
+    if (plant[key] !== null) lost += closeProject(plant, plant[key]);
+    plant[key] = null;
+  }
+  return lost;
+}
+
+/**
+ * The plant's projects as of its last step, for a readout: those of its places, then its root project and its seed.
  * @param {Plant} plant
  * @returns {OpenProject[]}
  */
-export function openProjects({ index: { places }, root, values }) {
+export function openProjects({ index: { places }, root, seed, values }) {
   const shown = ({ action, slot }, light) => {
     const o = slot * VALUE_STRIDE;
     return { action, cost: values[o + SIZE], paid: values[o + PAID], ratio: values[o + RATIO], light };
   };
   const list = places.map(({ project }) => shown(project, values[project.slot * VALUE_STRIDE + LIGHT]));
-  if (root !== null) list.push(shown(root, null));
+  for (const own of [root, seed]) if (own !== null) list.push(shown(own, null));
   return list;
 }

@@ -71,7 +71,7 @@ test('every value reaches the species and its offers', async () => {
     root_uptake: 0.4, root_upkeep: 0.1, root_reach_mm: 90, root_cost_power: 2, leaf_water: 0.02, photo_share: 0.25, water_reserve: 0.3, seed_water: 0.03, wilt_water_s: 2,
     leaf_income: 3, leaf_upkeep: 0.2, energy_cap: 12, seed_store: 1, wilt_energy_s: 9, extinction: 0.7,
     rate_base: 0.3, rate_hunger: 0.2, horizon_s: 2, water_value_min: 0.05, energy_value_min: 0.4, water_scarcity: 1.5,
-    energy_scarcity: 0.6, recover_share: 0.45, candidates: 5, phyllochron_s: 0.5, fade_s: 3, shoot_lean_deg: 40,
+    energy_scarcity: 0.6, recover_share: 0.45, candidates: 5, seed_worth: 2, seed_range_mm: 700, phyllochron_s: 0.5, fade_s: 3, shoot_lean_deg: 40,
     leaf_rise_mm: 10, crown_spacing_mm: 9,
   };
   for (const [key, def] of Object.entries(m.grassDefaults())) assert.notEqual(values[key], def, key);
@@ -80,7 +80,8 @@ test('every value reaches the species and its offers', async () => {
   assert.deepEqual(species.water, { reserve_max: 0.3, wilt_s: 2 });
   assert.deepEqual(species.roots, { uptake: 0.4, upkeep: 0.1, reach_mm: 90, cost_power: 2 });
   assert.deepEqual(species.energy, { store_max: 12, wilt_s: 9 });
-  assert.deepEqual(species.seedling, { water: 0.03, energy: 1 });
+  assert.deepEqual(species.seedling, { water: 0.03, energy: 1, leaf_area: 0.09 });
+  assert.deepEqual(species.seeds, { worth: 2, range_mm: 700 });
   assert.deepEqual(species.decisions, {
     rates: { base: 0.3, hunger: 0.2 }, horizon_s: 2, value_min: { water: 0.05, energy: 0.4 },
     scarcity: { water: 1.5, energy: 0.6 }, recover_share: 0.45, candidates: 5,
@@ -212,7 +213,7 @@ test('side shoots further out point away from the plant origin, further out each
  * 40 plants grown for 30 s, left without water for 2 s and grown again for 20 s.
  */
 function stemsAfterRegrowth(m, spacing) {
-  const species = m.createGrass({ ...m.grassDefaults(), crown_spacing_mm: spacing });
+  const species = m.createGrass({ ...m.grassDefaults(), crown_spacing_mm: spacing, seed_worth: 0 });
   let stems = 0;
   let crowded = 0;
   for (let seed = 1; seed <= 40; seed++) {
@@ -239,8 +240,8 @@ test('after a dry spell and regrowth the crown spacing keeps a third of the stem
 
 test('a lone plant grows to its full size in seconds and then stops, in both presets', async () => {
   const m = await load();
-  for (const [preset, seconds, least, most, size] of [['standing', 50, 2, 10, 18.3], ['walking', 25, 0.5, 5, 16.4]]) {
-    const species = m.createGrass({ ...m.grassDefaults(), ...m.GRASS_RATES[preset] });
+  for (const [preset, seconds, least, most, size] of [['standing', 50, 2, 10, 17.8], ['walking', 25, 0.5, 5, 15.4]]) {
+    const species = m.createGrass({ ...m.grassDefaults(), ...m.GRASS_RATES[preset], seed_worth: 0 });
     const sizes = [];
     const times = [];
     for (const seed of ten) {

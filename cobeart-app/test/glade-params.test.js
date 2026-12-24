@@ -207,6 +207,15 @@ test('switchedParams carries foot_role, seed, wind and every structural value fr
   assert.equal(current.water_input, 333);
 });
 
+test('seeding: 31 grass values, one seed worth and range, and fewer automatic seeds in standing', async () => {
+  const { PRESETS } = await loadParams();
+  for (const [name, rate] of [['walking', 400], ['standing', 15]]) {
+    const { lambda_max: lambda, grass } = PRESETS[name];
+    assert.deepEqual([lambda, grass.seed_worth, grass.seed_range_mm], [rate, 3.6, 1200], name);
+    assert.equal(Object.keys(grass).length, 31, name);
+  }
+});
+
 test('each preset holds the grass defaults with its rates', async () => {
   const { PRESETS } = await loadParams();
   const { GRASS_RATES, grassDefaults } = await import('../public/worlds/glade/species/grass.mjs');

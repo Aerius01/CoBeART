@@ -73,6 +73,9 @@ A plant's goal is to proliferate. Water comes from the foot and keeps leaves ali
 - **GM24 Light follows the drawn blade:** shortened by its enclosed length and bent at the collar. The enclosing height is fixed at the leaf's birth (the longest sheath of the older living leaves on its shoot).
 - **GM25 Settled by the orchestrator:** the worst step of the speed target is the largest of the last 3 s before 30 s. The extinction is a grass value and live. A plant's available water is what lies in the four cells it draws from.
 
+- **GM26 Speed (the user, after 1.4):** Phase 1 goes on although the mean step is about 1% above 5 ms. The optimization review at the gate looks for savings, and the orchestrator measures again before the hand-over.
+- **GM27 Crowded plants stop when their size is steady** (the user, after 1.4): the mean area changes by less than 5% over the last quarter. Single late leaves are fine. Lone plants bear none.
+
 **Superseded:** GE7, GE9 and GE29 (weighted draw and saving up), GE33 (paid at the start), GE34 (cost by length), GE35, GE36 and GE41 (shoot weights), GE13 and GE37 (a dying leaf's share now goes to the plant's store), and the drawing order's cap `absorb_max` in GE48 once roots exist; for a dropped leaf also today's rule that every fading leaf counts toward the lean. There is no switch back to the old rules.
 
 ## Values and reference numbers
@@ -165,11 +168,11 @@ At the end of this phase the world's grass lives by the new model, without root 
   - The oldest leaf of a short shoot still wilts first (GE30), and damage stays (GE31). A dropped leaf stops counting at once but runs through the normal wilting and fading.
   - Drawing water keeps today's two passes, oldest plant first, with fixed uptake.
   - `dev/step-bench.mjs` prints mean and worst step time and the split between ground, light and plants.
-- **Must pass:** both balances after every step in the scenario tests; two runs with one seed are equal; Phase 1 target numbers (below) within 10%; walking has at most 1% of its plants left 20 s after the lift and none after 35 s; plants stop growing (no births in the last quarter of 50 s, lone and crowded, standing); with a full store a leaf makes no energy and saves its extra water; without light a watered plant stops growing and outlives one without water at least 5 times; a dropped leaf casts no shade at the next refresh and is still drawn while it fades; the light map is all zeros after the last plant is gone; the speed target.
+- **Must pass:** both balances after every step in the scenario tests; two runs with one seed are equal; Phase 1 target numbers (below) within 10%; walking has at most 1% of its plants left 20 s after the lift and none after 35 s; plants stop growing over the last quarter of 50 s, standing (lone: no births; crowded: GM27); with a full store a leaf makes no energy and saves its extra water; without light a watered plant stops growing and outlives one without water at least 5 times; a dropped leaf casts no shade at the next refresh and is still drawn while it fades; the light map is all zeros after the last plant is gone; the speed target.
 
 ### 1.5 Seeing the economy (Sonnet, wave 3)
 
-- **Owns:** `main.mjs`, `panel.mjs`, `render/renderer.mjs`, `render/shaders.mjs`, `dev/plant.html`, `dev/plant-row.mjs`, `cobeart-app/test/glade-species-page.test.js`
+- **Owns:** `main.mjs`, `panel.mjs`, `render/renderer.mjs`, `render/shaders.mjs`, `dev/plant.html`, `dev/plant-row.mjs`, `index.html` (its comment on `E`), `engine/light.mjs` (one new function for shade over the whole map, and its test in `glade-light.test.js`), `cobeart-app/test/glade-species-page.test.js`
 - **Uses:** 1.4
 - **Scope:** `E` cycles off, ground water, light. The light view shows how much light reaches the ground, per column, without the grass (GM20). The grass sliders are grouped (GM23). The single-plant page lists stocks, the value of each resource, and the open projects with their return and the share already paid; it gets sliders for the new values and a slider for shade from above.
 - **Must pass:** browser check of the world and the plant page without console errors, with screenshots of all three views; the readout's numbers equal the plant's state; the light view is fully lit without plants, reads `exp(-k * area above)` for a column under a known leaf area, and a single plant off the arena's centre darkens the map where the plant is drawn (D18 orientation).

@@ -276,7 +276,7 @@ test("a leaf's record is poseLeaves of its plant, pointing to its plant's row, a
     const plant = t.state.plants.plant[i];
     const around = {
       map: t.state.light, own: t.scratch.plants.own, place: t.sim.placeOf(t.state.plants, i, t.params),
-      water: 0, supply: 0,
+      water: 0, supply: 0, supplyOneMore: 0,
     };
     for (let k = 0; k < 500 && !plant.gone; k++) t.sim.stepPlant(plant, t.species, around, 0.1);
   }
@@ -338,10 +338,10 @@ test('the leaf records grow by doubling and the height bound covers every leaf o
   for (let i = 0; i < 8; i++) {
     addPlant(sim, state, species, 50 * i + 25, 25);
     for (let k = 0; k < 60 / interval; k++) {
-      const { uptake } = species.water;
+      const { uptake } = species.roots;
       sim.stepPlant(state.plants.plant[i], species, {
         map: state.light, own: scratch.plants.own, place: sim.placeOf(state.plants, i, params),
-        water: uptake * interval, supply: uptake,
+        water: uptake * interval, supply: uptake, supplyOneMore: uptake,
       }, interval);
     }
     state.plants.owed[i] = interval / 2;

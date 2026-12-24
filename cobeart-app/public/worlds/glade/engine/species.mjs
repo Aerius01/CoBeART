@@ -41,8 +41,8 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
  */
 
 /**
- * What a place builds, from its first offer until it is finished or its place is lost. openProjects in plant.mjs tells
- * how far it is and what it is worth.
+ * What a place builds, from its first offer until it is finished or its place is lost. openProjects in projects.mjs
+ * tells how far it is and what it is worth.
  * @typedef {object} Project
  * @property {string} action
  * @property {number} cost energy in full-size leaves
@@ -96,14 +96,24 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
  * @property {number} phyllochron_s
  * @property {number} shoot_lean_deg
  * @property {number} extinction of the light by leaf area
- * @property {{uptake: number, reserve_max: number, wilt_s: number}} water most taken from the ground per s, most
- *   stored, and s from healthy to dead without any
+ * @property {{reserve_max: number, wilt_s: number}} water most stored, and s from healthy to dead without any
+ * @property {Roots} roots
  * @property {{store_max: number, wilt_s: number}} energy
  * @property {{water: number, energy: number}} seedling what a new plant starts with beside its first leaf
+ *   and root unit
  * @property {Decisions} decisions
  * @property {{leaf: LeafOrgan}} organs
  * @property {(draw: () => number) => Build} axiom
  * @property {Record<string, (symbol: SpeciesSymbol, ctx: RuleContext) => Build | null>} rules
+ */
+
+/**
+ * The root units of a plant (roots.mjs); each has the same values.
+ * @typedef {object} Roots
+ * @property {number} uptake most water per s a unit takes from the ground
+ * @property {number} upkeep energy per s a unit uses to stay alive
+ * @property {number} reach_mm radius of ground the first unit draws from; n units reach sqrt(n) times this
+ * @property {number} cost_power unit n costs n to this power, in energy
  */
 
 /**
@@ -140,7 +150,8 @@ const SHAPE = {
   phyllochron_s: positive,
   shoot_lean_deg: [(x) => x >= 0 && x <= 90, 'from 0 to 90'],
   extinction: atLeast0,
-  water: { uptake: atLeast0, reserve_max: atLeast0, wilt_s: positive },
+  water: { reserve_max: atLeast0, wilt_s: positive },
+  roots: { uptake: atLeast0, upkeep: atLeast0, reach_mm: atLeast0, cost_power: atLeast0 },
   energy: { store_max: atLeast0, wilt_s: positive },
   seedling: { water: atLeast0, energy: atLeast0 },
   decisions: {

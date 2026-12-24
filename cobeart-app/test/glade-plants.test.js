@@ -28,7 +28,8 @@ const setup = async ({ grass = {}, ...overrides } = {}, arena = SMALL) => {
   return { sim, params, state, species, scratch, add, feed, needOf };
 };
 
-const absorbOf = ({ species, params }) => species.water.uptake * params.dt;
+/** Water one root unit, a plant's at the start, takes per step. */
+const absorbOf = ({ species, params }) => species.roots.uptake * params.dt;
 const near = (got, want, what, tolerance = 1e-12) =>
   assert.ok(Math.abs(got - want) <= tolerance, `${what}: ${got} != ${want}`);
 
@@ -39,6 +40,7 @@ const NO_ENGINE_STEP = { dt: 1 / 240 };
 const dry = ({ sim, state, params, species, scratch }, i) => {
   const around = {
     map: state.light, own: scratch.own, place: sim.placeOf(state.plants, i, params), water: 0, supply: 0,
+    supplyOneMore: 0,
   };
   const plant = state.plants.plant[i];
   for (let k = 0; k < 500 && !plant.gone; k++) sim.stepPlant(plant, species, around, 0.1);
@@ -143,7 +145,7 @@ test('a plant that starved draws nothing from ground that is wet again', async (
 });
 
 test('a need above the uptake is asked only up to it', async () => {
-  const t = await setup({ ...NO_ENGINE_STEP, grass: { absorb_max: 0.01 } });
+  const t = await setup({ ...NO_ENGINE_STEP, grass: { root_uptake: 0.01 } });
   t.add(AT, AT);
   const { held, need } = t.state.plants;
   need[0] = 1;
@@ -173,24 +175,31 @@ test('an engine step gets all that was held and the time owed, and the pool is r
     1e-9);
 });
 
-test('the supply is the uptake, or what lies in the cells drawn from over the horizon', async () => {
-  const { sim, state, species } = await setup({ grass: { horizon_s: 3 } });
-  const bil = sim.createBilinear();
-  const { uptake } = species.water;
+test('the supply is the uptake of the units, or what lies in the cells they reach over the horizon', async () => {
+  const t = await setup({ grass: { horizon_s: 3, root_uptake: 0.1, root_reach_mm: 56 } });
+  const { sim, state, species } = t;
   const { horizon_s: horizon } = species.decisions;
+  t.add(225, 225);
+  const supply = () => sim.supplyOf(state, 0, species);
   state.grid.density.fill(1e6);
-  assert.equal(sim.supplyAt(state.grid, AT, AT, species, bil), uptake);
+  assert.deepEqual(supply(), { supply: 0.1, supplyOneMore: 0.2 });
   state.grid.density.fill(0);
-  assert.equal(sim.supplyAt(state.grid, AT, AT, species, bil), 0);
-  // On the centre of cell 0 only that cell counts, halfway to cell 1 both do.
-  state.grid.density[0] = 40;
-  state.grid.density[1] = 80;
-  near(sim.supplyAt(state.grid, AT, AT, species, bil), (40 * AREA) / horizon, 'one cell');
-  near(sim.supplyAt(state.grid, 50, AT, species, bil), (120 * AREA) / horizon, 'two cells');
+  assert.deepEqual(supply(), { supply: 0, supplyOneMore: 0 });
+  // The plant stands on the centre of cell 44. One unit reaches its 4 neighbours at 50 mm, two units, 79 mm, also the
+  // 4 diagonal ones at 71 mm.
+  state.grid.density[44] = 40;
+  state.grid.density[45] = 20;
+  state.grid.density[55] = 80;
+  state.grid.density[46] = 1e6;
+  near(supply().supply, (60 * AREA) / horizon, 'one unit');
+  near(supply().supplyOneMore, (140 * AREA) / horizon, 'one more');
+  state.plants.alive[0] = 0;
+  assert.deepEqual(supply(), { supply: 0, supplyOneMore: 0 });
 });
 
 test('on ground that pays one of two plants, the older misses nothing while the younger starves', async () => {
-  const t = await setup();
+  // Roots that reach no further than their own cell, so that both plants draw from cell 0 alone.
+  const t = await setup({ grass: { root_reach_mm: 0 } });
   const { state } = t;
   // Same seed, so both are the same plant with the same need.
   t.add(AT, AT, { seed: 5 });
@@ -199,7 +208,7 @@ test('on ground that pays one of two plants, the older misses nothing while the 
   const { plant } = state.plants;
   for (const each of plant) assert.ok(t.sim.livingSize(each) > 2);
   for (let k = 0; k < 1200 && state.count === 2; k++) {
-    state.grid.density[0] = Math.min(t.needOf(0), absorbOf(t)) / AREA;
+    state.grid.density[0] = Math.min(t.needOf(0), state.plants.units[0] * absorbOf(t)) / AREA;
     t.feed();
     assert.ok(state.grid.density[0] < 1e-9, 'the older plant takes it all');
     // It drops leaves, as nothing is left over to grow on, but none of its leaves goes short.
@@ -367,7 +376,7 @@ test('a new plant is paid for by its cell with grass.seed_water and starts with 
   near(before - sim.totalWater(state.grid), 0.03 * state.count, 'ground paid', 1e-9);
   near(sim.totalPlantWater(state), 0.03 * state.count, 'plants hold it', 1e-12);
   const firstLeaf = sim.livingSize(state.plants.plant[0]);
-  near(sim.totalPlantEnergy(state), (2 + firstLeaf) * state.count, 'first leaf and store', 1e-9);
+  near(sim.totalPlantEnergy(state), (3 + firstLeaf) * state.count, 'first leaf, first root unit and store', 1e-9);
   const pool = state.plants;
   assert.equal(pool.plant.length, state.count);
   for (let i = 0; i < state.count; i++) {

@@ -1,5 +1,6 @@
 // The slots of a plant: the packed layout of `plant.blades` and `plant.values`, one slot per living leaf or open
-// project (plant.mjs says why), and how a slot is taken and given back. Pure module.
+// project (plant.mjs says why; a project without a leaf leaves its blade empty), and how a slot is taken and given
+// back. Pure module.
 
 import { BLADE_STRIDE } from './light.mjs';
 
@@ -7,7 +8,7 @@ import { BLADE_STRIDE } from './light.mjs';
 
 /** Numbers per slot of `plant.values`. */
 export const VALUE_STRIDE = 4;
-/** Area in full-size leaves: a leaf's `size`, a project's `cost`. */
+/** In full-size leaves: a leaf's area `size`, a project's `cost`. */
 export const SIZE = 0;
 /** Leaf: area of its full-grown blade in the light map's unit; 0 until first placed. */
 export const GROWN = 1;
@@ -21,7 +22,7 @@ export const LIGHT = 3;
  * A slot for a leaf or project of `size`, with an empty blade. May replace `plant.blades` and `plant.values`, so read
  * them again afterwards.
  * @param {Plant} plant changed in place
- * @param {number} size full-size leaves
+ * @param {number} size the leaf's area or the project's cost, in full-size leaves
  * @returns {number} the slot
  */
 export function takeSlot(plant, size) {

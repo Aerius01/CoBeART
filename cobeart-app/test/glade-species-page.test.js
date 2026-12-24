@@ -7,6 +7,7 @@ const { expectedPrices } = require('./helpers/glade-engine-species.js');
 const load = async () => ({
   ...await import('../public/worlds/glade/engine/plant.mjs'),
   ...await import('../public/worlds/glade/engine/projects.mjs'),
+  ...await import('../public/worlds/glade/engine/roots.mjs'),
   ...await import('../public/worlds/glade/engine/string.mjs'),
   ...await import('../public/worlds/glade/engine/light.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
@@ -77,7 +78,8 @@ test('the readout gives size, stores and flows, and whether the plant grows', as
   assert.deepEqual([r.waterMax, r.energyMax], [0.1, 20]);
   // It asks for the water of full photosynthesis, which a full store then does not use.
   assert.ok(r.water > 0.09 && r.water < 0.12 && r.energy > 18 && r.energy < 21, `${r.water}, ${r.energy}`);
-  assert.ok(r.takenPerS > 0 && r.takenPerS <= 0.15 + 1e-9 && r.madePerS >= 0, `${r.takenPerS}, ${r.madePerS}`);
+  const most = m.uptakeOf(species, row.plants[0].plant.units);
+  assert.ok(r.takenPerS > 0 && r.takenPerS <= most + 1e-9 && r.madePerS >= 0, `${r.takenPerS}, ${r.madePerS}`);
 });
 
 test('the readout is that of the plant asked for', async () => {
@@ -143,7 +145,8 @@ test('the readout shows the plant\'s own stocks, prices and flows', async () => 
   assert.notEqual(r.prices.water, plant.prices.water);
   assert.equal(r.takenPerS, entry.taken / m.STEP_S);
   assert.ok(Math.abs(waterBefore + (r.takenPerS - r.usedPerS) * m.STEP_S - r.water) < 1e-12, `${r.usedPerS}`);
-  assert.ok(Math.abs(r.upkeepPerS - species.organs.leaf.flows.upkeep * sizeBefore) < 1e-9, `${r.upkeepPerS}`);
+  const upkeep = species.organs.leaf.flows.upkeep * sizeBefore + species.roots.upkeep * plant.units;
+  assert.ok(Math.abs(r.upkeepPerS - upkeep) < 1e-9, `${r.upkeepPerS}`);
   assert.deepEqual([r.shade, r.shadeLight], [0, 1]);
 });
 
@@ -156,7 +159,7 @@ test('the projects are listed best return first, with their share paid and upper
     const { projects } = m.readout(row, species, 0);
     const expected = [...open].sort((a, b) => (b.ratio > a.ratio) - (b.ratio < a.ratio));
     assert.deepEqual(projects, expected.map(({ action, cost, paid, ratio, light }) =>
-      ({ action, ratio, paidShare: paid / cost, cost, light, atMost: ratio <= 1 })));
+      ({ action, ratio, paidShare: paid / cost, cost, light, atMost: light !== null && ratio <= 1 })));
     seen.paid += projects.some((p) => !p.atMost);
     seen.bounded += projects.some((p) => p.atMost);
     seen.several += projects.length > 2;
@@ -166,6 +169,8 @@ test('the projects are listed best return first, with their share paid and upper
   assert.deepEqual(m.projectCells(project), ['leaf', '≤1.00', '26%', '0.50', '≤0.13']);
   assert.deepEqual(m.projectCells({ ...project, ratio: Infinity, atMost: false }),
     ['leaf', '∞', '26%', '0.50', '0.13']);
+  assert.deepEqual(m.projectCells({ ...project, action: 'root', light: null, atMost: false }),
+    ['root', '1.00', '26%', '0.50', '-']);
 });
 
 const snapshot = (row) => row.plants.map(({ map }) => map.shade.slice());
@@ -242,10 +247,10 @@ test('a plant of the row values water by the share it is given', async () => {
   const { plant } = row.plants[0];
   for (const supply of [0.25, 0]) {
     const size = m.livingSize(plant);
-    const { water: before } = plant;
+    const { water: before, units } = plant;
     m.advanceRow(row, species, m.STEP_S, { supply, autoRestart: false });
-    const held = { ...plant, water: before + row.plants[0].taken };
-    const expected = expectedPrices({ price }, species, held, size, supply * species.water.uptake).water.value;
+    const held = { ...plant, water: before + row.plants[0].taken, units };
+    const expected = expectedPrices({ price }, species, held, size, supply * m.uptakeOf(species, units)).water.value;
     const { value } = m.readout(row, species, 0).prices.water;
     assert.ok(Math.abs(value - expected) < 1e-9 * expected, `supply ${supply}: ${value}, expected ${expected}`);
   }

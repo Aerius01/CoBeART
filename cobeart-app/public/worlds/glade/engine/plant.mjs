@@ -1,5 +1,5 @@
-// A living plant: its water and energy, and the step that spends, starves, drops and builds (GM1 to GM13). stepPlant
-// changes the plant and the light map in place. Water is in the ground's unit, energy in full-size leaves.
+// A living plant: its water, energy and roots, and the step that spends, starves, drops and builds (GM1 to GM14).
+// stepPlant changes the plant and the light map in place. Water is in the ground's unit, energy in full-size leaves.
 //
 // A glade holds far more plants than fit in the processor's cache, and chasing the objects of a leaf costs more than
 // the arithmetic. So what a step reads of every living leaf and project lies packed in the plant's `blades` and
@@ -13,6 +13,7 @@ import {
 } from './light.mjs';
 import { snapshotPose } from './pose.mjs';
 import { SHARE_TOLERANCE, drawFrom, invest, openProjects, startProjects, valueProjects } from './projects.mjs';
+import { FIRST_UNIT_WORTH, growRoot, loseRoots, uptakeOf } from './roots.mjs';
 import { GROWN, PAID, SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
 import {
   dropEmptyShoots, formatString, indexShoots, isAlive, longestSheath, speciesSymbolsAfter,
@@ -54,13 +55,17 @@ const TIME_TOLERANCE = 1e-9;
  * @property {PlantIndex} index
  * @property {number} water stored
  * @property {number} energy stored
+ * @property {number} units root units; 0 once dead
+ * @property {number} rootEnergy energy paid into the roots it has, the first unit's worth included
+ * @property {import('./roots.mjs').PlantProject | null} root the open root project; null before the first step, after a
+ *   unit is finished until the next step, and once dead
  * @property {number} inflow water per s it took in lately, smoothed over its steps
  * @property {number} income energy per s it made in the last step
  * @property {number} need water per s its leaves asked for in the last step
  * @property {Prices | null} prices of its last step; null before the first
  * @property {number} mmPerModelMetre the size its blades have in the light map; 0 before the first step
  * @property {Int32Array} blades BLADE_STRIDE numbers per slot: where the blade of a living leaf lies in the light map,
- *   or that of a project would when full grown
+ *   or that of a place's project would when full grown; empty for the plant's own projects
  * @property {Float64Array} values VALUE_STRIDE numbers per slot
  * @property {number[]} freeSlots
  * @property {boolean} settled no blade in the light map changes any more
@@ -87,7 +92,8 @@ const TIME_TOLERANCE = 1e-9;
  *   between steps means nothing
  * @property {import('./light.mjs').PlantPlace} place
  * @property {number} water what it took from the ground since its last step
- * @property {number} supply water per s the ground can still give it
+ * @property {number} supply water per s the ground can still give its present root units
+ * @property {number} supplyOneMore the same with one unit more
  */
 
 /**
@@ -98,7 +104,7 @@ const TIME_TOLERANCE = 1e-9;
  * @property {number} waterLost with its death
  * @property {number} energyMade by photosynthesis
  * @property {number} energyUsed for upkeep
- * @property {number} energyLost with leaves, projects and its death
+ * @property {number} energyLost with leaves, projects, roots and its death
  * @property {number} births leaves born
  * @property {number} deaths leaves that died of shortage
  * @property {number} drops leaves it dropped
@@ -201,7 +207,7 @@ function updatePose(plant) {
 }
 
 /**
- * A new plant: its first leaf, which nobody pays, and the water and energy of `species.seedling`.
+ * A new plant: its first leaf and root unit, which nobody pays, and the water and energy of `species.seedling`.
  * @param {Species} species a validated species
  * @param {number} seed integer in [0, 2^32 - 1]
  * @returns {Plant}
@@ -209,7 +215,8 @@ function updatePose(plant) {
 export function createPlant(species, seed) {
   const { water, energy } = species.seedling;
   const plant = {
-    symbols: [], shoots: [], leaves: [], index: indexPlant([]), water, energy, inflow: 0, income: 0, need: 0,
+    symbols: [], shoots: [], leaves: [], index: indexPlant([]), water, energy, units: 1,
+    rootEnergy: FIRST_UNIT_WORTH, root: null, inflow: 0, income: 0, need: 0,
     prices: null, mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [],
     settled: false, restless: false, poseStale: true, time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false,
     gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
@@ -236,8 +243,8 @@ export function createPlant(species, seed) {
  */
 export function demand(plant, species, dt) {
   if (plant.dead) return 0;
-  const { uptake, reserve_max: reserveMax } = species.water;
-  return Math.min(uptake * dt, plant.need * dt + Math.max(0, reserveMax - plant.water));
+  const { reserve_max: reserveMax } = species.water;
+  return Math.min(uptakeOf(species, plant.units) * dt, plant.need * dt + Math.max(0, reserveMax - plant.water));
 }
 
 /** Removes leaves that have finished fading, then the shoots this empties. */
@@ -329,6 +336,9 @@ export function refreshLight(plant, around) {
   readLight(plant, around);
 }
 
+/** Energy per s the leaves, `size` full-size ones, and the roots use to stay alive. */
+const upkeepOf = (plant, species, size) => species.organs.leaf.flows.upkeep * size + species.roots.upkeep * plant.units;
+
 /** What water and energy are worth to the plant, from its stores and inflows against what it needs (GM11). */
 function priceResources(plant, species, size, supply) {
   const { decisions: { rates, horizon_s: horizon, value_min: floor, scarcity }, phyllochron_s: phyllochron } = species;
@@ -336,7 +346,8 @@ function priceResources(plant, species, size, supply) {
   const leafWater = flows.water + flows.photoWater;
   const waterRatio = (plant.water + Math.max(plant.inflow, supply) * horizon) / (leafWater * size * horizon);
   // Energy is wanted for upkeep and for one full-size leaf per phyllochron.
-  const energyRatio = (plant.energy + plant.income * horizon) / ((flows.upkeep * size + 1 / phyllochron) * horizon);
+  const energyRatio = (plant.energy + plant.income * horizon) /
+    ((upkeepOf(plant, species, size) + 1 / phyllochron) * horizon);
   const water = price(waterRatio, scarcity.water, floor.water, rates);
   water.value *= flows.income / leafWater;
   return { water, energy: price(energyRatio, scarcity.energy, floor.energy, rates) };
@@ -368,7 +379,7 @@ function photosynthesize(plant, species, { water: waterPrice, energy: energyPric
   const { flows } = species.organs.leaf;
   const { values, index: { slots, youngest } } = plant;
   // What the store can take once the upkeep of this step has left it.
-  const room = species.energy.store_max - plant.energy + flows.upkeep * size * dt;
+  const room = species.energy.store_max - plant.energy + upkeepOf(plant, species, size) * dt;
   let made = 0;
   let need = flows.water * size;
   for (const k of youngest) {
@@ -390,9 +401,9 @@ function photosynthesize(plant, species, { water: waterPrice, energy: energyPric
   books.energyMade += made;
 }
 
-/** Pays the leaves' upkeep in energy. Returns the missing share, which all leaves bear alike. */
-function payUpkeep(plant, { upkeep }, size, dt, books) {
-  const need = upkeep * size * dt;
+/** Pays the upkeep of leaves and roots in energy. Returns the missing share, which all leaves bear alike. */
+function payUpkeep(plant, species, size, dt, books) {
+  const need = upkeepOf(plant, species, size) * dt;
   const paid = Math.min(need, plant.energy);
   plant.energy -= paid;
   books.energyUsed += paid;
@@ -475,7 +486,7 @@ function retire(plant, species, books) {
   if (plant.index.leaves.length > 0) return;
   plant.dead = true;
   books.waterLost += plant.water;
-  books.energyLost += plant.energy;
+  books.energyLost += plant.energy + loseRoots(plant);
   Object.assign(plant, { water: 0, energy: 0, inflow: 0, income: 0, need: 0 });
 }
 
@@ -491,14 +502,18 @@ function dropLeaves(plant, species, around, prices, books) {
   const full = fullLeafArea(place.mmPerModelMetre);
   const worth = presentValues(prices, 0);
   const unseen = plant.clock - plant.lastClock;
+  // What the store can still take of what comes back (GM29); the leaves dropped first fill it first.
+  let room = Math.max(0, species.energy.store_max - plant.energy);
   const dropped = [];
   for (let s = 0; s < starts.length - 1; s++) {
     const oldest = starts[s];
     if (starts[s + 1] - oldest < 2) continue;
     const size = values[slots[oldest] * VALUE_STRIDE + SIZE];
     const light = potential[oldest] - takenFromOwn(own, map, blades, slots[oldest] * BLADE_STRIDE, oldest) / full;
-    const back = species.decisions.recover_share * size * prices.energy.value;
-    if (yieldWorth(worth, flows, light, size) < back && leaves[oldest].birth < unseen) dropped.push(leaves[oldest]);
+    const back = Math.min(species.decisions.recover_share * size, room);
+    if (yieldWorth(worth, flows, light, size) >= back * prices.energy.value || leaves[oldest].birth >= unseen) continue;
+    dropped.push(leaves[oldest]);
+    room -= back;
   }
   if (dropped.length === 0) return;
   const removed = new Set();
@@ -512,8 +527,10 @@ function dropLeaves(plant, species, around, prices, books) {
   readLight(plant, around);
 }
 
-/** Turns finished projects into organs. */
-function buildOrgans(plant, finished, books) {
+/** Turns finished projects into organs: of places into what they chose, the root project into a unit. */
+function buildOrgans(plant, targets, books) {
+  const finished = targets.filter((target) => target !== plant.root);
+  if (finished.length < targets.length) growRoot(plant);
   if (finished.length === 0) return;
   const firstSeq = plant.nextSeq;
   for (const { project } of finished) releaseSlot(plant, project.slot);
@@ -532,7 +549,7 @@ function live(plant, species, around, dt, books) {
   plant.prices = prices;
   const short = payWater(plant, flows, dt, books);
   photosynthesize(plant, species, prices, size, dt, books);
-  const missedEnergy = payUpkeep(plant, flows, size, dt, books);
+  const missedEnergy = payUpkeep(plant, species, size, dt, books);
   if (short || missedEnergy > 0) wilt(plant, species, around.map, missedEnergy, dt, books);
   if (books.deaths > 0) {
     retire(plant, species, books);
@@ -563,6 +580,7 @@ export function stepPlant(plant, species, around, dt) {
   if (!(dt > 0 && Number.isFinite(dt))) throw new Error(`stepPlant: dt is ${dt}; give seconds above 0`);
   checkAmount(around.water, 'water');
   checkAmount(around.supply, 'supply');
+  checkAmount(around.supplyOneMore, 'supplyOneMore');
   const books = {
     waterUsed: 0, waterLost: 0, energyMade: 0, energyUsed: 0, energyLost: 0, births: 0, deaths: 0, drops: 0,
   };
@@ -585,12 +603,13 @@ export function stepPlant(plant, species, around, dt) {
 }
 
 /**
- * The store, the living leaves and the paid parts of open projects.
+ * The store, the living leaves, the roots and the paid parts of open projects.
  * @param {Plant} plant
  * @returns {number} energy
  */
 export function plantEnergy(plant) {
-  return openProjects(plant).reduce((sum, { paid }) => sum + paid, plant.energy + livingSize(plant));
+  return openProjects(plant).reduce((sum, { paid }) => sum + paid,
+    plant.energy + livingSize(plant) + plant.rootEnergy);
 }
 
 /**

@@ -22,7 +22,8 @@ import { SpeciesError, validateSpecies } from '../engine/species.mjs';
 
 /**
  * @typedef {{
- *   absorb_max: number, leaf_water: number, photo_share: number, water_reserve: number, seed_water: number,
+ *   root_uptake: number, root_upkeep: number, root_reach_mm: number, root_cost_power: number, leaf_water: number,
+ *   photo_share: number, water_reserve: number, seed_water: number,
  *   wilt_water_s: number, leaf_income: number, leaf_upkeep: number, energy_cap: number, seed_store: number,
  *   wilt_energy_s: number, extinction: number, rate_base: number, rate_hunger: number, horizon_s: number,
  *   water_value_min: number, energy_value_min: number, water_scarcity: number, energy_scarcity: number,
@@ -38,7 +39,11 @@ const group = (name, ...entries) => entries.map(([key, def, min, max, step, unit
 /** Energy is counted in full-size leaves: `leaf` is what one costs. @type {readonly Readonly<ValueSpec>[]} */
 export const GRASS_VALUES = Object.freeze([
   ...group('water',
-    ['absorb_max', 0.15, 0.01, 3, 0.01, 'water/s', 'most a plant takes from the ground'],
+    ['root_uptake', 0.055, 0.001, 5, 0.001, 'water/s', 'most one root unit takes from the ground'],
+    ['root_upkeep', 0.02, 0, 1, 0.005, 'leaf/s', 'energy one root unit uses to stay alive'],
+    ['root_reach_mm', 56, 0, 400, 1, 'mm', 'how far from a plant its first root unit draws; n units reach sqrt(n) ' +
+      'times as far'],
+    ['root_cost_power', 3, 1, 10, 0.5, '', 'root unit n costs n to this power; more keeps root systems small'],
     ['leaf_water', 0.0075, 0.001, 0.2, 0.0005, 'water/s', 'water a full-size leaf uses, photosynthesis included'],
     ['photo_share', 0.6, 0, 1, 0.05, 'fraction', 'part of leaf_water that only photosynthesis uses; a plant short ' +
       'of water can save it'],
@@ -76,8 +81,8 @@ export const GRASS_VALUES = Object.freeze([
 ]);
 
 const WALKING_RATES = Object.freeze({
-  absorb_max: 1.5, leaf_water: 0.075, photo_share: 0, leaf_income: 8.75, leaf_upkeep: 0.5, rate_base: 1,
-  rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
+  root_uptake: 0.5, root_upkeep: 0.08, leaf_water: 0.075, photo_share: 0, leaf_income: 8.75, leaf_upkeep: 0.5,
+  rate_base: 1, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
 });
 
 /** The values that differ between the two presets; `standing` equals the defaults (GE39). */
@@ -217,7 +222,8 @@ export function createGrass(values) {
     phyllochron_s: v.phyllochron_s,
     shoot_lean_deg: v.shoot_lean_deg,
     extinction: v.extinction,
-    water: { uptake: v.absorb_max, reserve_max: v.water_reserve, wilt_s: v.wilt_water_s },
+    water: { reserve_max: v.water_reserve, wilt_s: v.wilt_water_s },
+    roots: { uptake: v.root_uptake, upkeep: v.root_upkeep, reach_mm: v.root_reach_mm, cost_power: v.root_cost_power },
     energy: { store_max: v.energy_cap, wilt_s: v.wilt_energy_s },
     seedling: { water: v.seed_water, energy: v.seed_store },
     decisions: {

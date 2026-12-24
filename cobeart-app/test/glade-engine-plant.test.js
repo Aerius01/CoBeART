@@ -9,6 +9,9 @@ const {
 const close = (actual, expected, message, tolerance = 1e-12) =>
   assert.ok(Math.abs(actual - expected) < tolerance, `${message}: ${actual}, expected ${expected}`);
 
+/** The open projects of places; the root project has no light. */
+const placeProjects = (engine, plant) => engine.openProjects(plant).filter((project) => project.light !== null);
+
 const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 const APEX = { kind: 'A', rank: 2 };
 const BUD = { kind: 'B', rank: -2, azimuth: 0 };
@@ -219,7 +222,7 @@ test('a dropped leaf is out of the economy at once, with its place and its shade
   assert.equal(engine.isAlive(older), false);
   close(engine.livingSize(plant), 0.6, 'living size');
   assert.equal(engine.plantString(plant), 'S0 L1 L1 X1');
-  assert.deepEqual(engine.openProjects(plant), []);
+  assert.deepEqual(placeProjects(engine, plant), []);
   setRoof(engine, bed, false);
   // The map holds the younger leaf alone.
   const blade = new Int32Array(engine.BLADE_STRIDE);
@@ -245,7 +248,7 @@ function loseBesideCap(engine, plant, species, offset, stepIt, what) {
   checkBooks(engine, plant, before, result, result.water ?? 0, what);
   const upkeep = result.energyUsed;
   close(plant.energy, offset > 0 ? cap + offset - upkeep : cap, `${what} at ${offset}: store`);
-  assert.deepEqual(engine.openProjects(plant), [], `${what}: the project is lost`);
+  assert.deepEqual(placeProjects(engine, plant), [], `${what}: the project is lost`);
   return result;
 }
 
@@ -401,7 +404,7 @@ test('a project lost with its place gives back the share of what was paid', asyn
   const result = step(engine, plant, species, bed, { dt: 0.05 });
   assert.equal(result.deaths, 1);
   close(result.energyLost, 0.7 * (1 + paid), 'energy lost');
-  assert.deepEqual(engine.openProjects(plant), []);
+  assert.deepEqual(placeProjects(engine, plant), []);
   assert.equal(engine.plantString(plant), 'S0 L1 L1');
 });
 
@@ -472,7 +475,7 @@ test('prices follow the stores and the inflow, whose sudden changes count by hal
   const { plant, bed } = sow(engine, species);
   let inflow = 0;
   for (const water of [0.012, 0.012, 0, 0.004, 0]) {
-    const before = { water: plant.water + water, energy: plant.energy, income: plant.income };
+    const before = { water: plant.water + water, energy: plant.energy, income: plant.income, units: plant.units };
     step(engine, plant, species, bed, { water, supply: 0.01 });
     inflow = (inflow + water / DT) / 2;
     close(plant.inflow, inflow, 'inflow');
@@ -648,7 +651,7 @@ test('in a step in which a leaf dies, projects are valued by the light without i
       oldest.leaf.health = 0.001;
       plant.water = 0;
       const water = flows.water * (engine.livingSize(plant) - 0.1 * oldest.leaf.size) * DT;
-      const result = step(engine, plant, species, bed, { water, supply: species.water.uptake });
+      const result = step(engine, plant, species, bed, { water, supply: species.roots.uptake });
       assert.equal(result.deaths, 1);
       assert.equal(engine.isAlive(oldest.leaf), false);
       const worthy = checkProjects(engine, plant, species, bed.place, paid, `seed ${seed} death ${k}`);
@@ -915,12 +918,13 @@ test('symbols after an emptied shoot stay with their own shoot, and its side sho
     [[0, 0, 1, 1], [2, 0.02, 1, 1]]);
 });
 
-/** Throws unless every slot is held by one living leaf or open project, or is free. Returns the number of slots. */
+/** Throws unless every slot is held by one living leaf or open project, the root's included, or is free. Returns the number of slots. */
 function checkSlots(engine, plant, what) {
   const count = plant.blades.length / engine.BLADE_STRIDE;
   const used = [
     ...livingLeaves(plant).map((leaf) => leaf.slot),
     ...plant.symbols.filter((s) => s.project).map((s) => s.project.slot),
+    ...(plant.root === null ? [] : [plant.root.slot]),
     ...plant.freeSlots,
   ];
   assert.equal(used.length, count, `${what}: ${used.length} uses of ${count} slots`);

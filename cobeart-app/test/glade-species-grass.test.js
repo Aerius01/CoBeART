@@ -19,7 +19,7 @@ const mean = (xs) => xs.reduce((sum, x) => sum + x, 0) / xs.length;
 
 /** A plant grown on as much water as it asks for. */
 function grow(m, species, seed, seconds) {
-  const bed = createBed(m, species);
+  const bed = createBed(m, species, { widens: true });
   return { bed, plant: run(m, m.createPlant(species, seed), species, bed, seconds) };
 }
 
@@ -68,7 +68,7 @@ test('the reference leaf and the variants are those of the committed assets', as
 test('every value reaches the species and its offers', async () => {
   const m = await load();
   const values = {
-    absorb_max: 0.4, leaf_water: 0.02, photo_share: 0.25, water_reserve: 0.3, seed_water: 0.03, wilt_water_s: 2,
+    root_uptake: 0.4, root_upkeep: 0.1, root_reach_mm: 90, root_cost_power: 2, leaf_water: 0.02, photo_share: 0.25, water_reserve: 0.3, seed_water: 0.03, wilt_water_s: 2,
     leaf_income: 3, leaf_upkeep: 0.2, energy_cap: 12, seed_store: 1, wilt_energy_s: 9, extinction: 0.7,
     rate_base: 0.3, rate_hunger: 0.2, horizon_s: 2, water_value_min: 0.05, energy_value_min: 0.4, water_scarcity: 1.5,
     energy_scarcity: 0.6, recover_share: 0.45, candidates: 5, phyllochron_s: 0.5, fade_s: 3, shoot_lean_deg: 40,
@@ -77,7 +77,8 @@ test('every value reaches the species and its offers', async () => {
   for (const [key, def] of Object.entries(m.grassDefaults())) assert.notEqual(values[key], def, key);
   const species = m.createGrass(values);
   assert.deepEqual([species.phyllochron_s, species.shoot_lean_deg, species.extinction], [0.5, 40, 0.7]);
-  assert.deepEqual(species.water, { uptake: 0.4, reserve_max: 0.3, wilt_s: 2 });
+  assert.deepEqual(species.water, { reserve_max: 0.3, wilt_s: 2 });
+  assert.deepEqual(species.roots, { uptake: 0.4, upkeep: 0.1, reach_mm: 90, cost_power: 2 });
   assert.deepEqual(species.energy, { store_max: 12, wilt_s: 9 });
   assert.deepEqual(species.seedling, { water: 0.03, energy: 1 });
   assert.deepEqual(species.decisions, {
@@ -105,7 +106,7 @@ test('values that are missing, unknown, not finite, out of range or not whole ar
   assert.throws(() => m.createGrass(missing), /fade_s is missing; the default is 1/);
   rejects({ colour: 1 }, /colour is not a grass value.*remove it/);
   rejects({ leaf_income: 0 }, /leaf_income is 0; give a finite number from 0.1 to 20/);
-  rejects({ absorb_max: NaN }, /absorb_max is NaN/);
+  rejects({ root_uptake: NaN }, /root_uptake is NaN/);
   rejects({ fade_s: '1' }, /fade_s is 1; give a finite number/);
   rejects({ candidates: 2.5 }, /candidates is 2.5; give a whole number from 1 to 8/);
   rejects({ seed_store: 5, energy_cap: 4 }, /seed_store is 5, above energy_cap 4; lower seed_store to 4 or raise/);
@@ -238,13 +239,13 @@ test('after a dry spell and regrowth the crown spacing keeps a third of the stem
 
 test('a lone plant grows to its full size in seconds and then stops, in both presets', async () => {
   const m = await load();
-  for (const [preset, seconds, least, most] of [['standing', 50, 2, 10], ['walking', 25, 0.5, 5]]) {
+  for (const [preset, seconds, least, most, size] of [['standing', 50, 2, 10, 18.3], ['walking', 25, 0.5, 5, 16.4]]) {
     const species = m.createGrass({ ...m.grassDefaults(), ...m.GRASS_RATES[preset] });
     const sizes = [];
     const times = [];
     for (const seed of ten) {
       const plant = m.createPlant(species, seed);
-      const bed = createBed(m, species);
+      const bed = createBed(m, species, { widens: true });
       const series = [];
       let late = 0;
       for (let k = 0; k < seconds / DT; k++) {
@@ -257,8 +258,8 @@ test('a lone plant grows to its full size in seconds and then stops, in both pre
       times.push(series.findIndex((size) => size >= 0.9 * series.at(-1)) * DT);
     }
     console.log(`${preset}: living area ${mean(sizes).toFixed(1)}, 90% after ${mean(times).toFixed(1)} s`);
-    // The prototype gave 16.8 standing and 15.3 walking over 3 seeds, 15.8 and 15.3 over 24.
-    assert.ok(mean(sizes) > 13.9 && mean(sizes) < 17, `${preset}: ${mean(sizes)}`);
+    // The sizes are the prototype's, of lone plants that buy roots and pay for no seeds.
+    assert.ok(Math.abs(mean(sizes) / size - 1) < 0.1, `${preset}: ${mean(sizes)}`);
     assert.ok(mean(times) > least && mean(times) < most, `${preset}: ${mean(times)} s`);
   }
 });
@@ -292,7 +293,7 @@ test('the store of a lone plant never exceeds its cap, also when a lost leaf giv
   for (const changes of [{}, { recover_share: 1 }]) {
     const species = m.createGrass({ ...m.grassDefaults(), ...changes });
     const plant = m.createPlant(species, 1);
-    const bed = createBed(m, species);
+    const bed = createBed(m, species, { widens: true });
     for (let k = 0; k < 60 / DT; k++) {
       feed(m, plant, species, bed);
       assert.ok(plant.energy <= species.energy.store_max + 1e-9, `step ${k}: ${plant.energy}`);
@@ -306,7 +307,7 @@ test('a plant survives switching between standing and walking, and both books st
     m.createGrass({ ...m.grassDefaults(), ...m.GRASS_RATES[name] }));
   for (const seed of ten) {
     const plant = m.createPlant(species[0], seed);
-    const bed = createBed(m, species[0]);
+    const bed = createBed(m, species[0], { widens: true });
     let births = 0;
     for (let k = 0; k < 360; k++) {
       // 8 s of each preset in turn, with a shortage across a switch.

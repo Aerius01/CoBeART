@@ -47,7 +47,7 @@ test('seedRng rejects a seed outside the uint32 range', async () => {
 });
 
 test('createState builds an empty 120 x 120 grid and pool, seeded from params.seed', async () => {
-  const { INITIAL_CAPACITY, TYPED_KEYS } = await loadState();
+  const { INITIAL_CAPACITY, PLAIN_KEYS, TYPED_KEYS } = await loadState();
   const { seedRng } = await loadRng();
   const s = await freshState();
   assert.deepEqual([s.grid.nx, s.grid.ny, s.grid.h, s.grid.x0, s.grid.y0], [120, 120, 50, -3000, -3000]);
@@ -55,8 +55,8 @@ test('createState builds an empty 120 x 120 grid and pool, seeded from params.se
   assert.ok(s.grid.density.every((d) => d === 0));
   assert.equal(s.capacity, INITIAL_CAPACITY);
   assert.deepEqual([s.count, s.nextId, s.tick], [0, 0, 0]);
-  assert.deepEqual(Object.keys(s.plants).sort(), [...TYPED_KEYS, 'plant'].sort());
-  assert.deepEqual(s.plants.plant, []);
+  assert.deepEqual(Object.keys(s.plants).sort(), [...TYPED_KEYS, ...PLAIN_KEYS].sort());
+  for (const key of PLAIN_KEYS) assert.deepEqual(s.plants[key], [], key);
   for (const key of TYPED_KEYS) assert.equal(s.plants[key].length, INITIAL_CAPACITY, key);
   assert.deepEqual([...s.rng], [...seedRng(1)]);
 });

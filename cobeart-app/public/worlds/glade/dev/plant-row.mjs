@@ -5,6 +5,7 @@ import { addCanopy, createLightMap, createOwnIndex } from '../engine/light.mjs';
 import { createPlant, demand, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
 import { poseLeaves } from '../engine/pose.mjs';
 import { openProjects } from '../engine/projects.mjs';
+import { uptakeOf } from '../engine/roots.mjs';
 import { isAlive } from '../engine/string.mjs';
 import { PLANT_STEPS_PER_S } from '../sim/plants.mjs';
 
@@ -51,7 +52,7 @@ export const PLACE = Object.freeze({ x: 0, y: 0, rotation: 0, mmPerModelMetre: 1
  * @property {number} ratio return; above 1 it is being paid
  * @property {number} paidShare 0 to 1
  * @property {number} cost energy, full-size leaves
- * @property {number} light full-size leaves
+ * @property {number | null} light full-size leaves; null for a project without a leaf
  * @property {boolean} atMost whether `ratio` and `light` are only upper bounds
  */
 
@@ -102,12 +103,15 @@ export function setShade(row, index) {
   row.shade = index;
 }
 
-/** One engine step of an entry, with `supply` of the water it asks for. */
+/** One engine step of an entry, with `supply` of the water it asks for and, per root unit, of what one takes. */
 function stepEntry(entry, species, supply) {
   const { plant, map, own } = entry;
   map.extinction = species.extinction;
   const water = supply * demand(plant, species, STEP_S);
-  const around = { map, own, place: PLACE, water, supply: supply * species.water.uptake };
+  const around = {
+    map, own, place: PLACE, water, supply: supply * uptakeOf(species, plant.units),
+    supplyOneMore: supply * uptakeOf(species, plant.units + 1),
+  };
   const { deaths, drops, waterUsed, energyUsed } = stepPlant(plant, species, around, STEP_S);
   entry.steps++;
   entry.deaths = deaths;
@@ -182,7 +186,7 @@ export function statusOf({ plant, deaths }) {
  */
 const shownProjects = (plant) => openProjects(plant)
   .map(({ action, cost, paid, ratio, light }) => ({
-    action, ratio, paidShare: paid / cost, cost, light, atMost: ratio <= 1,
+    action, ratio, paidShare: paid / cost, cost, light, atMost: light !== null && ratio <= 1,
   }))
   // Two infinite returns subtract to NaN, which sort treats as a tie.
   .sort((a, b) => b.ratio - a.ratio);
@@ -196,7 +200,7 @@ export function projectCells({ action, ratio, paidShare, cost, light, atMost }) 
   const mark = atMost ? '≤' : '';
   return [
     action, `${mark}${ratio === Infinity ? '∞' : ratio.toFixed(2)}`, `${(100 * paidShare).toFixed(0)}%`,
-    cost.toFixed(2), `${mark}${light.toFixed(2)}`,
+    cost.toFixed(2), light === null ? '-' : `${mark}${light.toFixed(2)}`,
   ];
 }
 

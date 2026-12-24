@@ -4,6 +4,7 @@ const loadEngine = async () => ({
   ...await import('../../public/worlds/glade/engine/species.mjs'),
   ...await import('../../public/worlds/glade/engine/plant.mjs'),
   ...await import('../../public/worlds/glade/engine/projects.mjs'),
+  ...await import('../../public/worlds/glade/engine/roots.mjs'),
   ...await import('../../public/worlds/glade/engine/economy.mjs'),
   ...await import('../../public/worlds/glade/engine/light.mjs'),
   ...await import('../../public/worlds/glade/engine/pose.mjs'),
@@ -35,11 +36,13 @@ function makeSpecies(values = {}) {
   const {
     uptake = 0.15, water = 0.0075, photoShare = 0.6, reserve = 0.1, wiltWater = 1, income = 1.225, upkeep = 0.07,
     store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3, extinction = 1,
-    phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3,
+    phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3, rootUpkeep = 0, reach = 56,
+    costPower = 3,
   } = values;
   return {
     name: 'test grass', phyllochron_s: phyllochron, shoot_lean_deg: lean, extinction,
-    water: { uptake, reserve_max: reserve, wilt_s: wiltWater },
+    water: { reserve_max: reserve, wilt_s: wiltWater },
+    roots: { uptake, upkeep: rootUpkeep, reach_mm: reach, cost_power: costPower },
     energy: { store_max: store, wilt_s: wiltEnergy },
     seedling: { water: seedWater, energy: seedEnergy },
     decisions: {
@@ -99,10 +102,13 @@ function fixedSpecies(symbols, values = {}) {
   return species;
 }
 
-/** The light and place of one plant: what stepPlant is handed beside its water. */
-function createBed(engine, species, { mmPerModelMetre = 1000, rotation = 0 } = {}) {
+/**
+ * The light and place of one plant: what stepPlant is handed beside its water. With `widens` the ground `feed` offers
+ * gives one more root unit its full uptake, so that the plant buys roots; without it one more brings nothing.
+ */
+function createBed(engine, species, { mmPerModelMetre = 1000, rotation = 0, widens = false } = {}) {
   const map = engine.createLightMap({ x: [-500, 500], y: [-500, 500], z: [0, 2500] }, species.extinction);
-  return { map, own: engine.createOwnIndex(map), place: { x: 0, y: 0, rotation, mmPerModelMetre } };
+  return { map, own: engine.createOwnIndex(map), place: { x: 0, y: 0, rotation, mmPerModelMetre }, widens };
 }
 
 /** A leaf area index that lets no light through. */
@@ -112,14 +118,19 @@ const setRoof = (engine, { map }, on) => engine.addCanopy(map, on ? ROOF_INDEX :
 
 const isBare = ({ map }) => map.shade.every((a) => a === 0);
 
-/** One step with `water`, while the ground could give `supply` water per s. */
-const step = (engine, plant, species, bed, { water = 0, supply = 0, dt = DT } = {}) =>
-  engine.stepPlant(plant, species, { ...bed, water, supply }, dt);
+/**
+ * One step with `water`, while the ground could give `supply` water per s to the present roots and `supplyOneMore`
+ * with one more unit.
+ */
+const step = (engine, plant, species, bed, { water = 0, supply = 0, supplyOneMore = supply, dt = DT } = {}) =>
+  engine.stepPlant(plant, species, { ...bed, water, supply, supplyOneMore }, dt);
 
 /** One step taking the share `share` of what the plant asks for; returns the step's result and the water taken. */
 function feed(engine, plant, species, bed, share = 1, dt = DT) {
   const water = share * engine.demand(plant, species, dt);
-  return { ...step(engine, plant, species, bed, { water, supply: share * species.water.uptake, dt }), water };
+  const supply = share * engine.uptakeOf(species, plant.units);
+  const supplyOneMore = bed.widens ? share * engine.uptakeOf(species, plant.units + 1) : supply;
+  return { ...step(engine, plant, species, bed, { water, supply, supplyOneMore, dt }), water };
 }
 
 /** `seconds` of steps. */
@@ -129,13 +140,13 @@ function run(engine, plant, species, bed, seconds, share = 1, dt = DT) {
 }
 
 /** What water and energy are worth in a step, from the plant before it, by GM11: supply over demand of the horizon. */
-function expectedPrices(engine, species, { water, energy, income, inflow }, size, supply) {
+function expectedPrices(engine, species, { water, energy, income, inflow, units }, size, supply) {
   const { rates, horizon_s: horizon, value_min: floor, scarcity } = species.decisions;
   const { flows } = species.organs.leaf;
   const leafWater = flows.water + flows.photoWater;
   const waterPrice = engine.price((water + Math.max(inflow, supply) * horizon) / (leafWater * size * horizon),
     scarcity.water, floor.water, rates);
-  const wanted = (flows.upkeep * size + 1 / species.phyllochron_s) * horizon;
+  const wanted = (flows.upkeep * size + species.roots.upkeep * units + 1 / species.phyllochron_s) * horizon;
   return {
     water: { ...waterPrice, value: (waterPrice.value * flows.income) / leafWater },
     energy: engine.price((energy + income * horizon) / wanted, scarcity.energy, floor.energy, rates),

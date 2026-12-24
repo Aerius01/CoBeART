@@ -2,8 +2,9 @@
 // are handed in place.
 import { createOwnIndex } from '../engine/light.mjs';
 import { createPlant, stepPlant } from '../engine/plant.mjs';
+import { reachOf, uptakeOf } from '../engine/roots.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
-import { TYPED_KEYS, bilinear, cellOf, createBilinear, ensureCapacity } from './state.mjs';
+import { PLAIN_KEYS, TYPED_KEYS, bilinear, cellOf, createBilinear, ensureCapacity } from './state.mjs';
 
 /** Engine steps a plant takes per second, rounded to a whole number of simulation steps. */
 export const PLANT_STEPS_PER_S = 6;
@@ -121,9 +122,99 @@ export function drawAt(grid, x, y, amount, bil) {
 }
 
 /**
+ * The ground a plant's roots reach: the cells whose centre lies within the reach of its units, at least its own, and
+ * after them the further ones that one unit more would add.
+ * @param {import('./state.mjs').Grid} grid
+ * @param {number} x mm
+ * @param {number} y mm
+ * @param {number} reachMm of the first unit
+ * @param {number} units at least 1
+ * @returns {{ cells: Int32Array, near: number }} the first `near` cells are those the units reach
+ */
+export function findReach(grid, x, y, reachMm, units) {
+  const { nx, ny, h, x0, y0 } = grid;
+  const radius = reachOf(reachMm, units);
+  const wider = reachOf(reachMm, units + 1);
+  const near = [];
+  const ring = [];
+  const lastX = Math.min(nx - 1, Math.floor((x + wider - x0) / h));
+  const lastY = Math.min(ny - 1, Math.floor((y + wider - y0) / h));
+  for (let iy = Math.max(0, Math.floor((y - wider - y0) / h)); iy <= lastY; iy++) {
+    for (let ix = Math.max(0, Math.floor((x - wider - x0) / h)); ix <= lastX; ix++) {
+      const dx = x0 + (ix + 0.5) * h - x;
+      const dy = y0 + (iy + 0.5) * h - y;
+      const square = dx * dx + dy * dy;
+      if (square <= radius * radius) near.push(iy * nx + ix);
+      else if (square <= wider * wider) ring.push(iy * nx + ix);
+    }
+  }
+  if (near.length === 0) {
+    // The plant's own centre is the nearest, so the ring holds it if it holds anything.
+    const own = cellOf(grid, x, y);
+    const at = ring.indexOf(own);
+    if (at >= 0) ring.splice(at, 1);
+    near.push(own);
+  }
+  return { cells: Int32Array.from([...near, ...ring]), near: near.length };
+}
+
+/**
+ * The cells of plant `i`, found anew if its units or `reachMm` changed since they were; `pool.near[i]` goes with them.
+ * @param {import('./state.mjs').GladeState} state whose pool keeps them
+ * @param {number} i slot of a living plant
+ * @param {number} reachMm of the first unit
+ * @returns {Int32Array}
+ */
+export function reachCells({ grid, plants: pool }, i, reachMm) {
+  const units = pool.units[i];
+  if (pool.foundUnits[i] !== units || pool.foundReach[i] !== reachMm) {
+    const { cells, near } = findReach(grid, pool.x[i], pool.y[i], reachMm, units);
+    pool.cells[i] = cells;
+    pool.near[i] = near;
+    pool.foundUnits[i] = units;
+    pool.foundReach[i] = reachMm;
+  }
+  return pool.cells[i];
+}
+
+/**
+ * One plant's withdrawal (GM14): the first unit's share bilinearly from the four cells around it, the others' evenly
+ * from the first `near` of `cells`. A short cell is not made up by the others. Writes `grid.density`.
+ * @param {import('./state.mjs').Grid} grid
+ * @param {number} x mm
+ * @param {number} y mm
+ * @param {number} units at least 1
+ * @param {Int32Array} cells
+ * @param {number} near
+ * @param {number} amount water requested
+ * @param {import('./state.mjs').Bilinear} bil scratch from createBilinear()
+ * @returns {number} water taken, at most `amount` but for rounding
+ */
+export function drawRoots(grid, x, y, units, cells, near, amount, bil) {
+  let taken = drawAt(grid, x, y, amount / units, bil);
+  if (units === 1) return taken;
+  const area = cellArea(grid);
+  const density = grid.density;
+  const ask = (amount * (units - 1)) / units / near;
+  const thinner = ask / area;
+  for (let k = 0; k < near; k++) {
+    const c = cells[k];
+    const available = density[c] * area;
+    if (ask >= available) {
+      taken += available;
+      density[c] = 0;
+    } else {
+      taken += ask;
+      density[c] -= thinner;
+    }
+  }
+  return taken;
+}
+
+/**
  * The two draws of one simulation step (GE48), each oldest first: what every plant's leaves are expected to need, then
- * what fills its estimated reserve, together at most its uptake. A dead plant (no living leaf) draws nothing. What is
- * drawn is held for the plant.
+ * what fills its estimated reserve, together at most the uptake of its roots. A dead plant (no living leaf) draws
+ * nothing. What is drawn is held for the plant.
  * @param {import('./state.mjs').GladeState} state
  * @param {number} dt s
  * @param {import('../engine/species.mjs').Species} species
@@ -131,37 +222,43 @@ export function drawAt(grid, x, y, amount, bil) {
  */
 function draw(state, dt, species, { bil }) {
   const { grid, count } = state;
-  const { x, y, held, owed, water, need, alive } = state.plants;
-  const uptake = species.water.uptake * dt;
+  const { x, y, held, owed, water, need, alive, units, cells, near } = state.plants;
   const reserveMax = species.water.reserve_max;
+  const reachMm = species.roots.reach_mm;
   for (let i = 0; i < count; i++) {
-    const ask = Math.min(need[i] * dt, uptake);
-    if (alive[i] && ask > 0) held[i] += drawAt(grid, x[i], y[i], ask, bil);
+    if (!alive[i]) continue;
+    const reached = reachCells(state, i, reachMm);
+    const ask = Math.min(need[i] * dt, uptakeOf(species, units[i]) * dt);
+    if (ask > 0) held[i] += drawRoots(grid, x[i], y[i], units[i], reached, near[i], ask, bil);
   }
   for (let i = 0; i < count; i++) {
     if (!alive[i]) continue;
+    const uptake = uptakeOf(species, units[i]) * dt;
     // What is held still has to pay for the time since the last engine step.
     const room = reserveMax - water[i] - held[i] + need[i] * (owed[i] + dt);
     const ask = Math.min(uptake - Math.min(need[i] * dt, uptake), room);
-    if (ask > 0) held[i] += drawAt(grid, x[i], y[i], ask, bil);
+    if (ask > 0) held[i] += drawRoots(grid, x[i], y[i], units[i], cells[i], near[i], ask, bil);
   }
 }
 
 /**
- * Water per s the ground can still give a plant: its uptake, or what lies in the cells it draws from, spread over the
- * horizon of its decisions (GM25).
- * @param {import('./state.mjs').Grid} grid
- * @param {number} x mm
- * @param {number} y mm
+ * Water per s the ground can still give plant `i`, with its present root units and with one more: what they take up, or
+ * what lies in the cells they reach, spread over the horizon of its decisions (GM33). Nothing for a dead plant.
+ * @param {import('./state.mjs').GladeState} state
+ * @param {number} i slot
  * @param {import('../engine/species.mjs').Species} species
- * @param {import('./state.mjs').Bilinear} bil scratch from createBilinear()
- * @returns {number}
+ * @returns {{ supply: number, supplyOneMore: number }}
  */
-export function supplyAt(grid, x, y, species, bil) {
-  bilinear(grid, x, y, bil);
+export function supplyOf(state, i, species) {
+  const { grid, plants: { units, near, alive } } = state;
+  if (!alive[i]) return { supply: 0, supplyOneMore: 0 };
+  const cells = reachCells(state, i, species.roots.reach_mm);
+  const perDensity = cellArea(grid) / species.decisions.horizon_s;
   let density = 0;
-  for (let k = 0; k < 4; k++) if (bil.weight[k] > 0) density += grid.density[bil.index[k]];
-  return Math.min(species.water.uptake, (density * cellArea(grid)) / species.decisions.horizon_s);
+  for (let k = 0; k < near[i]; k++) density += grid.density[cells[k]];
+  const supply = Math.min(uptakeOf(species, units[i]), density * perDensity);
+  for (let k = near[i]; k < cells.length; k++) density += grid.density[cells[k]];
+  return { supply, supplyOneMore: Math.min(uptakeOf(species, units[i] + 1), density * perDensity) };
 }
 
 /**
@@ -186,6 +283,19 @@ export const placeOf = ({ x, y, rotation, sizeUnit }, i, { plant_scale: plantSca
  */
 
 /**
+ * Copies what the other operators read of the engine plant in slot `i` into the pool.
+ * @param {import('./state.mjs').PlantPool} pool changed in place
+ * @param {number} i
+ */
+function mirror(pool, i) {
+  const plant = pool.plant[i];
+  pool.water[i] = plant.water;
+  pool.need[i] = plant.need;
+  pool.alive[i] = plant.dead ? 0 : 1;
+  pool.units[i] = plant.units;
+}
+
+/**
  * Gives every plant whose turn it is its engine step, with the water held for it and the time it is owed.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
@@ -193,9 +303,9 @@ export const placeOf = ({ x, y, rotation, sizeUnit }, i, { plant_scale: plantSca
  * @param {PlantScratch} scratch
  * @returns {PlantBooks}
  */
-function stepDue(state, params, species, { own, bil }) {
-  const { grid, light: map } = state;
-  const { x, y, id, plant, held, owed, water, need, alive } = state.plants;
+function stepDue(state, params, species, { own }) {
+  const { light: map } = state;
+  const { id, plant, held, owed } = state.plants;
   const { dt } = params;
   const n = engineInterval(dt);
   const books = { waterUsed: 0, waterLost: 0, energyMade: 0, energyUsed: 0, energyLost: 0 };
@@ -203,8 +313,7 @@ function stepDue(state, params, species, { own, bil }) {
     owed[i] += dt;
     if ((id[i] + state.tick) % n !== 0) continue;
     const around = {
-      map, own, place: placeOf(state.plants, i, params), water: held[i],
-      supply: supplyAt(grid, x[i], y[i], species, bil),
+      map, own, place: placeOf(state.plants, i, params), water: held[i], ...supplyOf(state, i, species),
     };
     const result = stepPlant(plant[i], species, around, owed[i]);
     books.waterUsed += result.waterUsed;
@@ -214,9 +323,7 @@ function stepDue(state, params, species, { own, bil }) {
     books.energyLost += result.energyLost;
     held[i] = 0;
     owed[i] = 0;
-    water[i] = plant[i].water;
-    need[i] = plant[i].need;
-    alive[i] = plant[i].dead ? 0 : 1;
+    mirror(state.plants, i);
   }
   return books;
 }
@@ -230,12 +337,12 @@ function removeGone(state) {
     if (plant[i].gone) continue;
     if (write !== i) {
       for (const key of TYPED_KEYS) pool[key][write] = pool[key][i];
-      plant[write] = plant[i];
+      for (const key of PLAIN_KEYS) pool[key][write] = pool[key][i];
     }
     write++;
   }
   // The dropped plants must not stay referenced.
-  plant.length = write;
+  for (const key of PLAIN_KEYS) pool[key].length = write;
   state.count = write;
 }
 
@@ -348,9 +455,9 @@ export function appendPlant(state, species, x, y, seed) {
   pool.plant[i] = plant;
   pool.held[i] = 0;
   pool.owed[i] = 0;
-  pool.water[i] = plant.water;
-  pool.need[i] = plant.need;
-  pool.alive[i] = 1;
+  mirror(pool, i);
+  // The slot may have held another plant, whose cells these are not.
+  pool.foundUnits[i] = 0;
   state.nextId++;
   state.count = i + 1;
   return i;

@@ -33,6 +33,12 @@ export const INITIAL_CAPACITY = 4096;
  * @property {Float64Array} water the plant's own store, as of its last engine step
  * @property {Float64Array} need water per s its leaves need, as of its last engine step
  * @property {Uint8Array} alive 1 while the plant has a living leaf, else 0
+ * @property {Uint32Array} units the plant's root units, as of its last engine step
+ * @property {Int32Array[]} cells of each slot, the ground cells its roots reach, then those one more unit would add;
+ *   found by reachCells of plants.mjs, which knows from `foundUnits` and `foundReach` when they are old
+ * @property {Int32Array} near how many of `cells` the present units reach
+ * @property {Uint32Array} foundUnits units `cells` were found for; 0 before the first time
+ * @property {Float64Array} foundReach `reach_mm` they were found for
  */
 
 /**
@@ -55,9 +61,11 @@ export const INITIAL_CAPACITY = 4096;
  * @property {Float64Array} weight four weights
  */
 
-/** The typed arrays of the pool; `plant` is a plain array beside them. */
+/** The typed arrays of the pool; the PLAIN_KEYS are plain arrays beside them. */
 export const TYPED_KEYS = Object.freeze(/** @type {const} */ (
-  ['x', 'y', 'id', 'seed', 'rotation', 'sizeUnit', 'held', 'owed', 'water', 'need', 'alive']));
+  ['x', 'y', 'id', 'seed', 'rotation', 'sizeUnit', 'held', 'owed', 'water', 'need', 'alive', 'units', 'near',
+    'foundUnits', 'foundReach']));
+export const PLAIN_KEYS = Object.freeze(/** @type {const} */ (['plant', 'cells']));
 
 /** @param {number} capacity @returns {PlantPool} */
 function allocatePool(capacity) {
@@ -74,6 +82,11 @@ function allocatePool(capacity) {
     water: new Float64Array(capacity),
     need: new Float64Array(capacity),
     alive: new Uint8Array(capacity),
+    units: new Uint32Array(capacity),
+    cells: [],
+    near: new Int32Array(capacity),
+    foundUnits: new Uint32Array(capacity),
+    foundReach: new Float64Array(capacity),
   };
 }
 
@@ -117,7 +130,7 @@ export function ensureCapacity(state, needed) {
   while (capacity < needed) capacity *= 2;
   const plants = allocatePool(capacity);
   for (const key of TYPED_KEYS) plants[key].set(state.plants[key].subarray(0, state.count));
-  plants.plant = state.plants.plant;
+  for (const key of PLAIN_KEYS) plants[key] = state.plants[key];
   state.plants = plants;
   state.capacity = capacity;
   return state;

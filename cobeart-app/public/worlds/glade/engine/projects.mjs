@@ -1,0 +1,186 @@
+// A plant's projects (GM10 to GM12): where each idle place puts its next organ, what that is worth now, and the
+// paying. plant.mjs builds what is finished and gives up what is lost. Pure module apart from the plant it changes.
+
+import { nextFloat } from '../sim/rng.mjs';
+import { MATURE_AGE } from './blade.mjs';
+import { leafWorth, payProjects, projectReturn } from './economy.mjs';
+import { caughtArea, createBlade, fullLeafArea, placeBlade, takenFromOwn } from './light.mjs';
+import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, loadBlade, storeBlade, takeSlot } from './slots.mjs';
+import { longestSheath } from './string.mjs';
+import { SpeciesError, checkBuild, checkSymbols } from './species.mjs';
+
+/** @typedef {import('./species.mjs').Species} Species */
+/** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
+/** @typedef {import('./string.mjs').Shoot} Shoot */
+/** @typedef {import('./economy.mjs').Prices} Prices */
+/** @typedef {import('./plant.mjs').Plant} Plant */
+/** @typedef {import('./plant.mjs').Surroundings} Surroundings */
+
+/** A share this small is rounding, not a shortage or a rest to pay. */
+export const SHARE_TOLERANCE = 1e-9;
+
+/**
+ * A project as openProjects gives it. Energy is in full-size leaves.
+ * @typedef {object} OpenProject
+ * @property {string} action
+ * @property {number} cost energy
+ * @property {number} paid energy; paid / cost is the share done
+ * @property {number} ratio return as of the plant's last step: worth over the price of what was left to pay. Only a
+ *   project above 1 is paid; for the others this is an upper bound, as `light` is.
+ * @property {number} light what its leaf would catch, in fully lit full-size leaves, less what it would take from the
+ *   plant's own leaves. That part is left out where the project is not worth paying even without it.
+ */
+
+// Scratch, which carries nothing from one call to the next.
+const oneBlade = createBlade();
+let candidate = createBlade();
+let bestCandidate = createBlade();
+/** One Offer per project. */
+const offerPool = [];
+const offers = [];
+
+/**
+ * @param {Plant} plant
+ * @returns {() => number} draws from the plant's own random stream, advancing it
+ */
+export const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
+
+/** Light in full-size leaves that a blade not yet in the map would add to the plant. */
+const addedLight = ({ map, own, place }, blade) =>
+  (caughtArea(map, blade, false) - takenFromOwn(own, map, blade)) / fullLeafArea(place.mmPerModelMetre);
+
+/** Draws the placements a place compares and starts its project with the best one, which it keeps (GM12). */
+function plan(plant, species, around, shoot, build, field) {
+  let best = null;
+  let bestLight = -Infinity;
+  for (let k = 0; k < species.decisions.candidates; k++) {
+    const symbols = build.produce(drawFrom(plant));
+    checkSymbols(species, symbols, `${field} (${build.action})`);
+    const side = symbols.find((s) => s.kind === 'S');
+    const leaf = symbols.find((s) => s.kind === 'L');
+    const on = side ?? shoot.symbol;
+    const enclosing_m = side ? 0 : longestSheath(shoot.leaves, shoot.leaves.length);
+    placeBlade(around.map, around.place, on, leaf, MATURE_AGE, enclosing_m, candidate);
+    const light = addedLight(around, candidate);
+    if (light <= bestLight) continue;
+    best = { symbols, shoot: on, leaf, enclosing_m };
+    bestLight = light;
+    [candidate, bestCandidate] = [bestCandidate, candidate];
+  }
+  const cost = best.leaf.size;
+  const slot = takeSlot(plant, cost);
+  storeBlade(plant, slot, bestCandidate);
+  return { action: build.action, cost, slot, ...best };
+}
+
+/** What a place offers now, or null. */
+function offerOf(species, symbol, shoot) {
+  const field = `rules.${symbol.kind}`;
+  if (!Object.hasOwn(species.rules, symbol.kind)) {
+    throw new SpeciesError(species.name, field, 'is missing; the plant holds a symbol of this kind');
+  }
+  const newestRank = shoot.leaves[shoot.leaves.length - 1].rank;
+  const build = species.rules[symbol.kind](symbol, { species, shoot: shoot.symbol, newestRank });
+  if (build !== null) checkBuild(species, build, field);
+  return build;
+}
+
+/**
+ * Starts a project at every idle place that offers one. Until the string or the species changes, the others refuse.
+ * @param {Plant} plant changed in place
+ * @param {Species} species
+ * @param {Surroundings} around its `own` filled with the plant's blades
+ */
+export function startProjects(plant, species, around) {
+  const { index } = plant;
+  if (index.refusedBy === species) return;
+  index.idle = index.idle.filter(({ symbol, shoot }) => {
+    const build = offerOf(species, symbol, shoot);
+    if (build === null) return true;
+    symbol.project = plan(plant, species, around, shoot, build, `rules.${symbol.kind}`);
+    index.places.push(symbol);
+    index.projectSlots.push(symbol.project.slot);
+    return false;
+  });
+  index.refusedBy = species;
+}
+
+/**
+ * Values the plant's projects at the present light and prices (GM11), for the next `invest`.
+ * @param {Plant} plant changed in place
+ * @param {Species} species
+ * @param {Surroundings} around its `own` filled with the plant's blades
+ * @param {Prices} prices
+ * @returns {boolean} whether any is worth paying
+ */
+export function valueProjects(plant, species, around, prices) {
+  const { map, place } = around;
+  const full = fullLeafArea(place.mmPerModelMetre);
+  const { phyllochron_s: phyllochron } = species;
+  const { flows, reference } = species.organs.leaf;
+  const { values, index: { projectSlots } } = plant;
+  offers.length = 0;
+  let worthy = false;
+  for (let i = 0; i < projectSlots.length; i++) {
+    if (i === offerPool.length) offerPool.push({ ratio: 0.5, left: 0.5, rate: 0.5 });
+    const offer = offerPool[i];
+    const slot = projectSlots[i];
+    const o = slot * VALUE_STRIDE;
+    const cost = values[o + SIZE];
+    loadBlade(plant, slot, oneBlade);
+    offer.left = cost - values[o + PAID];
+    offer.rate = cost / phyllochron;
+    const delay = offer.left / offer.rate + reference.elongation_age * phyllochron;
+    // Most projects are not worth paying even if they shaded no leaf of the plant. That is quick to see.
+    let light = caughtArea(map, oneBlade, false) / full;
+    offer.ratio = projectReturn(leafWorth(prices, flows, light, cost, delay), offer.left, prices.energy.value);
+    if (offer.ratio > 1) {
+      light = addedLight(around, oneBlade);
+      offer.ratio = projectReturn(leafWorth(prices, flows, light, cost, delay), offer.left, prices.energy.value);
+    }
+    if (offer.ratio > 1) worthy = true;
+    values[o + RATIO] = offer.ratio;
+    values[o + LIGHT] = light;
+    offers.push(offer);
+  }
+  return worthy;
+}
+
+/**
+ * Pays the projects, as last valued by `valueProjects` for this plant, from its store (GM10).
+ * @param {Plant} plant changed in place
+ * @param {number} dt s
+ * @returns {SpeciesSymbol[]} the places whose project is finished
+ */
+export function invest(plant, dt) {
+  const { values, index: { places, projectSlots } } = plant;
+  const finished = [];
+  const payments = payProjects(plant.energy, offers, dt);
+  let spent = 0;
+  for (const paid of payments) spent += paid;
+  // The payments add up to at most the store, but for rounding.
+  plant.energy = Math.max(0, plant.energy - spent);
+  for (let i = 0; i < payments.length; i++) {
+    if (payments[i] === 0) continue;
+    const o = projectSlots[i] * VALUE_STRIDE;
+    values[o + PAID] += payments[i];
+    // Sums of parts can miss the cost by a rounding error. The store settles it, or the next payment does.
+    const left = values[o + SIZE] - values[o + PAID];
+    if (left > SHARE_TOLERANCE * values[o + SIZE] || left > plant.energy) continue;
+    plant.energy -= left;
+    finished.push(places[i]);
+  }
+  return finished;
+}
+
+/**
+ * The plant's projects as of its last step, for a readout.
+ * @param {Plant} plant
+ * @returns {OpenProject[]}
+ */
+export function openProjects({ index: { places }, values }) {
+  return places.map(({ project: { action, cost, slot } }) => {
+    const o = slot * VALUE_STRIDE;
+    return { action, cost, paid: values[o + PAID], ratio: values[o + RATIO], light: values[o + LIGHT] };
+  });
+}

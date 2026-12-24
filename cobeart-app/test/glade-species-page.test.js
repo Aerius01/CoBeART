@@ -2,9 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { expectedPrices } = require('./helpers/glade-engine-species.js');
 
 const load = async () => ({
   ...await import('../public/worlds/glade/engine/plant.mjs'),
+  ...await import('../public/worlds/glade/engine/projects.mjs'),
+  ...await import('../public/worlds/glade/engine/string.mjs'),
   ...await import('../public/worlds/glade/engine/light.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
   ...await import('../public/worlds/glade/dev/plant-row.mjs'),
@@ -237,16 +240,12 @@ test('a plant of the row values water by the share it is given', async () => {
   const { price } = await import('../public/worlds/glade/engine/economy.mjs');
   run(12);
   const { plant } = row.plants[0];
-  const { flows } = species.organs.leaf;
-  const { horizon_s: horizon, scarcity, value_min: floor, rates } = species.decisions;
-  const leafWater = flows.water + flows.photoWater;
   for (const supply of [0.25, 0]) {
     const size = m.livingSize(plant);
     const { water: before } = plant;
     m.advanceRow(row, species, m.STEP_S, { supply, autoRestart: false });
-    const inflow = Math.max(plant.got, supply * species.water.uptake);
-    const ratio = (before + row.plants[0].taken + inflow * horizon) / (leafWater * size * horizon);
-    const expected = (price(ratio, scarcity.water, floor.water, rates).value * flows.income) / leafWater;
+    const held = { ...plant, water: before + row.plants[0].taken };
+    const expected = expectedPrices({ price }, species, held, size, supply * species.water.uptake).water.value;
     const { value } = m.readout(row, species, 0).prices.water;
     assert.ok(Math.abs(value - expected) < 1e-9 * expected, `supply ${supply}: ${value}, expected ${expected}`);
   }

@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves,
+  allLeaves, livingLeaves, expectedPrices,
 } = require('./helpers/glade-engine-species.js');
 
 const close = (actual, expected, message, tolerance = 1e-12) =>
@@ -123,13 +123,13 @@ test('a plant short of water but rich in energy chooses not to photosynthesize',
   const { plant, bed } = sow(engine, species);
   run(engine, plant, species, bed, 2);
   // Enough water for everything in this step, but no more to come.
-  Object.assign(plant, { water: 2 * (flows.water + flows.photoWater) * DT, got: 0 });
+  Object.assign(plant, { water: 2 * (flows.water + flows.photoWater) * DT, inflow: 0 });
   const dry = step(engine, plant, species, bed);
   assert.equal(dry.energyMade, 0);
   close(dry.waterUsed, flows.water * DT, 'water used');
   assert.equal(allLeaves(plant)[0].health, 1);
   // The same water with a poor store: energy is worth its water.
-  Object.assign(plant, { water: 2 * (flows.water + flows.photoWater) * DT, got: 0, energy: 0.05, income: 0 });
+  Object.assign(plant, { water: 2 * (flows.water + flows.photoWater) * DT, inflow: 0, energy: 0.05, income: 0 });
   assert.ok(step(engine, plant, species, bed).energyMade > 0);
 });
 
@@ -153,12 +153,12 @@ test('without light a watered plant stops growing, and outlives one without wate
       run(engine, plant, species, bed, 25);
       return { plant, bed };
     });
-    setRoof(dark.bed, true);
+    setRoof(engine, dark.bed, true);
     const withoutLight = survive(engine, dark.plant, species, dark.bed, 1, 300);
     const withoutWater = survive(engine, dry.plant, species, dry.bed, 0, 300);
     const late = withoutLight.births.slice(6).reduce((sum, n) => sum + n, 0);
     assert.equal(late, 0, `seed ${seed}: ${late} leaves born after a second of darkness`);
-    setRoof(dark.bed, false);
+    setRoof(engine, dark.bed, false);
     assert.ok(isBare(dark.bed) && isBare(dry.bed), `seed ${seed} left shade`);
     return withoutLight.seconds / withoutWater.seconds;
   });
@@ -184,7 +184,7 @@ test('a dropped leaf is out of the economy at once, with its place and its shade
   const { species, plant, bed, older, younger } = dropCase(engine);
   const [{ paid }] = engine.openProjects(plant);
   close(paid, 0.2, 'half of the side shoot is paid');
-  setRoof(bed, true);
+  setRoof(engine, bed, true);
   const before = held(engine, plant);
   const result = feed(engine, plant, species, bed);
   assert.deepEqual([result.drops, result.deaths, result.births], [1, 0, 0]);
@@ -195,7 +195,7 @@ test('a dropped leaf is out of the economy at once, with its place and its shade
   close(engine.livingSize(plant), 0.6, 'living size');
   assert.equal(engine.plantString(plant), 'S0 L1 L1 X1');
   assert.deepEqual(engine.openProjects(plant), []);
-  setRoof(bed, false);
+  setRoof(engine, bed, false);
   // The map holds the younger leaf alone.
   const blade = engine.createBlade();
   const { map } = createBed(engine, species);
@@ -211,7 +211,7 @@ test('a dropped leaf is out of the economy at once, with its place and its shade
 test('a dropped leaf wilts over wilt_s and fades over fade_s, without leaning the shoot', async () => {
   const engine = await loadEngine();
   const { species, plant, bed, older } = dropCase(engine);
-  setRoof(bed, true);
+  setRoof(engine, bed, true);
   assert.equal(feed(engine, plant, species, bed).drops, 1);
   const out = new Float32Array(16 * 2);
   const seen = [];
@@ -250,7 +250,7 @@ test('the lean of a shoot with a damaged leaf does not jump when that leaf is dr
   };
   const before = leanAt(1);
   assert.ok(before > 0.02, `lean ${before}`);
-  setRoof(bed, true);
+  setRoof(engine, bed, true);
   assert.equal(feed(engine, plant, species, bed).drops, 1);
   close(leanAt(0), before, 'lean at the start of the drop', 1e-6);
   let last = before;
@@ -266,7 +266,7 @@ test('a shoot never drops its last living leaf', async () => {
   const engine = await loadEngine();
   const species = fixedSpecies([MAIN, L(), L(), L(), APEX]);
   const { plant, bed } = sow(engine, species);
-  setRoof(bed, true);
+  setRoof(engine, bed, true);
   let drops = 0;
   for (let i = 0; i < 60 * 6 && !plant.dead; i++) {
     const result = feed(engine, plant, species, bed);
@@ -290,13 +290,13 @@ test('a leaf takes at least a phyllochron to build, and a paused project keeps w
   }
   const { project } = apex;
   // In the dark its leaf would catch nothing.
-  setRoof(bed, true);
+  setRoof(engine, bed, true);
   for (let i = 0; i < 20; i++) {
     feed(engine, plant, species, bed, 1, dt);
     close(paid(), 0.24, 'paid while paused');
     assert.ok(engine.openProjects(plant)[0].ratio <= 1);
   }
-  setRoof(bed, false);
+  setRoof(engine, bed, false);
   let births = 0;
   for (let i = 0; i < 6; i++) births += feed(engine, plant, species, bed, 1, dt).births;
   assert.equal(births, 1);
@@ -384,31 +384,17 @@ test('the light map always holds exactly the living leaves at their age, also af
   assert.ok(livingLeaves(plant).length > 10);
 });
 
-/** What water and energy are worth in a step, from the plant before it, by GM11: supply over demand of the horizon. */
-function expectedPrices(engine, species, { water, energy, income, got }, size, supply) {
-  const { rates, horizon_s: horizon, value_min: floor, scarcity } = species.decisions;
-  const { flows } = species.organs.leaf;
-  const leafWater = flows.water + flows.photoWater;
-  const waterPrice = engine.price((water + Math.max(got, supply) * horizon) / (leafWater * size * horizon),
-    scarcity.water, floor.water, rates);
-  const wanted = (flows.upkeep * size + 1 / species.phyllochron_s) * horizon;
-  return {
-    water: { ...waterPrice, value: (waterPrice.value * flows.income) / leafWater },
-    energy: engine.price((energy + income * horizon) / wanted, scarcity.energy, floor.energy, rates),
-  };
-}
-
 test('prices follow the stores and the inflow, whose sudden changes count by half at each step', async () => {
   const engine = await loadEngine();
   const species = fixedSpecies([MAIN, L(), L(0.5)], { seedEnergy: 3 });
   const { plant, bed } = sow(engine, species);
-  let got = 0;
+  let inflow = 0;
   for (const water of [0.012, 0.012, 0, 0.004, 0]) {
     const before = { water: plant.water + water, energy: plant.energy, income: plant.income };
     step(engine, plant, species, bed, { water, supply: 0.01 });
-    got = (got + water / DT) / 2;
-    close(plant.got, got, 'inflow');
-    const expected = expectedPrices(engine, species, { ...before, got }, 1.5, 0.01);
+    inflow = (inflow + water / DT) / 2;
+    close(plant.inflow, inflow, 'inflow');
+    const expected = expectedPrices(engine, species, { ...before, inflow }, 1.5, 0.01);
     for (const resource of ['water', 'energy']) {
       for (const key of ['value', 'interest']) {
         close(plant.prices[resource][key], expected[resource][key], `${key} of ${resource}`, 1e-9);

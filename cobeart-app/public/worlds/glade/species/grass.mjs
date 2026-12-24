@@ -75,16 +75,17 @@ export const GRASS_VALUES = Object.freeze([
   ),
 ]);
 
+const WALKING_RATES = Object.freeze({
+  absorb_max: 1.5, leaf_water: 0.075, photo_share: 0, leaf_income: 8.75, leaf_upkeep: 0.5, rate_base: 1,
+  rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
+});
+
 /** The values that differ between the two presets; `standing` equals the defaults (GE39). */
 export const GRASS_RATES = Object.freeze({
-  standing: Object.freeze({
-    absorb_max: 0.15, leaf_water: 0.0075, photo_share: 0.6, leaf_income: 1.225, leaf_upkeep: 0.07, rate_base: 0.17,
-    rate_hunger: 0.1, horizon_s: 3, phyllochron_s: 0.33,
-  }),
-  walking: Object.freeze({
-    absorb_max: 1.5, leaf_water: 0.075, photo_share: 0, leaf_income: 8.75, leaf_upkeep: 0.5, rate_base: 1,
-    rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
-  }),
+  standing: Object.freeze(Object.fromEntries(
+    Object.keys(WALKING_RATES).map((key) => [key, GRASS_VALUES.find((spec) => spec.key === key).default]),
+  )),
+  walking: WALKING_RATES,
 });
 
 /** Texture variants in variants.json order. */

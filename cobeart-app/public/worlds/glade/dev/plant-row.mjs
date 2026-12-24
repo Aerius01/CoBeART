@@ -2,10 +2,10 @@
 // restart, the shade from above, and the readout of one plant. Pure module apart from the plants it steps in place.
 
 import { addCanopy, createLightMap, createOwnIndex } from '../engine/light.mjs';
-import {
-  createPlant, demand, isAlive, leafCount, livingSize, openProjects, plantString, stepPlant,
-} from '../engine/plant.mjs';
+import { createPlant, demand, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
 import { poseLeaves } from '../engine/pose.mjs';
+import { openProjects } from '../engine/projects.mjs';
+import { isAlive } from '../engine/string.mjs';
 import { PLANT_STEPS_PER_S } from '../sim/plants.mjs';
 
 /** Plant time between two engine steps, s. */

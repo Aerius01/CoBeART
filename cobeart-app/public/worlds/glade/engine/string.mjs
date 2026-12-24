@@ -17,6 +17,23 @@ import { ENGINE_KINDS } from './species.mjs';
 const isSpeciesSymbol = ({ kind }) => !ENGINE_KINDS.includes(kind);
 
 /**
+ * @param {Leaf} leaf
+ * @returns {boolean} false from its death or drop on, while it still wilts and fades
+ */
+export const isAlive = (leaf) => leaf.death === null;
+
+/**
+ * @param {Leaf[]} leaves of one shoot in birth order
+ * @param {number} count how many of them, from the oldest on
+ * @returns {number} the longest full sheath among the living ones of those, 0 for none
+ */
+export function longestSheath(leaves, count) {
+  let longest = 0;
+  for (let k = 0; k < count; k++) if (isAlive(leaves[k])) longest = Math.max(longest, leaves[k].sheath_m);
+  return longest;
+}
+
+/**
  * The species symbols right after `leaf`, up to the next symbol of the engine: what grows in its axil.
  * @param {PlantSymbol[]} symbols
  * @param {Leaf} leaf

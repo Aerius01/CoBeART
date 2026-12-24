@@ -3,6 +3,7 @@
 const loadEngine = async () => ({
   ...await import('../../public/worlds/glade/engine/species.mjs'),
   ...await import('../../public/worlds/glade/engine/plant.mjs'),
+  ...await import('../../public/worlds/glade/engine/projects.mjs'),
   ...await import('../../public/worlds/glade/engine/economy.mjs'),
   ...await import('../../public/worlds/glade/engine/light.mjs'),
   ...await import('../../public/worlds/glade/engine/pose.mjs'),
@@ -104,16 +105,10 @@ function createBed(engine, species, { mmPerModelMetre = 1000, rotation = 0 } = {
   return { map, own: engine.createOwnIndex(map), place: { x: 0, y: 0, rotation, mmPerModelMetre } };
 }
 
-/** Units of leaf area per column that let no light through. */
-const ROOF = 1e7;
+/** A leaf area index that lets no light through. */
+const ROOF_INDEX = 160;
 /** Shuts the light out with a layer of leaf above everything (`on` false takes it away). */
-function setRoof({ map }, on) {
-  const layers = map.area.length / map.total.length;
-  for (let column = 0; column < map.total.length; column++) {
-    map.total[column] += on ? ROOF : -ROOF;
-    map.area[(column + 1) * layers - 1] += on ? ROOF : -ROOF;
-  }
-}
+const setRoof = (engine, { map }, on) => engine.addCanopy(map, on ? ROOF_INDEX : -ROOF_INDEX);
 
 const isBare = ({ map }) => map.area.every((a) => a === 0) && map.total.every((a) => a === 0);
 
@@ -133,10 +128,24 @@ function run(engine, plant, species, bed, seconds, share = 1, dt = DT) {
   return plant;
 }
 
+/** What water and energy are worth in a step, from the plant before it, by GM11: supply over demand of the horizon. */
+function expectedPrices(engine, species, { water, energy, income, inflow }, size, supply) {
+  const { rates, horizon_s: horizon, value_min: floor, scarcity } = species.decisions;
+  const { flows } = species.organs.leaf;
+  const leafWater = flows.water + flows.photoWater;
+  const waterPrice = engine.price((water + Math.max(inflow, supply) * horizon) / (leafWater * size * horizon),
+    scarcity.water, floor.water, rates);
+  const wanted = (flows.upkeep * size + 1 / species.phyllochron_s) * horizon;
+  return {
+    water: { ...waterPrice, value: (waterPrice.value * flows.income) / leafWater },
+    energy: engine.price((energy + income * horizon) / wanted, scarcity.energy, floor.energy, rates),
+  };
+}
+
 const allLeaves = (plant) => plant.shoots.flatMap((shoot) => shoot.leaves);
 const livingLeaves = (plant) => allLeaves(plant).filter((leaf) => leaf.death === null);
 
 module.exports = {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves,
+  allLeaves, livingLeaves, expectedPrices,
 };

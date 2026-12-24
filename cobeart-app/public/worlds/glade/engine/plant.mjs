@@ -3,39 +3,26 @@
 //
 // A glade holds far more plants than fit in the processor's cache, and chasing the objects of a leaf costs more than
 // the arithmetic. So what a step reads of every living leaf and project lies packed in the plant's `blades` and
-// `values`, by slot, and a step touches the leaf objects only where something changes.
+// `values`, by slot (slots.mjs), and a step touches the leaf objects only where something changes.
 
-import { nextFloat, seedRng } from '../sim/rng.mjs';
-import { BLADE_POINTS, MATURE_AGE } from './blade.mjs';
-import { leafWorth, payProjects, price, projectReturn } from './economy.mjs';
+import { seedRng } from '../sim/rng.mjs';
+import { MATURE_AGE } from './blade.mjs';
+import { leafWorth, price } from './economy.mjs';
 import {
-  addBlade, bladeArea, caughtArea, caughtByOwn, clearOwn, createBlade, fillOwn, fullLeafArea, placeBlade,
-  removeBlade, takenFromOwn,
+  addBlade, bladeArea, caughtByOwn, createBlade, fillOwn, fullLeafArea, placeBlade, removeBlade, takenFromOwn,
 } from './light.mjs';
 import { snapshotPose } from './pose.mjs';
-import { dropEmptyShoots, formatString, indexShoots, speciesSymbolsAfter } from './string.mjs';
-import { ENGINE_KINDS, SpeciesError, checkBuild, checkSymbols } from './species.mjs';
+import { SHARE_TOLERANCE, drawFrom, invest, openProjects, startProjects, valueProjects } from './projects.mjs';
+import { GROWN, PAID, SIZE, VALUE_STRIDE, loadBlade, releaseSlot, storeBlade, takeSlot } from './slots.mjs';
+import {
+  dropEmptyShoots, formatString, indexShoots, isAlive, longestSheath, speciesSymbolsAfter,
+} from './string.mjs';
+import { ENGINE_KINDS, checkBuild, checkSymbols } from './species.mjs';
 
-/** A share this small is rounding, not a shortage or a rest to pay. */
-const SHARE_TOLERANCE = 1e-9;
 /** Health this low is zero but for rounding. */
 const HEALTH_TOLERANCE = 1e-12;
 /** Seconds by which summed time steps may fall short of a duration. */
 const TIME_TOLERANCE = 1e-9;
-
-/** Integers per slot of `plant.blades`: the cells of a blade's points, then their areas. */
-const BLADE_STRIDE = 2 * BLADE_POINTS;
-// Numbers per slot of `plant.values`.
-const VALUE_STRIDE = 4;
-/** Area in full-size leaves: a leaf's `size`, a project's `cost`. */
-const SIZE = 0;
-/** Leaf: area of its full-grown blade in the light map's unit; 0 until first placed. */
-const GROWN = 1;
-/** Project: energy paid. */
-const PAID = 1;
-/** Project: its return and its light, as in OpenProject. */
-const RATIO = 2;
-const LIGHT = 3;
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
@@ -56,7 +43,8 @@ const LIGHT = 3;
  * @property {SpeciesSymbol[]} places those with a project
  * @property {number[]} projectSlots slots of those projects
  * @property {{symbol: SpeciesSymbol, shoot: Shoot}[]} idle places without one
- * @property {Species | null} asked the species whose rules the idle places have refused; null before they were asked
+ * @property {Species | null} refusedBy the species whose rules the idle places have refused; null before they were
+ *   asked
  */
 
 /**
@@ -67,7 +55,7 @@ const LIGHT = 3;
  * @property {PlantIndex} index
  * @property {number} water stored
  * @property {number} energy stored
- * @property {number} got water per s it took in lately, smoothed over its steps
+ * @property {number} inflow water per s it took in lately, smoothed over its steps
  * @property {number} income energy per s it made in the last step
  * @property {number} need water per s its leaves asked for in the last step
  * @property {Prices | null} prices of its last step; null before the first
@@ -96,7 +84,8 @@ const LIGHT = 3;
  * What a plant finds around it in one step.
  * @typedef {object} Surroundings
  * @property {import('./light.mjs').LightMap} map changed in place; the same one in every step of the plant
- * @property {import('./light.mjs').OwnIndex} own scratch of `map`, empty between steps
+ * @property {import('./light.mjs').OwnIndex} own scratch of `map`, filled by a step before it reads it; what it holds
+ *   between steps means nothing
  * @property {import('./light.mjs').PlantPlace} place
  * @property {number} water what it took from the ground since its last step
  * @property {number} supply water per s the ground can still give it
@@ -116,32 +105,15 @@ const LIGHT = 3;
  * @property {number} drops leaves it dropped
  */
 
-/**
- * A project as openProjects gives it. Energy is in full-size leaves.
- * @typedef {object} OpenProject
- * @property {string} action
- * @property {number} cost energy
- * @property {number} paid energy; paid / cost is the share done
- * @property {number} ratio return as of the plant's last step: worth over the price of what was left to pay. Only a
- *   project above 1 is paid; for the others this is an upper bound, as `light` is.
- * @property {number} light what its leaf would catch, in fully lit full-size leaves, less what it would take from the
- *   plant's own leaves. That part is left out where the project is not worth paying even without it.
- */
-
-// Scratch, which carries nothing from one step to the next: single blades, and for each entry of the plant's
+// Scratch, which carries nothing from one step to the next: a single blade, and for each entry of the plant's
 // index its blade, the light it catches now and would catch full grown (fully lit full-size leaves), and the share of
 // its water that was missing.
 const oneBlade = createBlade();
-let candidate = createBlade();
-let bestCandidate = createBlade();
 const bladePool = [];
 const blades = [];
 let caught = new Float64Array(64);
 let potential = new Float64Array(64);
 let missed = new Float64Array(64);
-/** One Offer per project. */
-const offerPool = [];
-const offers = [];
 
 function reserveScratch(count) {
   while (bladePool.length < count) bladePool.push(createBlade());
@@ -150,14 +122,6 @@ function reserveScratch(count) {
   potential = new Float64Array(2 * count);
   missed = new Float64Array(2 * count);
 }
-
-const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
-
-/**
- * @param {Leaf} leaf
- * @returns {boolean} false from its death or drop on, while it still wilts and fades
- */
-export const isAlive = (leaf) => leaf.death === null;
 
 /**
  * @param {Plant} plant
@@ -169,45 +133,10 @@ export function livingSize({ index: { slots }, values }) {
   return size;
 }
 
-/** A slot for a leaf or project of `size`, with an empty blade. */
-function takeSlot(plant, size) {
-  if (plant.freeSlots.length === 0) {
-    const count = plant.values.length / VALUE_STRIDE;
-    const wanted = Math.max(8, 2 * count);
-    const { blades: oldBlades, values: oldValues } = plant;
-    plant.blades = new Int32Array(wanted * BLADE_STRIDE);
-    plant.blades.set(oldBlades);
-    plant.values = new Float64Array(wanted * VALUE_STRIDE);
-    plant.values.set(oldValues);
-    for (let slot = wanted - 1; slot >= count; slot--) plant.freeSlots.push(slot);
-  }
-  const slot = plant.freeSlots.pop();
-  plant.blades.fill(0, slot * BLADE_STRIDE, (slot + 1) * BLADE_STRIDE);
-  plant.values.fill(0, slot * VALUE_STRIDE, (slot + 1) * VALUE_STRIDE);
-  plant.values[slot * VALUE_STRIDE + SIZE] = size;
-  return slot;
-}
-
-function storeBlade(plant, slot, { cells, areas }) {
-  for (let i = 0, o = slot * BLADE_STRIDE; i < BLADE_POINTS; i++, o++) {
-    plant.blades[o] = cells[i];
-    plant.blades[o + BLADE_POINTS] = areas[i];
-  }
-}
-
-/** Copies the blade of a slot into `blade` and returns it. */
-function loadBlade(plant, slot, blade) {
-  for (let i = 0, o = slot * BLADE_STRIDE; i < BLADE_POINTS; i++, o++) {
-    blade.cells[i] = plant.blades[o];
-    blade.areas[i] = plant.blades[o + BLADE_POINTS];
-  }
-  return blade;
-}
-
 /** @returns {PlantIndex} */
 function indexPlant(shoots) {
   const index = {
-    leaves: [], slots: [], starts: [], youngest: [], places: [], projectSlots: [], idle: [], asked: null,
+    leaves: [], slots: [], starts: [], youngest: [], places: [], projectSlots: [], idle: [], refusedBy: null,
   };
   for (const shoot of shoots) {
     const first = index.leaves.length;
@@ -259,15 +188,11 @@ function adopt(plant, produced) {
   });
 }
 
-/** Longest full sheath among the living ones of the first `count` leaves, 0 for none. */
-function longestSheath(leaves, count) {
-  let longest = 0;
-  for (let k = 0; k < count; k++) if (isAlive(leaves[k])) longest = Math.max(longest, leaves[k].sheath_m);
-  return longest;
-}
-
-/** Fixes the enclosing height of the leaves just born, those numbered from `firstSeq` on. */
-function welcome(plant, firstSeq) {
+/**
+ * Fixes the enclosing height of the leaves just born, those numbered from `firstSeq` on, and marks the plant's blades
+ * as not settled.
+ */
+function encloseNewborn(plant, firstSeq) {
   plant.settled = false;
   for (const { leaves } of plant.shoots) {
     for (let k = leaves.length - 1; k >= 0 && leaves[k].seq >= firstSeq; k--) {
@@ -290,17 +215,17 @@ function updatePose(plant) {
 export function createPlant(species, seed) {
   const { water, energy } = species.seedling;
   const plant = {
-    symbols: [], shoots: [], leaves: [], index: indexPlant([]), water, energy, got: 0, income: 0, need: 0, prices: null,
-    mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [], settled: false,
-    restless: false, poseStale: true, time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false, gone: false,
-    rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
+    symbols: [], shoots: [], leaves: [], index: indexPlant([]), water, energy, inflow: 0, income: 0, need: 0,
+    prices: null, mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [],
+    settled: false, restless: false, poseStale: true, time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false,
+    gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
   };
   const offer = species.axiom(drawFrom(plant));
   checkBuild(species, offer, 'axiom');
   const produced = offer.produce(drawFrom(plant));
   checkSymbols(species, produced, `axiom (${offer.action})`, true);
   rewrite(plant, adopt(plant, produced));
-  welcome(plant, 0);
+  encloseNewborn(plant, 0);
   const { flows } = species.organs.leaf;
   plant.need = (flows.water + flows.photoWater) * livingSize(plant);
   updatePose(plant);
@@ -309,6 +234,7 @@ export function createPlant(species, seed) {
 
 /**
  * What the plant wants from the ground over `dt`: what its leaves need and what fills its reserve, at most its uptake.
+ * The glade draws by the same rule in packed form, in `draw` of `sim/plants.mjs`.
  * @param {Plant} plant
  * @param {Species} species
  * @param {number} dt s
@@ -331,7 +257,7 @@ function removeFaded(plant, species) {
 }
 
 /** Advances what happens to a leaf by time alone: the wilting of the dropped ones and what the last step changed. */
-function settleLeaves(plant, dt) {
+function ageLeaves(plant, dt) {
   plant.restless = false;
   for (const leaf of plant.leaves) {
     if (leaf.prevHealth !== leaf.health || leaf.dropped === 1) plant.poseStale = true;
@@ -415,7 +341,7 @@ function priceResources(plant, species, size, supply) {
   const { decisions: { rates, horizon_s: horizon, value_min: floor, scarcity }, phyllochron_s: phyllochron } = species;
   const { flows } = species.organs.leaf;
   const leafWater = flows.water + flows.photoWater;
-  const waterRatio = (plant.water + Math.max(plant.got, supply) * horizon) / (leafWater * size * horizon);
+  const waterRatio = (plant.water + Math.max(plant.inflow, supply) * horizon) / (leafWater * size * horizon);
   // Energy is wanted for upkeep and for one full-size leaf per phyllochron.
   const energyRatio = (plant.energy + plant.income * horizon) / ((flows.upkeep * size + 1 / phyllochron) * horizon);
   const water = price(waterRatio, scarcity.water, floor.water, rates);
@@ -492,7 +418,7 @@ function losePlace(plant, species, symbol, books) {
   if (!symbol.project) return;
   const { slot } = symbol.project;
   salvage(plant, species, plant.values[slot * VALUE_STRIDE + PAID], books);
-  plant.freeSlots.push(slot);
+  releaseSlot(plant, slot);
   symbol.project = null;
 }
 
@@ -504,7 +430,7 @@ function endLeaf(plant, species, map, leaf, removed, books) {
   leaf.death = plant.time;
   plant.restless = true;
   removeBlade(map, loadBlade(plant, leaf.slot, oneBlade));
-  plant.freeSlots.push(leaf.slot);
+  releaseSlot(plant, leaf.slot);
   salvage(plant, species, leaf.size, books);
   for (const symbol of speciesSymbolsAfter(plant.symbols, leaf)) {
     losePlace(plant, species, symbol, books);
@@ -553,7 +479,7 @@ function retire(plant, species, books) {
   plant.dead = true;
   books.waterLost += plant.water;
   books.energyLost += plant.energy;
-  Object.assign(plant, { water: 0, energy: 0, got: 0, income: 0, need: 0 });
+  Object.assign(plant, { water: 0, energy: 0, inflow: 0, income: 0, need: 0 });
 }
 
 /**
@@ -588,135 +514,21 @@ function dropLeaves(plant, species, around, prices, books) {
   readLight(plant, around);
 }
 
-/** Light in full-size leaves that a blade not yet in the map would add to the plant. */
-const addedLight = ({ map, own, place }, blade) =>
-  (caughtArea(map, blade, false) - takenFromOwn(own, map, blade)) / fullLeafArea(place.mmPerModelMetre);
-
-/** Draws the placements a place compares and starts its project with the best one, which it keeps (GM12). */
-function plan(plant, species, around, shoot, build, field) {
-  let best = null;
-  let bestLight = -Infinity;
-  for (let k = 0; k < species.decisions.candidates; k++) {
-    const symbols = build.produce(drawFrom(plant));
-    checkSymbols(species, symbols, `${field} (${build.action})`);
-    const side = symbols.find((s) => s.kind === 'S');
-    const leaf = symbols.find((s) => s.kind === 'L');
-    const on = side ?? shoot.symbol;
-    const enclosing_m = side ? 0 : longestSheath(shoot.leaves, shoot.leaves.length);
-    placeBlade(around.map, around.place, on, leaf, MATURE_AGE, enclosing_m, candidate);
-    const light = addedLight(around, candidate);
-    if (light <= bestLight) continue;
-    best = { symbols, shoot: on, leaf, enclosing_m };
-    bestLight = light;
-    [candidate, bestCandidate] = [bestCandidate, candidate];
-  }
-  const cost = best.leaf.size;
-  const slot = takeSlot(plant, cost);
-  storeBlade(plant, slot, bestCandidate);
-  return { action: build.action, cost, slot, ...best };
-}
-
-/** What a place offers now, or null. */
-function offerOf(species, symbol, shoot) {
-  const field = `rules.${symbol.kind}`;
-  if (!Object.hasOwn(species.rules, symbol.kind)) {
-    throw new SpeciesError(species.name, field, 'is missing; the plant holds a symbol of this kind');
-  }
-  const newestRank = shoot.leaves[shoot.leaves.length - 1].rank;
-  const build = species.rules[symbol.kind](symbol, { species, shoot: shoot.symbol, newestRank });
-  if (build !== null) checkBuild(species, build, field);
-  return build;
-}
-
-/** Starts a project at every idle place that offers one. Until the string or the species changes, the others refuse. */
-function startProjects(plant, species, around) {
-  const { index } = plant;
-  if (index.asked === species) return;
-  index.idle = index.idle.filter(({ symbol, shoot }) => {
-    const build = offerOf(species, symbol, shoot);
-    if (build === null) return true;
-    symbol.project = plan(plant, species, around, shoot, build, `rules.${symbol.kind}`);
-    index.places.push(symbol);
-    index.projectSlots.push(symbol.project.slot);
-    return false;
-  });
-  index.asked = species;
-}
-
-/**
- * Fills `offers` with the plant's projects, valued at the present light and prices (GM11).
- * @returns {boolean} whether any is worth paying
- */
-function valueProjects(plant, species, around, prices) {
-  const { map, place } = around;
-  const full = fullLeafArea(place.mmPerModelMetre);
-  const { phyllochron_s: phyllochron } = species;
-  const { flows, reference } = species.organs.leaf;
-  const { values, index: { projectSlots } } = plant;
-  offers.length = 0;
-  let worthy = false;
-  for (let i = 0; i < projectSlots.length; i++) {
-    if (i === offerPool.length) offerPool.push({ ratio: 0.5, left: 0.5, rate: 0.5 });
-    const offer = offerPool[i];
-    const slot = projectSlots[i];
-    const o = slot * VALUE_STRIDE;
-    const cost = values[o + SIZE];
-    loadBlade(plant, slot, oneBlade);
-    offer.left = cost - values[o + PAID];
-    offer.rate = cost / phyllochron;
-    const delay = offer.left / offer.rate + reference.elongation_age * phyllochron;
-    // Most projects are not worth paying even if they shaded no leaf of the plant. That is quick to see.
-    let light = caughtArea(map, oneBlade, false) / full;
-    offer.ratio = projectReturn(leafWorth(prices, flows, light, cost, delay), offer.left, prices.energy.value);
-    if (offer.ratio > 1) {
-      light = addedLight(around, oneBlade);
-      offer.ratio = projectReturn(leafWorth(prices, flows, light, cost, delay), offer.left, prices.energy.value);
-    }
-    if (offer.ratio > 1) worthy = true;
-    values[o + RATIO] = offer.ratio;
-    values[o + LIGHT] = light;
-    offers.push(offer);
-  }
-  return worthy;
-}
-
-/** Pays the projects in `offers` from the store (GM10) and returns the places whose project is finished. */
-function invest(plant, dt) {
-  const { values, index: { places, projectSlots } } = plant;
-  const finished = [];
-  const payments = payProjects(plant.energy, offers, dt);
-  let spent = 0;
-  for (const paid of payments) spent += paid;
-  // The payments add up to at most the store, but for rounding.
-  plant.energy = Math.max(0, plant.energy - spent);
-  for (let i = 0; i < payments.length; i++) {
-    if (payments[i] === 0) continue;
-    const o = projectSlots[i] * VALUE_STRIDE;
-    values[o + PAID] += payments[i];
-    // Sums of parts can miss the cost by a rounding error. The store settles it, or the next payment does.
-    const left = values[o + SIZE] - values[o + PAID];
-    if (left > SHARE_TOLERANCE * values[o + SIZE] || left > plant.energy) continue;
-    plant.energy -= left;
-    finished.push(places[i]);
-  }
-  return finished;
-}
-
 /** Turns finished projects into organs. */
 function buildOrgans(plant, finished, books) {
   if (finished.length === 0) return;
   const firstSeq = plant.nextSeq;
-  for (const { project } of finished) plant.freeSlots.push(project.slot);
+  for (const { project } of finished) releaseSlot(plant, project.slot);
   const made = new Map(finished.map((symbol) => [symbol, adopt(plant, symbol.project.symbols)]));
   rewrite(plant, plant.symbols.flatMap((symbol) => made.get(symbol) ?? [symbol]));
-  welcome(plant, firstSeq);
+  encloseNewborn(plant, firstSeq);
   books.births += finished.length;
 }
 
 /** The step of a living plant, once its light is read. */
 function live(plant, species, around, dt, books) {
   const { flows } = species.organs.leaf;
-  plant.got = 0.5 * (plant.got + around.water / dt);
+  plant.inflow = 0.5 * (plant.inflow + around.water / dt);
   const size = livingSize(plant);
   const prices = priceResources(plant, species, size, around.supply);
   plant.prices = prices;
@@ -763,28 +575,15 @@ export function stepPlant(plant, species, around, dt) {
   plant.lastDt = dt;
   plant.lastClock = dt / species.phyllochron_s;
   plant.clock += plant.lastClock;
-  if (plant.restless) settleLeaves(plant, dt);
+  if (plant.restless) ageLeaves(plant, dt);
   if (plant.dead) {
     books.waterLost = around.water;
   } else {
     plant.water += around.water;
     live(plant, species, around, dt, books);
   }
-  clearOwn(around.own);
   updatePose(plant);
   return books;
-}
-
-/**
- * The plant's projects as of its last step, for a readout.
- * @param {Plant} plant
- * @returns {OpenProject[]}
- */
-export function openProjects({ index: { places }, values }) {
-  return places.map(({ project: { action, cost, slot } }) => {
-    const o = slot * VALUE_STRIDE;
-    return { action, cost, paid: values[o + PAID], ratio: values[o + RATIO], light: values[o + LIGHT] };
-  });
 }
 
 /**

@@ -1,0 +1,108 @@
+// Where a leaf's blade lies and how much of it faces up (GM24): 4 points per blade, in plant coordinates. The age
+// curves are those of dev/organ/leaf_curves.py, the placement that of dev/organ/placement.py, the outline and curl
+// those of dev/organ/leaf_mesh.py. Wind, wilting and the lean of an unhealthy shoot are left out. Pure module.
+
+/** @typedef {import('./species.mjs').ShootSymbol} ShootSymbol */
+/** @typedef {import('./species.mjs').Leaf} Leaf */
+
+export const BLADE_POINTS = 4;
+/** Age in phyllochrons from which a leaf's shape no longer changes. */
+export const MATURE_AGE = 3;
+
+const BLADE_M = 0.2;
+const WIDTH_M = 0.013;
+/** Blade fraction over which the midrib turns from the shoot axis to its angle. */
+const COLLAR_BEND = 0.15;
+const DEG = Math.PI / 180;
+
+const smoothstep = (x) => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
+
+/** Width of the flat blade at fraction s, less what the curl of its cross-section hides. */
+function visibleWidth(s) {
+  const curl = 0.35 + 2.6 * (1 - s) ** 1.5;
+  return WIDTH_M * Math.min(1, 0.5 + 1.6 * s) * (1 - s) ** 0.6 * (Math.sin(curl / 2) / (curl / 2));
+}
+
+/** Blade fraction of each point: the middle of its piece. */
+const AT = Float64Array.from({ length: BLADE_POINTS }, (_, i) => (i + 0.5) / BLADE_POINTS);
+/** Area of each piece at full size, m². */
+const PIECE_M2 = Float64Array.from({ length: BLADE_POINTS }, (_, i) => {
+  let width = 0;
+  for (let j = 0; j < 16; j++) width += visibleWidth((i + (j + 0.5) / 16) / BLADE_POINTS) / 16;
+  return (width * BLADE_M) / BLADE_POINTS;
+});
+/** How far the midrib has turned at each point, 0 to 1. */
+const BENT = AT.map((s) => smoothstep(s / COLLAR_BEND));
+
+/**
+ * Writes the BLADE_POINTS points of a blade into `out` as x, y, z (m, plant coordinates) and projected area (m²).
+ * The midrib's collar bend is taken as a straight piece half a bend long along the axis, then the full angle.
+ * @param {Pick<ShootSymbol, 'base' | 'azimuth' | 'splay'>} shoot
+ * @param {Pick<Leaf, 'azimuth' | 'angle_offset' | 'scale' | 'sheath_m'>} leaf
+ * @param {number} age phyllochrons
+ * @param {number} enclosing_m longest full-length sheath among the older leaves that enclose this one, 0 for none
+ * @param {Float64Array} out 4 numbers per point
+ */
+export function bladePoints(shoot, leaf, age, enclosing_m, out) {
+  const extension = smoothstep(age / 2);
+  const angle = (8 + 12 * extension + 28 * smoothstep(age - 2)) * DEG;
+  const arch = 0.4 + 0.5 * smoothstep(age / 3);
+  const open = smoothstep((age - 0.6) / 1.2);
+  const offset = leaf.angle_offset;
+  const size = leaf.scale * extension;
+  const own = leaf.sheath_m * extension;
+  const length = BLADE_M * size;
+  const enclosed = Math.min(length, Math.max(0, enclosing_m - own));
+  const free = length > 0 ? 1 - enclosed / length : 0;
+  const facing = size * size * free * free * (0.2 + 0.8 * open); // a rolled blade still shades a little
+
+  // The minimal rotation taking +Z onto the shoot axis (ax, ay, az).
+  const outward = Math.sin(shoot.splay);
+  const ax = outward * Math.cos(shoot.azimuth);
+  const ay = outward * Math.sin(shoot.azimuth);
+  const az = Math.cos(shoot.splay);
+  const q = 1 / (1 + az);
+  const xx = 1 - ax * ax * q;
+  const xy = -ax * ay * q;
+  const yy = 1 - ay * ay * q;
+  const c = Math.cos(leaf.azimuth);
+  const s = Math.sin(leaf.azimuth);
+  // Where the leaf's outward direction (c, s, 0) goes.
+  const ox = xx * c + xy * s;
+  const oy = xy * c + yy * s;
+  const oz = -(ax * c + ay * s);
+
+  // The midrib in the leaf plane: r outward from the axis, h along it. It starts on the sheath's wrap.
+  const half = COLLAR_BEND / 2;
+  const reach = length * free;
+  let r = size * Math.min(0.0008 + 0.00025 * age, 0.0025) + reach * half * Math.sin(offset);
+  let h = own + enclosed + reach * half * Math.cos(offset);
+  let from = half;
+  for (let i = 0; i < BLADE_POINTS; i++) {
+    const at = AT[i];
+    const mid = (from + at) / 2;
+    const step = offset + angle + arch * mid * mid;
+    r += reach * (at - from) * Math.sin(step);
+    h += reach * (at - from) * Math.cos(step);
+    from = at;
+    const turn = offset + angle * BENT[i] + arch * at * at;
+    const o = 4 * i;
+    out[o] = shoot.base[0] + r * ox + h * ax;
+    out[o + 1] = shoot.base[1] + r * oy + h * ay;
+    out[o + 2] = shoot.base[2] + r * oz + h * az;
+    out[o + 3] = PIECE_M2[i] * facing * Math.abs(Math.cos(turn) * oz - Math.sin(turn) * az);
+  }
+}
+
+/** Projected area of a full-size mature leaf on an upright shoot at 1000 mm per model metre, mm². */
+export const REFERENCE_AREA_MM2 = (() => {
+  const out = new Float64Array(4 * BLADE_POINTS);
+  bladePoints({ base: [0, 0, 0], azimuth: 0, splay: 0 }, { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 },
+    MATURE_AGE, 0, out);
+  let area = 0;
+  for (let i = 0; i < BLADE_POINTS; i++) area += out[4 * i + 3];
+  return area * 1e6;
+})();

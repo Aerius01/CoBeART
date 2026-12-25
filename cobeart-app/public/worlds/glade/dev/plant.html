@@ -115,7 +115,8 @@ async function start() {
   let row;
   let field = windField(1);
   let table = createPlantTable(1, maxSize);
-  let records = new Float32Array(64 * LEAF_FLOATS);
+  /** Every leaf of the row, written and uploaded each frame, as the row is small. */
+  const group = { records: new Float32Array(64 * LEAF_FLOATS), leafCount: 0, version: 0 };
   let windTime = 0;
 
   const layOut = () => {
@@ -140,11 +141,12 @@ async function start() {
 
   const render = () => {
     const needed = rowLeafCount(row) * LEAF_FLOATS;
-    if (needed > records.length) records = new Float32Array(2 * needed);
+    if (needed > group.records.length) group.records = new Float32Array(2 * needed);
     for (let i = 0; i < field.count; i++) writePlacement(table.data, i * PLANT_FLOATS, field, i, PLACE.mmPerModelMetre);
-    const count = poseRow(row, species, records);
+    group.leafCount = poseRow(row, species, group.records, table.data);
+    group.version++;
     leaves.setPlants(table);
-    leaves.setLeaves(records, count);
+    leaves.setLeaves([group]);
     const uniforms = {
       viewProj: viewMatrix(params.view, params.plants, canvas.width / canvas.height, params.zoom, params.turn_deg,
         params.elevation_deg),

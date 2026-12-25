@@ -4,7 +4,8 @@
 
 import { addCanopy, createLightMap, createOwnIndex } from '../engine/light.mjs';
 import { createPlant, demand, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
-import { poseLeaves } from '../engine/pose.mjs';
+import { poseLeaves, writePoseClock } from '../engine/pose.mjs';
+import { PLANT_CLOCK, PLANT_FLOATS } from '../render/organ/leaf-layout.mjs';
 import { openProjects } from '../engine/projects.mjs';
 import { reachOf, uptakeOf } from '../engine/roots.mjs';
 import { hasRipeSeed, releaseSeed } from '../engine/seeds.mjs';
@@ -168,19 +169,24 @@ export function advanceRow(row, species, dt, { supply, autoRestart }) {
 /** Where the entry is between its last step and its next one, for posing. */
 export const alphaOf = (row, entry) => Math.min(1, Math.max(0, stepsAt(row, entry) - entry.steps));
 
-/** The most records poseRow writes. */
+/** The records poseRow writes. */
 export const rowLeafCount = (row) => row.plants.reduce((sum, { plant }) => sum + leafCount(plant), 0);
 
 /**
- * Writes the leaf records of every plant, plant i with plant index i.
+ * Writes the leaf records of every plant, plant i for row i of the plant table, and its pose clock into that row.
  * @param {Row} row
  * @param {Species} species
  * @param {Float32Array} out at least rowLeafCount(row) records
+ * @param {Float32Array} table the data of the plant table
  * @returns {number} records written
  */
-export function poseRow(row, species, out) {
-  return row.plants.reduce((index, entry, i) =>
-    poseLeaves(entry.plant, species, alphaOf(row, entry), i, out, index), 0);
+export function poseRow(row, species, out, table) {
+  return row.plants.reduce((index, entry, i) => {
+    const { plant } = entry;
+    writePoseClock(plant.lastClock, plant.lastDt / species.organs.leaf.fade_s, alphaOf(row, entry), table,
+      i * PLANT_FLOATS + PLANT_CLOCK);
+    return poseLeaves(plant, species, i, out, index);
+  }, 0);
 }
 
 /**

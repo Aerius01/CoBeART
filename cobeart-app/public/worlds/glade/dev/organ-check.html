@@ -115,7 +115,7 @@ function captureLeaves(gl, leafVat, textures, leaves) {
     const records = new Float32Array(leaves.length * LEAF_FLOATS);
     const limits = { plantCount: 1, variantCount: renderer.variantCount };
     leaves.forEach((leaf, i) => writeLeaf(records, i, leaf, 0, 0, limits));
-    renderer.setLeaves(records, leaves.length);
+    renderer.setLeaves([{ records, leafCount: leaves.length, version: 1 }]);
     return renderer.capture();
   } finally {
     renderer.dispose();

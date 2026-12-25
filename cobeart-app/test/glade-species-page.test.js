@@ -40,9 +40,15 @@ test('the row steps at 6 Hz, staggered, whatever the frame length', async () => 
   assert.deepEqual(a.row.plants.map((e) => e.seed), [1, 2, 3]);
   const alphas = a.row.plants.map((e) => a.m.alphaOf(a.row, e));
   alphas.forEach((alpha, i) => assert.ok(Math.abs(alpha - [0.6, 0.6 + 1 / 3, 0.6 + 2 / 3 - 1][i]) < 1e-6, `${alphas}`));
-  const records = new Float32Array(16 * a.m.rowLeafCount(a.row));
-  const count = a.m.poseRow(a.row, a.species, records);
-  assert.ok(count > 3 && records[(count - 1) * 16 + 12] === 2);
+  const records = new Float32Array(28 * a.m.rowLeafCount(a.row));
+  const table = new Float32Array(3 * 12);
+  const count = a.m.poseRow(a.row, a.species, records, table);
+  assert.equal(count, a.m.rowLeafCount(a.row));
+  assert.ok(count > 3 && records[(count - 1) * 28 + 19] === 2);
+  a.row.plants.forEach(({ plant }, i) => {
+    assert.deepEqual([...table.subarray(12 * i + 8, 12 * i + 10)],
+      [Math.fround((alphas[i] - 1) * plant.lastClock), Math.fround(alphas[i])]);
+  });
 });
 
 test('a starved plant goes, and grows again with the next seed only under auto restart', async () => {

@@ -5,6 +5,7 @@ const {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
   allLeaves, livingLeaves, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep,
 } = require('./helpers/glade-engine-species.js');
+const { posedLeaves } = require('./helpers/glade-leaf-records.js');
 
 /** The open projects of places; the root project has no light. */
 const placeProjects = (engine, plant) => engine.openProjects(plant).filter((project) => project.light !== null);
@@ -20,7 +21,7 @@ function sow(engine, species, seed = 1) {
 
 function records(engine, plant, species) {
   const out = new Float32Array(16 * engine.leafCount(plant));
-  const end = engine.poseLeaves(plant, species, 1, 0, out, 0);
+  const end = posedLeaves(engine, plant, species, 1, 0, out, 0);
   return [...out.subarray(0, 16 * end)];
 }
 
@@ -321,7 +322,7 @@ test('a dropped leaf wilts over wilt_s and fades over fade_s, without leaning th
   for (let k = 0; k < 14; k++) {
     if (k > 0) feed(engine, plant, species, bed);
     for (let frame = 0; frame < 10; frame++) {
-      const count = engine.poseLeaves(plant, species, frame / 10, 0, out, 0);
+      const count = posedLeaves(engine, plant, species, frame / 10, 0, out, 0);
       const lean = Math.hypot(out[4], out[5]);
       assert.ok(lean < 1e-6, `leans by ${lean} at step ${k}`);
       if (count === 2) seen.push([out[8], out[9]]);
@@ -347,7 +348,7 @@ test('the lean of a shoot with a damaged leaf does not jump when that leaf is dr
   feed(engine, plant, species, bed, 1, 0.01);
   const out = new Float32Array(16 * 9);
   const leanAt = (alpha) => {
-    engine.poseLeaves(plant, species, alpha, 0, out, 0);
+    posedLeaves(engine, plant, species, alpha, 0, out, 0);
     return Math.hypot(out[4], out[5]);
   };
   const before = leanAt(1);
@@ -912,9 +913,9 @@ test('a dead parent shoot leaves its side shoot with its base, axis and leaves, 
   assert.equal(plant.dead, false);
   assert.equal(plant.shoots[0].leaves[0], leaf);
   const out = new Float32Array(16);
-  engine.poseLeaves(plant, idle, 1, 0, out, 0);
+  posedLeaves(engine, plant, idle, 1, 0, out, 0);
   const expected = Float32Array.of(...side.base, Math.sin(0.3) * Math.cos(1.2), Math.sin(0.3) * Math.sin(1.2));
-  assert.deepEqual([...out.subarray(0, 3), out[4], out[5]], [...expected]);
+  [...out.subarray(0, 3), out[4], out[5]].forEach((v, i) => close(v, expected[i], `base and axis ${i}`, 1e-7));
   run(engine, plant, species, bed, 5);
   assert.ok(plant.shoots[0].leaves.length > 3, `the side shoot stopped at ${engine.plantString(plant)}`);
   assert.match(engine.plantString(plant), /^\[S1 L\d+ .*A\d+.*\]/);

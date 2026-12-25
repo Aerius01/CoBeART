@@ -201,7 +201,7 @@ async function start() {
   /** @type {import('../render/wind.mjs').PlantField} */
   let field;
   let table = createPlantTable(1, maxSize);
-  let records = new Float32Array(0);
+  const group = { records: new Float32Array(0), leafCount: 0, version: 0 };
   let variants = new Uint8Array(0);
   let leaves = clump;
   let time = 0;
@@ -210,7 +210,7 @@ async function start() {
   const rebuild = () => {
     field = createPlants(params.count, arena, params.size_jitter, PLANT_SEED);
     table = createPlantTable(params.count, maxSize);
-    records = new Float32Array(params.count * clump.length * LEAF_FLOATS);
+    group.records = new Float32Array(params.count * clump.length * LEAF_FLOATS);
     variants = new Uint8Array(params.count * clump.length);
     for (let i = 0; i < params.count; i++) {
       // Each leaf draws its variant from its plant's seed.
@@ -286,12 +286,14 @@ async function start() {
     let index = 0;
     for (let i = 0; i < field.count; i++) {
       for (let j = 0; j < leaves.length; j++, index++) {
-        writeLeaf(records, index, leaves[j], i, variants[index], limits);
+        writeLeaf(group.records, index, leaves[j], i, variants[index], limits);
       }
     }
     const writeMs = performance.now() - writeStart;
     leafRenderer.setPlants(table);
-    leafRenderer.setLeaves(records, index);
+    group.leafCount = index;
+    group.version++;
+    leafRenderer.setLeaves([group]);
     drawTimed(() => leafRenderer.draw(uniforms));
     return writeMs;
   };

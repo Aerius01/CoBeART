@@ -1,4 +1,5 @@
 // Text chunks inserted into the leaf organ shader (organ/leaf-shader.mjs). Pure module: strings only.
+import { ELONGATION_AGE } from '../engine/blade.mjs';
 
 /** TAU and the snorm16 divisor of octDecode. */
 export const GLSL_ANGLE_CONSTANTS = /* glsl */ `const float TAU = 6.2831853;
@@ -120,6 +121,33 @@ vec2 chordChange(float angle, float arch, float extraAngle, float extraArch, flo
   vec3 h = bendCumulants(angle, arch, m);
   vec3 d = bendCumulants(angle + extraAngle, arch + extraArch, m);
   return vec2((d.x - d.z / 6.0) - (h.x - h.z / 6.0), exp(-(d.y - h.y) / 2.0));
+}
+`;
+
+/**
+ * What a leaf record (organ/leaf-layout.mjs) says at a moment of the plant's pose clock. Needs smoothstep01
+ * (GLSL_DECLINE_BASE). Fades are capped only here, after they have moved, so one that starts or ends within a step does
+ * so at its moment.
+ */
+export const GLSL_LEAF_POSE = /* glsl */ `const float ELONGATION_AGE = ${ELONGATION_AGE.toFixed(4)}; // P
+
+float extensionAt(float age) {
+  return smoothstep01(age / ELONGATION_AGE);
+}
+
+float fadeAt(float fade, float fadeClock) {
+  return clamp(fade + fadeClock, 0.0, 1.0);
+}
+
+// Through v.x at 0, v.y at a half and v.z at 1.
+float parabola(vec3 v, float t) {
+  return dot(v, vec3((1.0 - t) * (1.0 - 2.0 * t), 4.0 * t * (1.0 - t), t * (2.0 * t - 1.0)));
+}
+
+// How far the encloser (full sheath, birth, fade) holds up a blade whose own sheath ends at ownSheath.
+float enclosedBy(vec3 encloser, float ownSheath, float clock, float fadeClock) {
+  float raised = encloser.x * extensionAt(clock - encloser.y) - ownSheath;
+  return max(raised, 0.0) * (1.0 - fadeAt(encloser.z, fadeClock));
 }
 `;
 

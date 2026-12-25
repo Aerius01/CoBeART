@@ -1,4 +1,4 @@
-// Glade WebGL2 renderer (BRIEF.md "Rendering"): the context and one instanced draw of the grass leaves in the top-down
+// Glade WebGL2 renderer (BRIEF.md "Rendering"): the context and the instanced draws of the grass leaves in the top-down
 // view on black, optionally over a blocky view of the ground water; or, alone, a view of the light on the floor.
 import { COLUMN_MM, groundLight } from '../engine/light.mjs';
 import { createDataTexture, createGpuTimer, linkProgram } from './gl.mjs';
@@ -242,7 +242,7 @@ export function createRenderer(canvas, arena, assets) {
     }
     uniforms.time = time;
     leaves.setPlants(field.table);
-    leaves.setLeaves(field.records, field.leafCount);
+    leaves.setLeaves(field.groups);
     gpuTimer?.begin();
     leaves.draw(uniforms);
     gpuTimer?.end();

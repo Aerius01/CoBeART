@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { loadEngine, SEEDS, DT, createBed, feed, run, livingLeaves } = require('./helpers/glade-engine-species.js');
+const { posedLeaves } = require('./helpers/glade-leaf-records.js');
 
 const load = async () => ({
   ...await loadEngine(),
@@ -282,7 +283,7 @@ test('every value at its minimum and maximum grows for 20 s or is rejected with 
       }
       const { plant } = grow(m, species, 1, 20);
       const records = new Float32Array(16 * m.leafCount(plant));
-      m.poseLeaves(plant, species, 0.5, 0, records, 0);
+      posedLeaves(m, plant, species, 0.5, 0, records, 0);
       assert.ok(records.every(Number.isFinite), `${spec.key}=${end}`);
     }
   }

@@ -12,6 +12,8 @@ export const BLADE_POINTS = 4;
  */
 export const MATURE_AGE = 3;
 
+/** Sheath length of a full-size leaf, m. */
+export const SHEATH_M = 0.08;
 /** Midrib length of a full-size leaf, m. */
 export const BLADE_M = 0.2;
 /** Age in phyllochrons at which a leaf is fully extended. */
@@ -110,7 +112,7 @@ export function bladePoints(shoot, leaf, age, enclosing_m, out) {
 /** Projected area of a full-size mature leaf on an upright shoot at 1000 mm per model metre, mm². */
 export const REFERENCE_AREA_MM2 = (() => {
   const out = new Float64Array(4 * BLADE_POINTS);
-  bladePoints({ base: [0, 0, 0], azimuth: 0, splay: 0 }, { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 },
+  bladePoints({ base: [0, 0, 0], azimuth: 0, splay: 0 }, { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: SHEATH_M },
     MATURE_AGE, 0, out);
   let area = 0;
   for (let i = 0; i < BLADE_POINTS; i++) area += out[4 * i + 3];

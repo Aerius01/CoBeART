@@ -4,8 +4,9 @@ const assert = require('node:assert/strict');
 const clump = require('../public/worlds/glade/dev/organ/clump.json');
 const {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves,
-  checkEveryStep,
+  checkEveryStep, liveThrough,
 } = require('./helpers/glade-engine-species.js');
+const { posedLeaves, referenceLeaves, shaderLeaf } = require('./helpers/glade-leaf-records.js');
 
 /** Uses only the water a leaf always needs, so that hand-made amounts are simple. */
 const PLAIN = { photoShare: 0, seedWater: 0 };
@@ -15,10 +16,49 @@ const smoothstep = (x) => {
   return t * t * (3 - 2 * t);
 };
 
-test('the records equal those of writeLeaf for the same values', async () => {
+/** Slots of a posed leaf by name. */
+const AXIS = [4, 5];
+const HEALTH_AND_FADE = [8, 9];
+const [SCALE, AGE, ENCLOSED, OFFSET] = [3, 7, 10, 15];
+
+/** How far above its shoot's base a posed leaf's blade begins, m. */
+const bladeStart = (out, o) =>
+  out[o + SCALE] * 0.08 * smoothstep(out[o + AGE] / 2) + out[o + OFFSET] + out[o + ENCLOSED];
+
+/**
+ * Throws unless the records give the leaves that the CPU posed before GM36: to float32 at both ends of the step, and
+ * between them within what GM 3.1 allows.
+ */
+function checkAgainstReference(engine, plant, species, what) {
+  const got = new Float32Array(16 * plant.leaves.length);
+  const want = new Float32Array(16 * plant.leaves.length);
+  const worst = { height: 0, share: 0, axis: 0 };
+  for (const alpha of [0, 0.25, 0.5, 0.75, 1]) {
+    const where = `${what}, alpha ${alpha}`;
+    const count = referenceLeaves(plant, species, alpha, 3, want, 0);
+    assert.equal(posedLeaves(engine, plant, species, alpha, 3, got, 0), count, `${where}: leaves`);
+    for (let i = 0; i < 16 * count; i++) {
+      const [slot, o] = [i % 16, i - (i % 16)];
+      const off = Math.abs(got[i] - want[i]);
+      const between = alpha > 0 && alpha < 1;
+      if (between && AXIS.includes(slot)) worst.axis = Math.max(worst.axis, off);
+      else if (between && HEALTH_AND_FADE.includes(slot)) worst.share = Math.max(worst.share, off);
+      else if (between && slot === ENCLOSED) {
+        worst.height = Math.max(worst.height, Math.abs(bladeStart(got, o) - bladeStart(want, o)));
+      } else {
+        // Two roundings to float32, one of them of a sum.
+        assert.ok(off <= 2.4e-7 * Math.max(1, Math.abs(want[i])),
+          `${where}: slot ${slot} of leaf ${o / 16} is ${got[i]}, was ${want[i]}`);
+      }
+    }
+    assert.ok(worst.height <= 0.001 && worst.share <= 0.03 && worst.axis <= 0.01, `${where}: ${JSON.stringify(worst)}`);
+  }
+}
+
+test('a leaf that does not change is the same from writeLeaf as from its plant', async () => {
   const engine = await loadEngine();
   const { writeLeaf } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
-  const shoot = shootSymbol(0, [0.01, 0.02, 0.03], 0.7, 0.1);
+    const shoot = shootSymbol(0, [0.01, 0.02, 0.03], 0.7, 0.1);
   const species = fixedSpecies([shoot, L(), L(0.5)], { ...PLAIN, wiltWater: 2 });
   const plant = engine.createPlant(species, 5);
   // Without water for half a second the older leaf wilts from 1 to 0.75; posed halfway it is at 0.875.
@@ -28,60 +68,111 @@ test('the records equal those of writeLeaf for the same values', async () => {
   const age = 0.25 / 0.33;
   const extension = smoothstep(age / 2);
   const health = 0.875;
-  const splay = 0.1 + (25 * Math.PI / 180) * (1 - (health + 1) / 2);
-  const axis = [Math.sin(splay) * Math.cos(0.7), Math.sin(splay) * Math.sin(0.7), Math.cos(splay)];
-  const expected = new Float32Array(3 * 16);
-  [older, younger].forEach((leaf, i) => {
+  const outward = Math.sin(0.1 + (25 * Math.PI / 180) * (1 - (health + 1) / 2));
+  const axis = [outward * Math.cos(0.7), outward * Math.sin(0.7), Math.sqrt(1 - outward ** 2)];
+  const records = new Float32Array(2 * 28);
+  const expected = [older, younger].map((leaf, i) => {
     const own = leaf.sheath_m * extension;
     const enclosing = i === 0 ? own : Math.max(own, older.sheath_m * extension);
-    writeLeaf(expected, i + 1, {
+    writeLeaf(records, i, {
       base: shoot.base, axis, azimuth_rad: leaf.azimuth, angle_offset_rad: leaf.angle_offset, scale: leaf.scale,
       sheath_offset_m: own - leaf.scale * 0.08 * extension, age, enclosed_m: enclosing - own,
       health: i === 0 ? health : 1, fade: 0, phase: leaf.phase,
     }, 3, leaf.variant, { plantCount: 4, variantCount: 4 });
-  });
+    return shaderLeaf(records, 28 * i, [0, 0, 0]);
+  }).flat();
   const out = new Float32Array(3 * 16);
-  assert.equal(engine.poseLeaves(plant, species, 0.5, 3, out, 1), 3);
-  assert.deepEqual([...out], [...expected]);
-  assert.throws(() => engine.poseLeaves(plant, species, 1, 0, new Float32Array(16), 0), /does not fit 16 floats/);
-  assert.throws(() => engine.poseLeaves(plant, species, 1.1, 0, out, 0), /alpha is 1\.1/);
+  assert.equal(posedLeaves(engine, plant, species, 0.5, 3, out, 1), 3);
+  assert.ok(out.subarray(0, 16).every((v) => v === 0));
+  expected.forEach((v, i) => assert.ok(Math.abs(out[16 + i] - v) < 1e-6, `slot ${i}: ${out[16 + i]}, expected ${v}`));
 });
 
-test('a shoot at rest is posed as one that still grows, at every age and in every state of its leaves', async () => {
+test('poseLeaves refuses records that do not fit, and the pose clock an alpha outside 0 to 1', async () => {
+  const engine = await loadEngine();
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), L(), L(0.5)]);
+  const plant = engine.createPlant(species, 1);
+  const out = new Float32Array(3 * 28).fill(-9);
+  assert.throws(() => engine.poseLeaves(plant, species, 0, new Float32Array(28), 0), /does not fit 28 floats/);
+  assert.equal(engine.poseLeaves(plant, species, 7, out, 1), 3);
+  assert.ok(out.subarray(0, 28).every((v) => v === -9));
+  assert.deepEqual([out[28 + 19], out[56 + 19]], [7, 7]);
+  for (const alpha of [-0.1, 1.1, NaN]) {
+    assert.throws(() => engine.writePoseClock(1, 1, alpha, out, 0), new RegExp(`alpha is ${alpha}`));
+  }
+});
+
+test('over whole lives in both presets the records give what the CPU posed at every moment', async () => {
+  const engine = await loadEngine();
+  const { GRASS_RATES, createGrass, grassDefaults } = await import('../public/worlds/glade/species/grass.mjs');
+  // The last ones have leaves that a third one encloses within a step, and leans far from even ones.
+  const seeds = [...SEEDS, 118, 145, 215, 229, 251];
+  const seen = { born: 0, wilted: 0, dropped: 0, faded: 0, gone: 0 };
+  for (const preset of ['walking', 'standing']) {
+    const species = createGrass({ ...grassDefaults(), ...GRASS_RATES[preset] });
+    for (const seed of seeds) {
+      const plant = engine.createPlant(species, seed);
+      checkAgainstReference(engine, plant, species, `${preset} seed ${seed} before the first step`);
+      const bed = createBed(engine, species);
+      let k = 0;
+      // The steps of the world, then uneven ones.
+      const life = function* life() {
+        for (let i = 0; i < 6 * 45; i++) {
+          yield feed(engine, plant, species, bed, i < 150 ? 1 : i < 170 ? 0 : i < 230 ? 1 : 0);
+        }
+        yield* liveThrough(engine, plant, species, bed);
+      };
+      for (const { births } of life()) {
+        checkAgainstReference(engine, plant, species, `${preset} seed ${seed} step ${k++}`);
+        seen.born += births;
+        seen.wilted += plant.leaves.some((leaf) => leaf.health < 1 && leaf.death === null);
+        seen.dropped += plant.leaves.some((leaf) => leaf.dropped === 1);
+        seen.faded += plant.leaves.some((leaf) => leaf.fadeStart < plant.time);
+        if (plant.gone) break;
+      }
+      seen.gone += plant.gone;
+    }
+  }
+  assert.ok(Object.values(seen).every((n) => n >= 24), JSON.stringify(seen));
+});
+
+test('leaves of any age and state are posed as the CPU posed them', async () => {
   const engine = await loadEngine();
   const side = shootSymbol(1, [0.004, 0.001, 0], 1.2, 0.3);
   const species = fixedSpecies([shootSymbol(0, [0.01, 0.02, 0.03], 0.7, 0.1), L(1), L(0.5), L(0.7),
     { kind: '[' }, side, L(0.9), L(0.4), { kind: ']' }]);
-  const records = (plant, alpha) => {
-    engine.snapshotPose(plant);
-    const out = new Float32Array(16 * plant.leaves.length);
-    return [...out.subarray(0, 16 * engine.poseLeaves(plant, species, alpha, 3, out, 0))];
-  };
-  /** The same plant with a leaf in every shoot that is never born: it gets no record, but its shoot is not at rest. */
-  const growing = (plant) => {
-    const shoots = plant.shoots.map(({ leaves, ...shoot }) =>
-      ({ ...shoot, leaves: [...leaves, { ...leaves[0], birth: Infinity }] }));
-    return { ...plant, shoots, leaves: shoots.flatMap(({ leaves }) => leaves), pose: new Float64Array(0) };
-  };
-  const states = [{}, { health: 0.5 }, { prevHealth: 0.5 }, { dropped: 1 }, { dropped: 2 }, { fadeStart: 0.1 }];
+  const states = [{}, { health: 0.9, prevHealth: 0.95 }, { health: 0.9, dropped: 1, prevHealth: 0.9 }, { dropped: 2 },
+    { fadeStart: 0.1, health: 0, prevHealth: 0, dropped: 2 }];
   for (const state of states) {
-    for (const damaged of [1, 3]) {
+    for (const damaged of [1, 2]) {
       const plant = engine.createPlant(species, 1);
       allLeaves(plant).forEach((leaf, k) => {
-        leaf.birth = [0, 0.6, 1.3, 0.2, 0.9][k];
+        leaf.birth = [0, 0.5, 1.25, 0.25, 0.75][k]; // where a step ends, as in the world
       });
       plant.shoots[0].leaves.slice(0, damaged).forEach((leaf) => Object.assign(leaf, state));
       Object.assign(plant, { lastClock: 0.25, lastDt: DT, time: 0.4 });
-      for (plant.clock = 0.25; plant.clock <= 11.5; plant.clock += 0.25) {
-        for (const alpha of [0, 0.37, 1]) {
-          assert.deepEqual(records(plant, alpha), records(growing(plant), alpha),
-            `${JSON.stringify(state)} on ${damaged} leaves, clock ${plant.clock}, alpha ${alpha}`);
-        }
+      engine.snapshotPose(plant);
+      // A shoot drops a leaf only when younger ones are left.
+      for (plant.clock = state.dropped ? 1.5 : 0.25; plant.clock <= 11.5; plant.clock += 0.25) {
+        checkAgainstReference(engine, plant, species,
+          `${JSON.stringify(state)} on ${damaged} leaves, clock ${plant.clock}`);
       }
-      assert.equal(records(plant, 1).length, 5 * 16);
-      assert.throws(() => engine.poseLeaves(plant, species, 1, 0, new Float32Array(4 * 16), 0), /does not fit 64 floats/);
     }
   }
+});
+
+test('a plant that has lived for an hour is posed as finely as a young one', async () => {
+  const engine = await loadEngine();
+  const species = makeSpecies({ phyllochron: 0.16 });
+  const plant = engine.createPlant(species, 1);
+  const hour = 3600 / 0.16;
+  Object.assign(plant, { clock: hour, time: 3600 });
+  allLeaves(plant)[0].birth = hour;
+  const bed = createBed(engine, species);
+  for (let k = 0; k < 60; k++) {
+    feed(engine, plant, species, bed);
+    checkAgainstReference(engine, plant, species, `step ${k}`);
+  }
+  assert.ok(plant.leaves.length > 5);
 });
 
 test('after every step of whole lives the pose is what a rebuild gives', async () => {
@@ -98,10 +189,10 @@ test('a leaf not yet born at the posed moment is not written', async () => {
   const species = makeSpecies();
   const plant = engine.createPlant(species, 1);
   const out = new Float32Array(16 * 4);
-  assert.equal(engine.poseLeaves(plant, species, 0, 0, out, 0), 1);
+  assert.equal(posedLeaves(engine, plant, species, 0, 0, out, 0), 1);
   assert.equal(feed(engine, plant, species, createBed(engine, species), 1, 0.5).births, 1);
-  assert.equal(engine.poseLeaves(plant, species, 0.9, 0, out, 0), 1);
-  assert.equal(engine.poseLeaves(plant, species, 1, 0, out, 0), 2);
+  assert.equal(posedLeaves(engine, plant, species, 0.9, 0, out, 0), 1);
+  assert.equal(posedLeaves(engine, plant, species, 1, 0, out, 0), 2);
   assert.equal(out[16 + 7], 0);
 });
 
@@ -109,7 +200,7 @@ test('a plant just created is posed healthy from the start of its step', async (
   const engine = await loadEngine();
   const plant = engine.createPlant(makeSpecies(), 1);
   const out = new Float32Array(16);
-  assert.equal(engine.poseLeaves(plant, makeSpecies(), 0, 0, out, 0), 1);
+  assert.equal(posedLeaves(engine, plant, makeSpecies(), 0, 0, out, 0), 1);
   assert.equal(out[8], 1);
 });
 
@@ -118,10 +209,10 @@ test('a pose right after createPlant or a step shows that state', async () => {
   const growing = makeSpecies();
   const young = engine.createPlant(growing, 1);
   const out = new Float32Array(2 * 16);
-  assert.equal(engine.poseLeaves(young, growing, 1, 0, out, 0), 1);
+  assert.equal(posedLeaves(engine, young, growing, 1, 0, out, 0), 1);
   assert.equal(out[3], Math.fround(allLeaves(young)[0].scale));
   assert.equal(feed(engine, young, growing, createBed(engine, growing), 1, 0.5).births, 1);
-  assert.equal(engine.poseLeaves(young, growing, 1, 0, out, 0), 2);
+  assert.equal(posedLeaves(engine, young, growing, 1, 0, out, 0), 2);
   assert.equal(out[16 + 3], Math.fround(allLeaves(young)[1].scale));
 
   // One leaf and no water: it loses half its health in half a second.
@@ -130,7 +221,7 @@ test('a pose right after createPlant or a step shows that state', async () => {
   const bed = createBed(engine, species);
   const starve = (dt) => {
     const result = step(engine, plant, species, bed, { dt });
-    const records = engine.poseLeaves(plant, species, 1, 0, out, 0);
+    const records = posedLeaves(engine, plant, species, 1, 0, out, 0);
     return { deaths: result.deaths, records, health: out[8], fade: out[9] };
   };
   assert.deepEqual(starve(0.5), { deaths: 0, records: 1, health: 0.5, fade: 0 });
@@ -147,7 +238,7 @@ test('a shoot with more than 64 leaves poses every one of them', async () => {
   const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), ...leaves]);
   const plant = engine.createPlant(species, 1);
   const out = new Float32Array(16 * leaves.length);
-  assert.equal(engine.poseLeaves(plant, species, 1, 0, out, 0), leaves.length);
+  assert.equal(posedLeaves(engine, plant, species, 1, 0, out, 0), leaves.length);
   const broken = out.findIndex((v) => !Number.isFinite(v));
   assert.equal(broken, -1, `float ${broken % 16} of record ${Math.floor(broken / 16)} is ${out[broken]}`);
 });
@@ -169,7 +260,7 @@ test('a leaf is enclosed by the older sheaths of its shoot only', async () => {
   plant.poseStale = true;
   const out = new Float32Array(2 * 16);
   const enclosed = (olderExpected, youngerExpected) => {
-    assert.equal(engine.poseLeaves(plant, species, 1, 0, out, 0), 2);
+    assert.equal(posedLeaves(engine, plant, species, 1, 0, out, 0), 2);
     for (const [name, record, expected] of [['older', 0, olderExpected], ['younger', 1, youngerExpected]]) {
       const actual = out[16 * record + 10];
       assert.ok(Math.abs(actual - expected) < 1e-7, `${name} leaf: enclosed ${actual}, expected ${expected}`);
@@ -189,20 +280,21 @@ test('a shoot never leans below horizontal', async () => {
   const plant = engine.createPlant(species, 1);
   step(engine, plant, species, createBed(engine, species), { dt: 0.9 });
   const out = new Float32Array(16);
-  engine.poseLeaves(plant, species, 1, 0, out, 0);
+  posedLeaves(engine, plant, species, 1, 0, out, 0);
   assert.ok(Math.abs(out[4] - 1) < 1e-6 && out[5] === 0, `axis ${out[4]}, ${out[5]}`);
 });
 
-test('emergenceHeight reproduces the enclosed length of every leaf of the reference clump', async () => {
-  const { emergenceHeight } = await loadEngine();
+test('encloserOf finds the sheath that holds up every leaf of the reference clump', async () => {
+  const { encloserOf } = await loadEngine();
   const id = (leaf) => leaf.id.slice(1).split('.').map(Number);
   const own = (leaf) => leaf.scale * 0.08 * smoothstep(leaf.age / 2) + leaf.sheath_offset_m;
   assert.equal(clump.leaves.length, 29);
   for (const leaf of clump.leaves) {
     const [shoot, rank] = id(leaf);
     const older = clump.leaves.filter((l) => id(l)[0] === shoot && id(l)[1] < rank);
-    const height = emergenceHeight(own(leaf), older.map(own), older.map((l) => l.fade), older.length);
-    assert.ok(Math.abs(height - own(leaf) - leaf.enclosed_m) < 1e-6, `${leaf.id}: ${height - own(leaf)}`);
+    const k = encloserOf(own(leaf), older.map(own), older.map((l) => l.fade), older.length);
+    const enclosed = k < 0 ? 0 : (own(older[k]) - own(leaf)) * (1 - older[k].fade);
+    assert.ok(Math.abs(enclosed - leaf.enclosed_m) < 1e-6, `${leaf.id}: ${enclosed}`);
   }
 });
 
@@ -245,7 +337,7 @@ test('sampled at 60 Hz with steps at 6 Hz, no value of a leaf jumps through birt
       seen.deaths += result.deaths;
       seen.drops += result.drops;
       for (let frame = 0; frame <= 10; frame++) {
-        const end = engine.poseLeaves(plant, species, frame / 10, 0, out, 0);
+        const end = posedLeaves(engine, plant, species, frame / 10, 0, out, 0);
         const now = new Map();
         for (let i = 0; i < end; i++) {
           const record = out.slice(16 * i, 16 * i + 16);
@@ -284,7 +376,7 @@ test('switching phyllochron_s on a growing plant keeps every leaf where it is', 
   const out = new Float32Array(16 * 400);
   // Records keyed by the phase, which is drawn once per leaf and identifies it.
   const pose = (plant, species, alpha) => {
-    const end = engine.poseLeaves(plant, species, alpha, 0, out, 0);
+    const end = posedLeaves(engine, plant, species, alpha, 0, out, 0);
     return new Map(Array.from({ length: end }, (_, i) => [out[16 * i + 11], out.slice(16 * i, 16 * i + 16)]));
   };
   for (const seed of SEEDS) {
@@ -313,7 +405,8 @@ test('switching phyllochron_s on a growing plant keeps every leaf where it is', 
             if (!now.has(key)) continue; // faded out
             for (const [name, slot] of kept) {
               const change = Math.abs(now.get(key)[slot] - before[slot]);
-              assert.ok(change <= 1e-6, `seed ${seed} step ${k}: ${name} changed by ${change} at the switch`);
+              assert.ok(change <= 1e-6 * Math.max(1, before[slot]),
+                `seed ${seed} step ${k}: ${name} changed by ${change} at the switch`);
             }
           }
         }

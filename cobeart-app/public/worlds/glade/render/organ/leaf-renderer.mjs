@@ -1,4 +1,4 @@
-// Leaf organ renderer: one instanced draw of a single-leaf bake, one instance per living leaf
+// Leaf organ renderer: instanced draws of a single-leaf bake, one per group of leaf records and one instance per leaf
 // (leaf-layout.mjs), with the plants' places and wind in a float texture. `capture` reads the clump-frame
 // vertices before wind back by transform feedback. The page owns the context, the canvas size, the viewport and the
 // clear.
@@ -21,6 +21,7 @@ import {
 /** @typedef {import('../vat.mjs').VatBlock} VatBlock */
 /** @typedef {import('./leaf-assets.mjs').LeafTextures} LeafTextures */
 /** @typedef {import('./leaf-layout.mjs').PlantTable} PlantTable */
+/** @typedef {import('./leaf-layout.mjs').LeafGroup} LeafGroup */
 /** @typedef {import('../gl.mjs').ViewWindUniforms} ViewWindUniforms */
 
 /**
@@ -38,8 +39,9 @@ import {
  * @property {number} vertexCount per leaf
  * @property {number} variantCount
  * @property {(table: PlantTable) => void} setPlants uploads the plant table
- * @property {(records: Float32Array, count: number) => void} setLeaves uploads `count` leaf records
- * @property {(uniforms: ViewWindUniforms) => void} draw one instanced draw of the uploaded leaves; binds its state,
+ * @property {(groups: readonly LeafGroup[]) => void} setLeaves makes these the groups drawn and uploads those whose
+ *   version is not the one uploaded for their place in the list
+ * @property {(uniforms: ViewWindUniforms) => void} draw one instanced draw per group; binds its state,
  *   enables the depth test and disables culling and blending; draws into the bound framebuffer (no clear)
  * @property {() => LeafCapture} capture of the uploaded leaves
  * @property {() => void} dispose
@@ -146,27 +148,36 @@ export function createLeafRenderer(gl, vat, textures) {
 
   /** @type {WebGLBuffer[]} */
   const buffers = [];
-  const vao = gl.createVertexArray();
-  gl.bindVertexArray(vao);
-  buffers.push(createStaticAttribute(gl, block('kind').raw, LEAF_LOCATIONS.kind, 'uint'));
-  buffers.push(createStaticAttribute(gl, block('s').raw, LEAF_LOCATIONS.s, 'float'));
-  buffers.push(createStaticAttribute(gl, decodeBlock(block('uv')), LEAF_LOCATIONS.uv, 'float', 2));
-  const indexBuffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
-  buffers.push(indexBuffer);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, vat.indices, gl.STATIC_DRAW);
-  const recordBuffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
-  buffers.push(recordBuffer);
-  gl.bindBuffer(gl.ARRAY_BUFFER, recordBuffer);
-  for (let k = 0; k < LEAF_FLOATS / 4; k++) {
-    gl.enableVertexAttribArray(LEAF_LOCATIONS.record0 + k);
-    gl.vertexAttribPointer(LEAF_LOCATIONS.record0 + k, 4, gl.FLOAT, false, LEAF_FLOATS * 4, k * 16);
-    gl.vertexAttribDivisor(LEAF_LOCATIONS.record0 + k, 1);
-  }
-  gl.bindVertexArray(null);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  /**
+   * What the graphics card holds of the groups, by their place in the list. Kept when the list gets shorter.
+   * @type {{vao: WebGLVertexArrayObject, buffer: WebGLBuffer, version: number, leafCount: number}[]}
+   */
+  const uploads = [];
+  const uv = decodeBlock(block('uv'));
+  /** A vertex array with the leaf mesh and a record buffer of its own. */
+  const createUpload = () => {
+    const vao = /** @type {WebGLVertexArrayObject} */ (gl.createVertexArray());
+    gl.bindVertexArray(vao);
+    buffers.push(createStaticAttribute(gl, block('kind').raw, LEAF_LOCATIONS.kind, 'uint'));
+    buffers.push(createStaticAttribute(gl, block('s').raw, LEAF_LOCATIONS.s, 'float'));
+    buffers.push(createStaticAttribute(gl, uv, LEAF_LOCATIONS.uv, 'float', 2));
+    const indexBuffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, vat.indices, gl.STATIC_DRAW);
+    const buffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
+    buffers.push(indexBuffer, buffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    for (let k = 0; k < LEAF_FLOATS / 4; k++) {
+      gl.enableVertexAttribArray(LEAF_LOCATIONS.record0 + k);
+      gl.vertexAttribPointer(LEAF_LOCATIONS.record0 + k, 4, gl.FLOAT, false, LEAF_FLOATS * 4, k * 16);
+      gl.vertexAttribDivisor(LEAF_LOCATIONS.record0 + k, 1);
+    }
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return { vao, buffer, version: NaN, leafCount: 0 };
+  };
 
-  let leafCount = 0;
+  let groupCount = 0;
   let plantSize = '';
   /** @type {{program: WebGLProgram, u: Record<string, WebGLUniformLocation | null>, buffer: WebGLBuffer,
    *   feedback: WebGLTransformFeedback} | null} */
@@ -191,15 +202,23 @@ export function createLeafRenderer(gl, vat, textures) {
       plantsPerRow = table.plantsPerRow;
     },
 
-    setLeaves(records, count) {
-      if (!Number.isInteger(count) || count < 0 || count * LEAF_FLOATS > records.length) {
-        throw new Error(`leaf renderer: leaf count ${count} does not fit ${records.length} floats; pass the number of ` +
-          'records written');
+    setLeaves(groups) {
+      while (uploads.length < groups.length) uploads.push(createUpload());
+      for (let g = 0; g < groups.length; g++) {
+        const { records, leafCount, version } = groups[g];
+        const upload = uploads[g];
+        if (upload.version === version) continue;
+        if (!Number.isInteger(leafCount) || leafCount < 0 || leafCount * LEAF_FLOATS > records.length) {
+          throw new Error(`leaf renderer: leaf count ${leafCount} of group ${g} does not fit ${records.length} ` +
+            'floats; pass the number of records written');
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, upload.buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, records, gl.DYNAMIC_DRAW, 0, leafCount * LEAF_FLOATS);
+        upload.leafCount = leafCount;
+        upload.version = version;
       }
-      gl.bindBuffer(gl.ARRAY_BUFFER, recordBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, records.subarray(0, count * LEAF_FLOATS), gl.DYNAMIC_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      leafCount = count;
+      groupCount = groups.length;
     },
 
     draw(d) {
@@ -211,8 +230,12 @@ export function createLeafRenderer(gl, vat, textures) {
       bindTextures();
       setViewAndWindUniforms(gl, drawStage.u, d);
       gl.uniform1i(drawStage.u.plantsPerRow, plantsPerRow);
-      gl.bindVertexArray(vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, vat.indices.length, gl.UNSIGNED_INT, 0, leafCount);
+      for (let g = 0; g < groupCount; g++) {
+        const { vao, leafCount } = uploads[g];
+        if (leafCount === 0) continue;
+        gl.bindVertexArray(vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, vat.indices.length, gl.UNSIGNED_INT, 0, leafCount);
+      }
       gl.bindVertexArray(null);
     },
 
@@ -228,11 +251,18 @@ export function createLeafRenderer(gl, vat, textures) {
       bindTextures();
       gl.uniformMatrix4fv(u.viewProj, false, identity);
       gl.uniform1i(u.plantsPerRow, plantsPerRow);
-      gl.bindVertexArray(vao);
-      const raw = captureVertices(gl,
-        { feedback, buffer, vertexCount, instanceCount: leafCount, floats: LEAF_CAPTURE_FLOATS });
+      const drawn = uploads.slice(0, groupCount);
+      const total = vertexCount * drawn.reduce((sum, { leafCount }) => sum + leafCount, 0);
+      const raw = new Float32Array(total * LEAF_CAPTURE_FLOATS);
+      let filled = 0;
+      for (const { vao, leafCount } of drawn) {
+        gl.bindVertexArray(vao);
+        const part = captureVertices(gl,
+          { feedback, buffer, vertexCount, instanceCount: leafCount, floats: LEAF_CAPTURE_FLOATS });
+        raw.set(part, filled);
+        filled += part.length;
+      }
       gl.bindVertexArray(null);
-      const total = vertexCount * leafCount;
       const out = {
         positions: new Float32Array(total * 3),
         pivots: new Float32Array(total * 3),
@@ -254,7 +284,7 @@ export function createLeafRenderer(gl, vat, textures) {
     dispose() {
       for (const [, , tex] of bindings) gl.deleteTexture(tex);
       for (const buffer of buffers) gl.deleteBuffer(buffer);
-      gl.deleteVertexArray(vao);
+      for (const { vao } of uploads) gl.deleteVertexArray(vao);
       gl.deleteProgram(drawStage.program);
       if (captureStage) {
         gl.deleteTransformFeedback(captureStage.feedback);

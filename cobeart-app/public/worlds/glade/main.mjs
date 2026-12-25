@@ -5,7 +5,7 @@ import { engineIntervalS } from './sim/plants.mjs';
 import { resetState, resolveFoot, step } from './sim/step.mjs';
 import { createGrass } from './species/grass.mjs';
 import {
-  WIND_MAX_DT_S, clearGrassField, createGrassField, packLeaves, stepGrassWind, syncGrassField,
+  WIND_MAX_DT_S, clearGrassField, createGrassField, packDueLeaves, packLeaves, stepGrassWind, syncGrassField,
 } from './render/field.mjs';
 import { loadLeafAssets } from './render/organ/leaf-assets.mjs';
 import { checkVariants } from './render/organ/leaf-bake.mjs';
@@ -219,6 +219,7 @@ async function start() {
       windTime += windStepS;
       syncGrassField(field, sim.state.plants, sim.state.count, params.size_jitter);
       stepGrassWind(field, params, wind, windStepS);
+      packDueLeaves(field, sim.state, species, params.dt);
       packLeaves(field, sim.state.plants, species, engineIntervalS(params.dt), params.plant_scale);
       renderer.render(sim.state, params, field, windTime, { view });
 

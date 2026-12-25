@@ -1,35 +1,57 @@
-// Layout of the organ renderer's per-leaf and per-plant data; leaf-shader.mjs reads them as four vec4s and two
+// Layout of the organ renderer's per-leaf and per-plant data; leaf-shader.mjs reads them as seven vec4s and three
 // texels. Pure module: no DOM, no WebGL.
+import { ELONGATION_AGE, SHEATH_M, smoothstep } from '../../engine/blade.mjs';
 
 /**
- * Floats per leaf record, four vec4s:
+ * Floats per leaf record, seven vec4s. A record holds what the leaf goes through in the last step of its plant; how far
+ * the plant has come stands in its row of the plant table. Births (P) and fades are those at the zero
+ * of the plant's clocks there; a fade below 0 has not begun.
  * - slots 0 to 3: base x, y, z (clump m), scale;
- * - slots 4 to 7: shoot axis x, y (z >= 0 follows), azimuth (rad), age (P);
- * - slots 8 to 11: health, fade, enclosed length (clump m, not capped), wind phase;
- * - slots 12 to 15: plant index, texture variant, angle offset (rad), sheath offset (clump m).
+ * - slots 4 to 7: azimuth (rad), angle offset (rad), birth, sheath offset once fully extended (clump m);
+ * - slots 8 to 11: azimuth of the shoot (rad) and the sine of its angle from upright, at most a right one, before the
+ *   step, midway and after it;
+ * - slots 12 to 15: health before, health after, fade, wind phase;
+ * - slots 16 to 19: full sheath length (clump m, 0 for none), birth and fade of an older leaf whose sheath holds the
+ *   blade up, then the plant's row in the table;
+ * - slots 20 to 23: the same of a second such leaf, then the texture variant;
+ * - slots 24 to 27: the same of a third one, then nothing. The one that holds the blade up the furthest counts.
  */
-export const LEAF_FLOATS = 16;
+export const LEAF_FLOATS = 28;
 
 /**
- * How far above its plant's base the leaf of the record at `o` can reach, in clump m: the base height, then the sheath
- * (at most its offset plus the reference's), the enclosed length and the blade.
+ * Leaf records drawn in one call.
+ * @typedef {object} LeafGroup
+ * @property {Float32Array} records at least `leafCount` records
+ * @property {number} leafCount
+ * @property {number} version another number whenever `records` or `leafCount` changed, by which the renderer knows
+ *   what to upload
+ */
+
+/**
+ * How far above its plant's base the leaf of the record at `o` can reach at any moment, in clump m: the base height,
+ * the longest of its own full sheath and those that hold it up, and the blade.
  * @param {Float32Array} records leaf records
  * @param {number} o offset of the record in `records`
- * @param {number} reach m, the reference leaf's sheath plus blade
+ * @param {{ sheath_m: number, blade_m: number }} reference the reference leaf's full lengths
  * @returns {number}
  */
-export const leafTop = (records, o, reach) =>
-  records[o + 2] + records[o + 15] + records[o + 3] * reach + records[o + 10];
+export const leafTop = (records, o, { sheath_m: sheath, blade_m: blade }) =>
+  records[o + 2] + Math.max(records[o + 3] * sheath + records[o + 7], records[o + 16], records[o + 20],
+    records[o + 24]) +
+  records[o + 3] * blade;
 
 /**
- * Floats per plant in the plant table, two RGBA32F texels: x, y (arena mm), rotation (rad), mm per model metre, then
- * lean x, lean y (arena axes, rad), wind x, wind y (arena axes, m/s).
+ * Floats per plant in the plant table, three RGBA32F texels: x, y (arena mm), rotation (rad), mm per model metre; lean
+ * x, lean y (arena axes, rad), wind x, wind y (arena axes, m/s); then the three numbers of engine/pose.mjs
+ * writePoseClock: clock (P), alpha, fade clock, and one unused.
  */
-export const PLANT_FLOATS = 8;
-export const PLANT_TEXELS = 2;
+export const PLANT_FLOATS = 12;
+export const PLANT_TEXELS = 3;
+/** Where the pose clock starts in a plant's floats. */
+export const PLANT_CLOCK = 8;
 
 /**
- * Writes the PLANT_FLOATS of plant `i`.
+ * Writes the floats of plant `i` before its pose clock.
  * @param {Float32Array} out
  * @param {number} o offset of the plant in `out`
  * @param {Pick<import('../wind.mjs').PlantField,
@@ -67,12 +89,6 @@ const MAX_ROW_TEXELS = 2048;
  * @property {number} phase
  */
 
-/** The record field behind each leaf slot, for errors. */
-const LEAF_SLOT_FIELDS = Object.freeze([
-  'base[0]', 'base[1]', 'base[2]', 'scale', 'axis[0]', 'axis[1]', 'azimuth_rad', 'age', 'health', 'fade',
-  'enclosed_m', 'phase', 'plant', 'variant', 'angle_offset_rad', 'sheath_offset_m',
-]);
-
 /**
  * The upper bounds of a leaf record's indices, the same for every record of an upload.
  * @typedef {object} LeafLimits
@@ -80,9 +96,29 @@ const LEAF_SLOT_FIELDS = Object.freeze([
  * @property {number} variantCount texture variants
  */
 
+/** The numbers a leaf record is made of, for errors. */
+const LEAF_NUMBERS = /** @type {const} */ ([
+  'scale', 'azimuth_rad', 'angle_offset_rad', 'age', 'health', 'fade', 'enclosed_m', 'phase', 'sheath_offset_m',
+]);
+
+/** Throws, naming the field, unless every number of the leaf is finite. */
+function checkNumbers(index, leaf) {
+  const fail = (/** @type {string} */ field) => {
+    throw new Error(`leaf record ${index}: ${field} is missing or not a finite number; fix the record before ` +
+      'uploading it');
+  };
+  for (const name of LEAF_NUMBERS) if (!Number.isFinite(leaf[name])) fail(name);
+  for (const name of /** @type {const} */ (['base', 'axis'])) {
+    for (let k = 0; k < 3; k++) if (!Number.isFinite(leaf[name][k])) fail(`${name}[${k}]`);
+  }
+  if (!(leaf.age > 0)) {
+    throw new Error(`leaf record ${index}: age is ${leaf.age}; a leaf shows from its birth on, so give one above 0`);
+  }
+}
+
 /**
- * Writes leaf record `index` of `out`. Throws if a value to be stored is undefined or not finite; values are tested
- * as given, not as rounded to float32. A `null` among the record's numbers is not detected and is written as 0.
+ * Writes leaf record `index` of `out` for a leaf that does not change, in a plant whose clocks stand at 0. Throws if a
+ * number of the leaf is missing or not finite.
  * @param {Float32Array} out
  * @param {number} index
  * @param {LeafRecord} leaf
@@ -107,31 +143,30 @@ export function writeLeaf(out, index, leaf, plant, variant, limits) {
   const { base, axis } = leaf;
   if (!base || !axis) throw new Error(`leaf record ${index}: ${base ? 'axis' : 'base'} is missing`);
   if (!(axis[2] >= 0)) {
-    throw new Error(`leaf record ${index}: shoot axis z is ${axis[2]}; the record stores x and y only, so the axis ` +
-      'must not point downward');
+    throw new Error(`leaf record ${index}: shoot axis z is ${axis[2]}; the record stores the sine of its angle ` +
+      'only, so the axis must not point downward');
   }
-  // Each value is added up as it is written, so the success path needs one finite test and reads no slot back.
-  const sum = (out[o] = base[0]) +
-    (out[o + 1] = base[1]) +
-    (out[o + 2] = base[2]) +
-    (out[o + 3] = leaf.scale) +
-    (out[o + 4] = axis[0]) +
-    (out[o + 5] = axis[1]) +
-    (out[o + 6] = leaf.azimuth_rad) +
-    (out[o + 7] = leaf.age) +
-    (out[o + 8] = leaf.health) +
-    (out[o + 9] = leaf.fade) +
-    (out[o + 10] = leaf.enclosed_m) +
-    (out[o + 11] = leaf.phase) +
-    (out[o + 12] = plant) +
-    (out[o + 13] = variant) +
-    (out[o + 14] = leaf.angle_offset_rad) +
-    (out[o + 15] = leaf.sheath_offset_m);
-  if (!Number.isFinite(sum)) {
-    const slot = LEAF_SLOT_FIELDS.findIndex((_, k) => !Number.isFinite(out[o + k]));
-    throw new Error(`leaf record ${index}: ${LEAF_SLOT_FIELDS[slot] ?? 'a field'} is missing or not a finite number; ` +
-      'fix the record before uploading it');
-  }
+  checkNumbers(index, leaf);
+  const extension = smoothstep(leaf.age / ELONGATION_AGE);
+  const own = leaf.scale * SHEATH_M * extension + leaf.sheath_offset_m;
+  out.set(base, o);
+  out[o + 3] = leaf.scale;
+  out[o + 4] = leaf.azimuth_rad;
+  out[o + 5] = leaf.angle_offset_rad;
+  out[o + 6] = -leaf.age;
+  out[o + 7] = leaf.sheath_offset_m / extension;
+  out[o + 8] = Math.atan2(axis[1], axis[0]);
+  out[o + 9] = out[o + 10] = out[o + 11] = Math.hypot(axis[0], axis[1]);
+  out[o + 12] = out[o + 13] = leaf.health;
+  out[o + 14] = leaf.fade;
+  out[o + 15] = leaf.phase;
+  // A fully extended sheath that ends where the enclosing ones do.
+  out[o + 16] = leaf.enclosed_m > 0 ? own + leaf.enclosed_m : 0;
+  out[o + 17] = -ELONGATION_AGE;
+  out[o + 18] = 0;
+  out[o + 19] = plant;
+  out.fill(0, o + 20, o + LEAF_FLOATS);
+  out[o + 23] = variant;
 }
 
 /**

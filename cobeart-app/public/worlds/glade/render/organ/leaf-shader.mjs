@@ -1,19 +1,21 @@
-// Leaf organ shaders. One instance is one living leaf. The vertex shader blends the two stages of the single-leaf
-// bake around the leaf's age, places the reference leaf as dev/organ/placement.py place_vertex does, wilts it by its
-// health as dev/organ/decline.py look does, turns it onto its shoot and adds the grass wind (glsl.mjs). With CAPTURE
-// defined it also writes the clump-frame vertices before wind for transform feedback (dev/organ-check.html).
+// Leaf organ shaders. One instance is one leaf. The vertex shader moves the leaf between the two states of its record
+// by its plant's pose clock (leaf-layout.mjs), blends the two stages of the single-leaf bake around the leaf's
+// age, places the reference leaf as dev/organ/placement.py place_vertex does, wilts it by its health as
+// dev/organ/decline.py look does, turns it onto its shoot and adds the grass wind (glsl.mjs). With CAPTURE defined it
+// also writes the clump-frame vertices before wind for transform feedback (dev/organ-check.html).
 
 import {
-  GLSL_ANGLE_CONSTANTS, GLSL_CHORD_CHANGE, GLSL_DECLINE_BASE, GLSL_IGN, GLSL_LEAF_LOOK, GLSL_ROTATE_ABOUT,
-  GLSL_VAT_FETCH, GLSL_WIND, GLSL_WIND_UNIFORMS,
+  GLSL_ANGLE_CONSTANTS, GLSL_CHORD_CHANGE, GLSL_DECLINE_BASE, GLSL_IGN, GLSL_LEAF_LOOK, GLSL_LEAF_POSE,
+  GLSL_ROTATE_ABOUT, GLSL_VAT_FETCH, GLSL_WIND, GLSL_WIND_UNIFORMS,
 } from '../glsl.mjs';
+import { PLANT_TEXELS } from './leaf-layout.mjs';
 
 /** Attribute locations shared by the shader and the renderer. */
 export const LEAF_LOCATIONS = Object.freeze({
   kind: 0, // uint, 0 sheath, 1 blade
   s: 1, // float, sheath height fraction or blade free-length fraction
   uv: 2, // vec2
-  record0: 3, // instance: the four vec4s of leaf-layout.mjs, at 3 to 6
+  record0: 3, // instance: the seven vec4s of leaf-layout.mjs, at 3 to 9
 });
 
 /** Texture units of the shaders' samplers. */
@@ -39,9 +41,12 @@ layout(location = ${LEAF_LOCATIONS.kind}) in uint a_kind;
 layout(location = ${LEAF_LOCATIONS.s}) in float a_s;
 layout(location = ${LEAF_LOCATIONS.uv}) in vec2 a_uv;
 layout(location = ${LEAF_LOCATIONS.record0}) in vec4 i_base;     // base xyz, scale
-layout(location = ${LEAF_LOCATIONS.record0 + 1}) in vec4 i_axis;  // shoot axis xy, azimuth, age
-layout(location = ${LEAF_LOCATIONS.record0 + 2}) in vec4 i_state; // health, fade, enclosed length, phase
-layout(location = ${LEAF_LOCATIONS.record0 + 3}) in vec4 i_shape; // plant, variant, angle offset, sheath offset
+layout(location = ${LEAF_LOCATIONS.record0 + 1}) in vec4 i_shape; // azimuth, angle offset, birth, full sheath offset
+layout(location = ${LEAF_LOCATIONS.record0 + 2}) in vec4 i_lean;  // shoot azimuth, lean sine before, midway, after
+layout(location = ${LEAF_LOCATIONS.record0 + 3}) in vec4 i_state; // health before and after, fade, phase
+layout(location = ${LEAF_LOCATIONS.record0 + 4}) in vec4 i_encloserA; // full sheath, birth, fade; plant row
+layout(location = ${LEAF_LOCATIONS.record0 + 5}) in vec4 i_encloserB; // full sheath, birth, fade; variant
+layout(location = ${LEAF_LOCATIONS.record0 + 6}) in vec4 i_encloserC; // full sheath, birth, fade
 
 uniform sampler2D u_position;        // RGB16F, x vertex, y stage: reference position (m)
 uniform isampler2D u_normal;         // RG16I, x vertex, y stage: oct16 underside normal
@@ -72,10 +77,13 @@ ${GLSL_ANGLE_CONSTANTS}
 ${GLSL_ROTATE_ABOUT}
 ${GLSL_DECLINE_BASE}
 ${GLSL_LEAF_LOOK}
+${GLSL_LEAF_POSE}
 ${GLSL_CHORD_CHANGE}
 ${GLSL_VAT_FETCH}
 const vec3 SIDE = vec3(0.0, 1.0, 0.0); // the reference leaf's arch axis
 const vec3 UP = vec3(0.0, 0.0, 1.0);
+// A birth and the clock that reaches it are rounded apart, by far less than this (P).
+const float CLOCK_TOLERANCE = 1e-5;
 
 /** What GLSL_WIND reads of a posed vertex. */
 struct Posed {
@@ -88,11 +96,21 @@ struct Posed {
 };
 
 void main() {
-  float health = clamp(i_state.x, 0.0, 1.0);
-  float opacity = 1.0 - clamp(i_state.y, 0.0, 1.0);
+  // The plant's table entry; i_place and i_motion are the names GLSL_WIND reads.
+  int plant = int(i_encloserA.w + 0.5);
+  ivec2 cell = ivec2((plant % u_plantsPerRow) * ${PLANT_TEXELS}, plant / u_plantsPerRow);
+  vec4 poseClock = texelFetch(u_plants, cell + ivec2(2, 0), 0); // clock, alpha, fade clock
+  float clock = poseClock.x;
+  float alpha = poseClock.y;
+  float fadeClock = poseClock.z;
+
+  float age = clock - i_shape.z;
+  bool born = age >= -CLOCK_TOLERANCE;
+  float health = clamp(mix(i_state.x, i_state.y, alpha), 0.0, 1.0);
+  float opacity = born ? 1.0 - fadeAt(i_state.z, fadeClock) : 0.0;
 
 #ifndef CAPTURE
-  // A fully faded leaf goes outside the clip volume before any fetch.
+  // A leaf that is not born yet or fully faded goes outside the clip volume before any fetch of the bake.
   if (opacity <= 0.0) {
     v_normal = UP;
     v_uv = vec2(0.0);
@@ -110,7 +128,7 @@ void main() {
   float phase = i_state.w;
 
   // The stage pair of the leaf's age (leaf-bake.mjs leafStagePair).
-  float at = clamp((i_axis.w - u_stageFirst) * u_stagesPerP, 0.0, float(u_stageLast));
+  float at = clamp((age - u_stageFirst) * u_stagesPerP, 0.0, float(u_stageLast));
   int i0 = int(at);
   int i1 = min(i0 + 1, u_stageLast);
   float w = at - float(i0);
@@ -127,12 +145,18 @@ void main() {
   // Placement (placement.py place_vertex, steps 1 to 4): scale, raise by the sheath offset, slide and shorten the
   // blade, turn it by the angle offset.
   float scale = i_base.w;
-  float sheathOffset = i_shape.w;
-  float angleOffset = i_shape.z;
+  float extension = extensionAt(age);
+  float sheathOffset = i_shape.w * extension;
+  float angleOffset = i_shape.y;
   float ownSheath = scale * directionSheath.w + sheathOffset;
   vec3 posed = position * scale + vec3(0.0, 0.0, sheathOffset * (blade ? 1.0 : s));
   float blength = bladeLength * scale;
-  float enclosed = clamp(i_state.z, 0.0, blength);
+  // The engine's own sheath length, which it compares with the enclosing ones: the bake's is that between two stages.
+  float grownSheath = (scale * u_stemHeight + i_shape.w) * extension;
+  float enclosed = min(blength, max(max(
+    enclosedBy(i_encloserA.xyz, grownSheath, clock, fadeClock),
+    enclosedBy(i_encloserB.xyz, grownSheath, clock, fadeClock)),
+    enclosedBy(i_encloserC.xyz, grownSheath, clock, fadeClock)));
   float free = blength > 0.0 ? (blength - enclosed) / blength : 0.0;
   vec3 unslid = collarArch.xyz * scale + vec3(0.0, 0.0, sheathOffset);
   vec3 slid = unslid + vec3(0.0, 0.0, enclosed);
@@ -162,16 +186,15 @@ void main() {
   }
 
   // Steps 5 to 7: azimuth, the minimal rotation taking +Z onto the shoot axis, the base.
-  float azimuth = i_axis.z;
+  float azimuth = i_shape.x;
   posed = rotateAbout(posed, UP, azimuth);
   normal = rotateAbout(normal, UP, azimuth);
   pivot = rotateAbout(pivot, UP, azimuth);
   axis = rotateAbout(axis, UP, azimuth);
-  vec3 shoot = vec3(i_axis.xy, sqrt(max(1.0 - dot(i_axis.xy, i_axis.xy), 0.0)));
-  float tiltSine = length(shoot.xy);
+  float tiltSine = parabola(i_lean.yzw, alpha);
   if (tiltSine > 1e-7) {
-    vec3 tiltAxis = vec3(-shoot.y, shoot.x, 0.0) / tiltSine;
-    float tilt = atan(tiltSine, shoot.z);
+    vec3 tiltAxis = vec3(-sin(i_lean.x), cos(i_lean.x), 0.0);
+    float tilt = atan(tiltSine, sqrt(max(1.0 - tiltSine * tiltSine, 0.0)));
     posed = rotateAbout(posed, tiltAxis, tilt);
     normal = rotateAbout(normal, tiltAxis, tilt);
     pivot = rotateAbout(pivot, tiltAxis, tilt);
@@ -191,14 +214,11 @@ void main() {
   // u_stemHeight and is straight above it, so that a taller one does not bend past the plant's lean.
   float stemT = min(1.0, (blade ? ownSheath + enclosed : ownSheath * s) / u_stemHeight);
 
-  // The plant's table entry, under the names GLSL_WIND reads.
-  int plant = int(i_shape.x + 0.5);
-  ivec2 cell = ivec2((plant % u_plantsPerRow) * 2, plant / u_plantsPerRow);
   vec4 i_place = texelFetch(u_plants, cell, 0);
   vec4 i_motion = texelFetch(u_plants, cell + ivec2(1, 0), 0);
 
 ${GLSL_WIND}  v_uv = a_uv;
-  v_variant = i_shape.y;
+  v_variant = i_encloserB.w;
   v_s = s;
   v_browning = lk.browning;
   v_opacity = opacity;

@@ -290,9 +290,25 @@ The reviews of Phases 1 and 2 made the code faster but had to keep its results. 
 - **Scope:** GM37. In `stepDue`, just before its engine step, a plant draws once for the time it is owed: at most `demand(plant, species, owed)` of `engine/plant.mjs`, through `drawRoots`. The per-step passes of `draw` go, and with them `held` and every pool field nothing reads any more. `supplyOf` still reads the ground after the draw. Water in the plants' hands is then only their store. `owed` stays, as rendering reads it.
 - **Must pass:** `npm test`; fitness; both books exact after every step; equal seeds give equal glades; a plant alone on wet ground takes the same water over 10 s as at the base commit (1%); for seeds 1 to 3 in both presets, plants, leaf area and the time to a tenth of the area after the lift within 10% of the base commit, listed as a table; the mean step with `root_reach_mm` 400 and `root_cost_power` 1 at least 25% faster than the base commit, in alternating runs.
 
-### 3.3 A gate for settled plants (wave 2, details after 3.2)
+### 3.3 A gate for settled plants (wave 2)
 
-GM38. At each of its turns a plant first takes a quick check. If its last full decision changed nothing and its water, energy and light are as good as they were, it skips the decision and books only its upkeep. Measure first which share of decisions such a gate would skip, and at what tolerance.
+- **Uses:** 3.1 (what a skipped plant must still write), 3.2
+- **Scope:** GM38. At each of its turns a plant first takes a quick check and skips the full decision while all of this holds:
+  - settled: its last full decision built, lost and paid nothing, its blades are grown (`settled`) and no leaf wilts or fades (not `restless`);
+  - saturated: its energy store is at least 95% full, and the ground can supply what its leaves need;
+  - unchanged light: the mean shade above the points of its leaves, and that above its projects, are each within 0.03 leaf area index of what they were at that decision. Better light counts as a change too. The reference stays that of the last full decision, so slow drift adds up;
+  - the same species object and plant size.
+  A skipped turn still drinks, books the water its leaves use and the upkeep, which the leaves make again, and moves the plant's clock on. A ripe seed is still tried in `sow`.
+- **Why these limits** (measured by counting, every plant still deciding; share of turns skipped, and in brackets how many of those would have built, lost or paid something):
+
+  | light tolerance | 15 to 20 s | 20 to 25 s | 25 to 30 s | after the lift, to 55 s |
+  |---|---|---|---|---|
+  | 0.003 | 1% (0.8%) | 10% (0.4%) | 30% (0.3%) | 78% (0.1%) |
+  | 0.03 | 6% (2.1%) | 21% (1.3%) | 44% (0.7%) | 84% (0.2%) |
+  | 0.3 | 8% (3.0%) | 25% (1.8%) | 48% (1.0%) | 86% (0.2%) |
+
+  Walking: below 1% at every tolerance, as plants there are hardly ever settled and saturated at once.
+- Owned files, model and Must-pass checks follow once 3.1 is in.
 
 ### 3.4 Less garbage and fewer passes over the ground (wave 3, details after 3.3)
 
@@ -376,3 +392,6 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **The largest cost is preparing the drawing, not the simulation:** in the app window on mains `poseLeaves` takes 41% of the thread, `packLeaves` 7%, `bufferData` 6%. Every leaf record is rewritten and uploaded in every frame.
 - **How much repeats:** leaves in shoots where only the age moves: 14% at 5 to 10 s, 53% at 20 to 25 s, 71% at 27 to 30 s (standing), 13 to 14% walking. Decisions that find exactly the light of the last one on their own leaves: 0 / 10 / 34% in the same stretches, 4 to 7% walking, so skipping only exact repeats saves little.
 - The user (2026-12-25): no target figure. Optimize as far as it goes by avoiding needless work, as the local light map does (GM8). Fewer polygons or simpler computation stay a later resort.
+- **3.2** `b87948d`, `8563b6f`, 327 tests. Means of 3 seeds against the base: plants and leaf area within 2.5% in both presets, a tenth of the area after 63.4 s (63.6) standing and 7.8 s (7.9) walking, worst single seed 4.7% (taken before the fix below). A step at the default roots 4.3 against 4.7 ms, with `root_reach_mm` 400 and `root_cost_power` 1 6.5 against 10.4 ms (the worker's runs, on a shared machine).
+  - The brief had the supply read after the drink, as before. With a whole interval drunk at once that hid most of scarce ground, and wide roots lost their advantage (size ratio 1.11, test needs 1.2). It is now read before the drink. Fixer: orchestrator's choice Sonnet, `jev_fix_model.py` Opus (substance 0.00, reach 0.95, hidden 0.18); Sonnet used, first attempt accepted.
+  - On scarce ground the order of turns decides who drinks, not age. `BRIEF.md` ("Drinking") still describes the two passes; to be updated at the phase end.

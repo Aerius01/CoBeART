@@ -216,19 +216,25 @@ export function drawRoots(grid, x, y, units, cells, near, amount, bil) {
  * @param {import('./state.mjs').GladeState} state
  * @param {number} i slot
  * @param {import('../engine/species.mjs').Species} species
- * @returns {{ supply: number, supplyOneMore: number }}
+ * @param {{ supply: number, supplyOneMore: number }} [into] written and returned
+ * @returns {{ supply: number, supplyOneMore: number }} `into`
  */
-export function supplyOf(state, i, species) {
+export function supplyOf(state, i, species, into = { supply: 0, supplyOneMore: 0 }) {
   const { grid, plants: { plant, near } } = state;
   const { dead, units } = plant[i];
-  if (dead) return { supply: 0, supplyOneMore: 0 };
+  if (dead) {
+    into.supply = 0;
+    into.supplyOneMore = 0;
+    return into;
+  }
   const cells = reachCells(state, i, species.roots.reach_mm);
   const perDensity = cellArea(grid) / species.decisions.horizon_s;
   let density = 0;
   for (let k = 0; k < near[i]; k++) density += grid.density[cells[k]];
-  const supply = Math.min(uptakeOf(species, units), density * perDensity);
+  into.supply = Math.min(uptakeOf(species, units), density * perDensity);
   for (let k = near[i]; k < cells.length; k++) density += grid.density[cells[k]];
-  return { supply, supplyOneMore: Math.min(uptakeOf(species, units + 1), density * perDensity) };
+  into.supplyOneMore = Math.min(uptakeOf(species, units + 1), density * perDensity);
+  return into;
 }
 
 /**
@@ -236,11 +242,17 @@ export function supplyOf(state, i, species) {
  * @param {import('./state.mjs').PlantPool} plants
  * @param {number} i slot
  * @param {import('../params.mjs').GladeParams} params
- * @returns {import('../engine/light.mjs').PlantPlace}
+ * @param {import('../engine/light.mjs').PlantPlace} [into] written and returned
+ * @returns {import('../engine/light.mjs').PlantPlace} `into`
  */
-export const placeOf = ({ x, y, rotation, sizeUnit }, i, { plant_scale: plantScale, size_jitter: jitter }) => ({
-  x: x[i], y: y[i], rotation: rotation[i], mmPerModelMetre: MM_PER_M * plantScale * (1 + jitter * sizeUnit[i]),
-});
+export function placeOf({ x, y, rotation, sizeUnit }, i, { plant_scale: plantScale, size_jitter: jitter },
+  into = { x: 0, y: 0, rotation: 0, mmPerModelMetre: 0 }) {
+  into.x = x[i];
+  into.y = y[i];
+  into.rotation = rotation[i];
+  into.mmPerModelMetre = MM_PER_M * plantScale * (1 + jitter * sizeUnit[i]);
+  return into;
+}
 
 /**
  * What the plants of one step moved, summed over their StepResults.
@@ -288,14 +300,17 @@ function stepDue(state, params, species, { own, bil }) {
   const { dt } = params;
   const n = engineInterval(dt);
   const books = { waterUsed: 0, waterLost: 0, energyMade: 0, energyUsed: 0, energyLost: 0 };
+  // One for all turns: the engine keeps neither.
+  const place = { x: 0, y: 0, rotation: 0, mmPerModelMetre: 0 };
+  const around = { map, own, place, water: 0, supply: 0, supplyOneMore: 0 };
   for (let i = 0; i < state.count; i++) {
     owed[i] += dt;
     if (!isDue(state, i, n)) continue;
     // The supply is read before the drink, because what is left right after a whole interval's drink understates the
     // ground.
-    const supply = supplyOf(state, i, species);
-    const water = drink(state, i, species, owed[i], bil);
-    const around = { map, own, place: placeOf(state.plants, i, params), water, ...supply };
+    supplyOf(state, i, species, around);
+    around.water = drink(state, i, species, owed[i], bil);
+    placeOf(state.plants, i, params, place);
     const result = stepPlant(plant[i], species, around, owed[i]);
     books.waterUsed += result.waterUsed;
     books.waterLost += result.waterLost;
@@ -307,18 +322,26 @@ function stepDue(state, params, species, { own, bil }) {
   return books;
 }
 
-/** Drops the plants that are gone, keeping the order of the others. */
+/** Moves the entries [from, end) of a plain array down to `to`. */
+function moveDown(array, to, from, end) {
+  for (let i = from; i < end; i++) array[to + i - from] = array[i];
+}
+
+/** Drops the plants that are gone, keeping the order of the others: what follows the first of them moves, in runs. */
 function removeGone(state) {
-  const pool = state.plants;
+  const { plants: pool, count } = state;
   const { plant } = pool;
   let write = 0;
-  for (let i = 0; i < state.count; i++) {
-    if (plant[i].gone) continue;
-    if (write !== i) {
-      for (const key of TYPED_KEYS) pool[key][write] = pool[key][i];
-      for (const key of PLAIN_KEYS) pool[key][write] = pool[key][i];
-    }
-    write++;
+  while (write < count && !plant[write].gone) write++;
+  if (write === count) return;
+  for (let from = write + 1; from < count; from++) {
+    if (plant[from].gone) continue;
+    let end = from + 1;
+    while (end < count && !plant[end].gone) end++;
+    for (const key of TYPED_KEYS) pool[key].copyWithin(write, from, end);
+    for (const key of PLAIN_KEYS) moveDown(pool[key], write, from, end);
+    write += end - from;
+    from = end;
   }
   // The dropped plants must not stay referenced.
   for (const key of PLAIN_KEYS) pool[key].length = write;

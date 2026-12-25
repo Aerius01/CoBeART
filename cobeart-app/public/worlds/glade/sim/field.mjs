@@ -148,7 +148,9 @@ export function deposit(grid, foot, params, scratch) {
 /**
  * One conservative 9-point substep over the cell box [bx0, bx1] x [by0, by1]: every edge with both ends in the box
  * carries w·k·(source_j - source_i) from j to i, applied antisymmetrically to `density`. Edges are visited once
- * each, so nothing crosses the reflecting boundary. The caller guarantees `source` is zero wherever an edge leaving
+ * each, so nothing crosses the reflecting boundary. One pass both sums and applies, so `source` may be `density`:
+ * an edge belongs to its first cell in row order, and after that cell's turn no later one reads or adds to it. The
+ * order of the sums decides the last bits. The caller guarantees `source` is zero wherever an edge leaving
  * the box could carry flux. `delta` must be zero on entry and is zero again on return.
  * @param {Float64Array} density mutated
  * @param {Float64Array} source values whose differences drive the flux
@@ -191,13 +193,7 @@ function relax(density, source, delta, nx, k, bx0, bx1, by0, by1) {
           delta[j - 1] -= g;
         }
       }
-      delta[i] += d;
-    }
-  }
-  for (let iy = by0; iy <= by1; iy++) {
-    const row = iy * nx;
-    for (let i = row + bx0; i <= row + bx1; i++) {
-      density[i] += delta[i];
+      density[i] += delta[i] + d;
       delta[i] = 0;
     }
   }
@@ -219,8 +215,8 @@ export function diffuse(grid, params, scratch) {
 
 /**
  * Spill: diffusion of the excess max(0, density - water_cap) with `params.D_spill`, the excess frozen at the start of
- * each substep, so a cell never loses more than its excess. Each substep works only on the box of above-cap cells
- * grown by one cell, and the operator stops early once no cell is above the cap.
+ * each substep, so a cell never loses more than its excess. Each substep moves water only in the box of above-cap cells
+ * grown by one cell, the next looks for them only there, and the operator stops early once no cell is above the cap.
  * @param {import('./state.mjs').Grid} grid mutated
  * @param {import('../params.mjs').GladeParams} params
  * @param {FieldScratch} scratch
@@ -231,15 +227,21 @@ export function spill(grid, params, scratch) {
   const { excess } = scratch;
   const n = substeps(params.D_spill, params.dt, grid.h);
   const k = params.D_spill * (params.dt / n) / (grid.h * grid.h);
+  // Where to look for cells above the cap: the whole grid at first, then only where the last substep moved water.
+  // Outside that no cell changed, so its `excess` is still right.
+  let x0 = 0;
+  let x1 = nx - 1;
+  let y0 = 0;
+  let y1 = ny - 1;
   for (let s = 0; s < n; s++) {
     // Excess pass, tracking the box of cells above the cap; only edges touching it can carry flux.
     let minX = nx;
     let maxX = -1;
     let minY = ny;
     let maxY = -1;
-    for (let iy = 0; iy < ny; iy++) {
+    for (let iy = y0; iy <= y1; iy++) {
       const row = iy * nx;
-      for (let ix = 0; ix < nx; ix++) {
+      for (let ix = x0; ix <= x1; ix++) {
         const e = density[row + ix] - params.water_cap;
         if (e > 0) {
           excess[row + ix] = e;
@@ -253,8 +255,11 @@ export function spill(grid, params, scratch) {
       }
     }
     if (maxX < 0) return;
-    relax(density, excess, scratch.delta, nx, k,
-      Math.max(0, minX - 1), Math.min(nx - 1, maxX + 1), Math.max(0, minY - 1), Math.min(ny - 1, maxY + 1));
+    x0 = Math.max(0, minX - 1);
+    x1 = Math.min(nx - 1, maxX + 1);
+    y0 = Math.max(0, minY - 1);
+    y1 = Math.min(ny - 1, maxY + 1);
+    relax(density, excess, scratch.delta, nx, k, x0, x1, y0, y1);
   }
 }
 

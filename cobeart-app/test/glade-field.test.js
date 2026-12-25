@@ -255,6 +255,108 @@ test('spill restricted to the hot-spot box matches the full-grid operator', asyn
   }
 });
 
+/**
+ * The arithmetic of spill and diffuse before they shared their passes (GM 3.5): every substep sums the flows of the
+ * whole grid from `source` and only then adds them to the density. The order of the sums decides the last bits.
+ */
+const twoPassSubstep = (grid, source, k) => {
+  const { nx, ny, density } = grid;
+  const a = (2 / 3) * k;
+  const b = (1 / 6) * k;
+  const delta = new Float64Array(nx * ny);
+  for (let iy = 0; iy < ny; iy++) {
+    for (let ix = 0; ix < nx; ix++) {
+      const i = iy * nx + ix;
+      const si = source[i];
+      let d = 0;
+      const edge = (j, w) => {
+        const f = w * (source[j] - si);
+        d += f;
+        delta[j] -= f;
+      };
+      if (ix + 1 < nx) edge(i + 1, a);
+      if (iy + 1 < ny) {
+        edge(i + nx, a);
+        if (ix + 1 < nx) edge(i + nx + 1, b);
+        if (ix > 0) edge(i + nx - 1, b);
+      }
+      delta[i] += d;
+    }
+  }
+  for (let i = 0; i < density.length; i++) density[i] += delta[i];
+};
+
+const bytesOf = (values) => Buffer.from(values.buffer, values.byteOffset, values.byteLength);
+
+/** Wet areas on a 23 x 17 grid: cells over a floor close to the cap, so that neighbours rise above it in a substep. */
+const WET = {
+  nowhere: [],
+  interior: [[11, 8]],
+  'left edge': [[0, 8], [0, 9]],
+  'right edge': [[22, 6]],
+  'top row': [[9, 0]],
+  'bottom row': [[13, 16]],
+  'first corner': [[0, 0]],
+  'last corner': [[22, 16]],
+  'two far places': [[1, 1], [21, 15]],
+  'two places in one row': [[0, 8], [22, 8]],
+  everywhere: Array.from({ length: 23 * 17 }, (_, i) => [i % 23, Math.floor(i / 23)]),
+};
+
+test('spill and diffuse give the same bits as summing all flows before applying them', async () => {
+  const { createFieldScratch, diffuse, spill, substeps, defaultParams } = await load();
+  const cap = defaultParams().water_cap;
+  // One scratch for all, so that nothing of an earlier step or another D_spill may linger.
+  const scratch = createFieldScratch(makeGrid(23, 17, 50));
+  let seed = 1;
+  for (const overrides of [{ D_spill: 1e6 }, {}, { D_spill: 1e6, dt: 1 / 15 }, { D_spill: 25000, D: 25000 }]) {
+    const p = paramsWith(defaultParams, overrides);
+    for (const floor of [0, 0.5, 0.999]) {
+      for (const [name, cells] of Object.entries(WET)) {
+        const grid = makeGrid(23, 17, 50);
+        fillNoise(grid.density, floor * cap, seed++);
+        for (const [ix, iy] of cells) grid.density[iy * 23 + ix] = (1.001 + ((ix + 3 * iy) % 7)) * cap;
+        const ref = { ...grid, density: grid.density.slice() };
+        for (let step = 0; step < 4; step++) {
+          diffuse(grid, p, scratch);
+          const nd = substeps(p.D, p.dt, grid.h);
+          for (let s = 0; s < nd; s++) twoPassSubstep(ref, ref.density.slice(), p.D * (p.dt / nd) / 2500);
+          spill(grid, p, scratch);
+          const n = substeps(p.D_spill, p.dt, grid.h);
+          for (let s = 0; s < n; s++) {
+            const excess = ref.density.map((d) => Math.max(0, d - p.water_cap));
+            twoPassSubstep(ref, excess, p.D_spill * (p.dt / n) / 2500);
+          }
+          assert.ok(bytesOf(grid.density).equals(bytesOf(ref.density)),
+            `${name}, floor ${floor}, ${JSON.stringify(overrides)}, step ${step}`);
+          assert.ok(scratch.delta.every((d) => d === 0), 'delta is left zero');
+        }
+      }
+    }
+  }
+});
+
+test('spill alone gives the same bits on a wet area that grows, and after one that has gone', async () => {
+  const { createFieldScratch, spill, substeps, defaultParams } = await load();
+  const p = paramsWith(defaultParams, { D_spill: 1e6, dt: 1 / 15 });
+  const scratch = createFieldScratch(makeGrid(30, 20, 50));
+  const n = substeps(p.D_spill, p.dt, 50);
+  assert.ok(n > 3, 'several substeps, so that the area where water moves has to follow it');
+  for (const [x, y] of [[2, 3], [27, 16], [15, 0], [0, 19]]) {
+    const grid = makeGrid(30, 20, 50);
+    grid.density.fill(0.9999 * p.water_cap);
+    grid.density[y * 30 + x] = 9 * p.water_cap;
+    const ref = { ...grid, density: grid.density.slice() };
+    spill(grid, p, scratch);
+    for (let s = 0; s < n; s++) {
+      const excess = ref.density.map((d) => Math.max(0, d - p.water_cap));
+      twoPassSubstep(ref, excess, p.D_spill * (p.dt / n) / 2500);
+    }
+    assert.ok(bytesOf(grid.density).equals(bytesOf(ref.density)), `spike at (${x}, ${y})`);
+    assert.ok(grid.density.filter((d) => d > p.water_cap).length > 25, 'the wet area grew by more than one ring');
+  }
+});
+
 test('a saturated blob\'s above-cap region expands under spill while a planted foot feeds it', async () => {
   const { createFieldScratch, deposit, spill, defaultParams } = await load();
   const p = paramsWith(defaultParams, { water_input: 200 });

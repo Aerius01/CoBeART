@@ -441,6 +441,79 @@ test('compaction moves every per-slot value with its plant and drops the referen
   });
 });
 
+test('several plants gone in one step: every per-slot value moves in order, and no slot keeps an old one', async () => {
+  const { sim, params, state, species, scratch } = await setup(NO_ENGINE_STEP, ARENA);
+  const pool = () => state.plants;
+  // No plant of these ids has its turn in the first feed, which therefore only counts the time and removes.
+  for (const gone of [[0], [8], [0, 8], [0, 1, 4, 6, 8], [3, 4, 5], [1, 3, 5, 7], [], [0, 1, 2, 3, 4, 5, 6, 7, 8]]) {
+    state.count = 0;
+    state.tick = 0;
+    state.nextId = 0;
+    for (const key of sim.PLAIN_KEYS) pool()[key].length = 0;
+    for (let i = 0; i < 9; i++) sim.appendPlant(state, species, 100 * i + AT, AT, i);
+    for (let i = 0; i < 9; i++) {
+      for (const key of sim.TYPED_KEYS) if (key !== 'id') pool()[key][i] = 10 * i + sim.TYPED_KEYS.indexOf(key);
+      // The last slot has no cells yet, like a plant that has not had a turn.
+      if (i < 8) pool().cells[i] = new Int32Array([i]);
+    }
+    const slotOf = (i) => ({
+      plant: pool().plant[i], cells: pool().cells[i],
+      ...Object.fromEntries(sim.TYPED_KEYS.map((key) => [key, pool()[key][i]])),
+    });
+    const before = Array.from({ length: 9 }, (_, i) => slotOf(i));
+    for (const i of gone) pool().plant[i].gone = true;
+    sim.feed(state, params, species, scratch);
+    const kept = before.filter((_, i) => !gone.includes(i));
+    assert.equal(state.count, kept.length, `gone ${gone}`);
+    for (const key of sim.PLAIN_KEYS) assert.ok(pool()[key].length <= kept.length, `gone ${gone}: ${key} too long`);
+    assert.equal(pool().plant.length, kept.length, `gone ${gone}`);
+    kept.forEach((slot, i) => {
+      const { plant, cells, ...values } = slotOf(i);
+      assert.equal(plant, slot.plant, `gone ${gone}: plant of slot ${i}`);
+      assert.equal(cells, slot.cells, `gone ${gone}: cells of slot ${i}`);
+      assert.deepEqual(values, { ...Object.fromEntries(sim.TYPED_KEYS.map((key) => [key, slot[key]])),
+        owed: slot.owed + params.dt }, `gone ${gone}: slot ${i}`);
+    });
+  }
+});
+
+test('supplyOf writes both supplies into the object it is given, zeros for a dead plant', async () => {
+  const { sim, state, species, add } = await setup();
+  add(AT, AT);
+  state.grid.density.fill(100);
+  const into = { supply: -1, supplyOneMore: -1 };
+  assert.equal(sim.supplyOf(state, 0, species, into), into);
+  assert.deepEqual(into, sim.supplyOf(state, 0, species));
+  assert.ok(into.supply > 0 && into.supplyOneMore > 0);
+  state.plants.plant[0].dead = true;
+  assert.deepEqual(sim.supplyOf(state, 0, species, into), { supply: 0, supplyOneMore: 0 });
+});
+
+test('plants that take their turns in one feed each get their own water, supply and place', async () => {
+  const spots = [[-2000, -2000, 50], [0, 0, 1000], [2000, 2000, 0]];
+  const glade = async (which) => {
+    const t = await setup({}, ARENA);
+    // Every plant has its turn in every feed.
+    t.params.dt = 0.4;
+    for (const k of which) {
+      const [x, y, density] = spots[k];
+      t.state.grid.density[t.sim.cellOf(t.state.grid, x, y)] = density;
+      t.add(x, y, { seed: 7 + k });
+    }
+    for (let k = 0; k < 8; k++) t.feed();
+    return t.state;
+  };
+  const together = await glade([0, 1, 2]);
+  for (const k of [0, 1, 2]) {
+    const alone = await glade([k]);
+    const [a, b] = [together.plants.plant[k], alone.plants.plant[0]];
+    for (const key of ['water', 'energy', 'units', 'inflow', 'income', 'need', 'mmPerModelMetre', 'blades',
+      'values', 'prices']) {
+      assert.deepStrictEqual(a[key], b[key], `${key} of plant ${k}`);
+    }
+  }
+});
+
 test('every plant steps at least every engine interval, spread over the ticks, also after dt changes', async () => {
   const t = await setup();
   const { state, sim, species } = t;

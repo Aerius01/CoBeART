@@ -1,9 +1,10 @@
 // The renderer's leaf records from a plant (GE3, GE23, GE27, GE38), between the state before the last step and the
 // state after it. Allocates nothing per leaf. The 16 floats are the layout of render/organ/leaf-layout.mjs.
 // Posing runs every frame and a step about six times a second, and reading the leaf objects of thousands of plants
-// costs far more than the arithmetic, so poseLeaves reads the packed copy `plant.pose` that snapshotPose writes.
+// costs far more than the arithmetic, so poseLeaves reads the packed copy `plant.pose` of this module.
 
 import { smoothstep } from './blade.mjs';
+import { isAlive } from './string.mjs';
 
 /** Floats per leaf record. */
 const LEAF_FLOATS = 16;
@@ -73,8 +74,12 @@ export function emergenceHeight(own, olderSheaths, olderFades, count) {
   return height;
 }
 
+/** Whether a leaf is in full health before and after the last step and neither dropped nor fading. */
+const isSound = (leaf) =>
+  leaf.dropped === 0 && leaf.fadeStart === Infinity && leaf.health === 1 && leaf.prevHealth === 1;
+
 /**
- * Rebuilds `plant.pose` from the plant's shoots and leaves. Whatever changes them calls this before the next pose.
+ * Rebuilds `plant.pose` from the plant's shoots and leaves. Whatever adds or removes leaves calls this before the next pose.
  * @param {import('./plant.mjs').Plant} plant
  */
 export function snapshotPose(plant) {
@@ -93,9 +98,7 @@ export function snapshotPose(plant) {
     const outward = Math.sin(Math.min(HALF_PI, splay));
     pose[o + SHOOT_AXIS_X] = outward * pose[o + SHOOT_COS];
     pose[o + SHOOT_AXIS_Y] = outward * pose[o + SHOOT_SIN];
-    const sound = leaves.every((leaf) =>
-      leaf.dropped === 0 && leaf.fadeStart === Infinity && leaf.health === 1 && leaf.prevHealth === 1);
-    pose[o + SHOOT_SOUND] = sound ? 1 : 0;
+    pose[o + SHOOT_SOUND] = leaves.every(isSound) ? 1 : 0;
     o += SHOOT_STRIDE;
     let longest = 0;
     for (const leaf of leaves) {
@@ -114,6 +117,28 @@ export function snapshotPose(plant) {
       pose[o + LEAF_DROPPED] = leaf.dropped;
       o += LEAF_STRIDE;
     }
+  }
+}
+
+/**
+ * Brings the health and fading in `plant.pose` up to date; enough while the plant has the same leaves as when it was
+ * built. A shoot's leaves wilt and end from the oldest on, so only those up to its oldest living one are read.
+ * @param {import('./plant.mjs').Plant} plant
+ */
+export function refreshHealth({ shoots, pose }) {
+  let o = 0;
+  for (const { leaves } of shoots) {
+    for (let k = 0; k < leaves.length; k++) {
+      const leaf = leaves[k];
+      const p = o + SHOOT_STRIDE + k * LEAF_STRIDE;
+      pose[p + LEAF_FADE_START] = leaf.fadeStart;
+      pose[p + LEAF_PREV_HEALTH] = leaf.prevHealth;
+      pose[p + LEAF_HEALTH] = leaf.health;
+      pose[p + LEAF_DROPPED] = leaf.dropped;
+      if (!isSound(leaf)) pose[o + SHOOT_SOUND] = 0;
+      if (isAlive(leaf)) break;
+    }
+    o += SHOOT_STRIDE + leaves.length * LEAF_STRIDE;
   }
 }
 

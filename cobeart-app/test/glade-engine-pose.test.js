@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const clump = require('../public/worlds/glade/dev/organ/clump.json');
 const {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves,
+  checkEveryStep,
 } = require('./helpers/glade-engine-species.js');
 
 /** Uses only the water a leaf always needs, so that hand-made amounts are simple. */
@@ -81,6 +82,15 @@ test('a shoot at rest is posed as one that still grows, at every age and in ever
       assert.throws(() => engine.poseLeaves(plant, species, 1, 0, new Float32Array(4 * 16), 0), /does not fit 64 floats/);
     }
   }
+});
+
+test('after every step of whole lives the pose is what a rebuild gives', async () => {
+  const engine = await loadEngine();
+  checkEveryStep(engine, ({ shoots, leaves, pose }, what) => {
+    const rebuilt = { shoots, leaves, pose: new Float64Array(0) };
+    engine.snapshotPose(rebuilt);
+    assert.deepStrictEqual(pose, rebuilt.pose, what);
+  });
 });
 
 test('a leaf not yet born at the posed moment is not written', async () => {

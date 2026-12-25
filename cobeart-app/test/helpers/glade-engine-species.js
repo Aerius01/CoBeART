@@ -175,10 +175,71 @@ function checkBooks(engine, plant, before, result, water, what) {
   assert.ok(plant.water >= 0 && plant.energy >= 0, `${what}: holds ${plant.water} and ${plant.energy}`);
 }
 
+/** Fed, starved, partly fed, cut off until death: the phases of a life. */
+const LIFE = [[20, 1], [1.5, 0], [10, 1], [8, 0.4], [6, 1], [30, 0]];
+
+/** Steps the plant through LIFE with uneven steps and shares, yielding what each step returns. */
+function* liveThrough(engine, plant, species, bed) {
+  let i = 0;
+  for (const [seconds, share] of LIFE) {
+    for (let t = 0; t < seconds; i++) {
+      const dt = [1 / 6, 0.05, 0.31, 1 / 60][i % 4];
+      t += dt;
+      yield feed(engine, plant, species, bed, share * [1, 0.7, 0.9][i % 3], dt);
+    }
+  }
+}
+
+/** Each shoot's leaves and each leaf's number of symbols of its own, as they are before a step. */
+const beforeStep = (engine, plant) => ({
+  shoots: plant.shoots.map(({ symbol, leaves }) => ({ symbol, leaves: [...leaves] })),
+  own: new Map(plant.leaves.map((leaf) => [leaf, engine.speciesSymbolsAfter(plant.symbols, leaf).length])),
+});
+
+/** Marks in `seen` the ways in which the last step changed the plant's leaves. */
+function markChanges(seen, before, plant, result) {
+  seen.born ||= result.births > 0;
+  seen.wilted ||= plant.leaves.some((leaf) => leaf.death === null && leaf.health < 1);
+  for (const leaf of plant.leaves) {
+    if (leaf.dropped !== 1) continue;
+    if (before.own.get(leaf) > 0) seen.droppedWithSymbols = true;
+    else seen.droppedBare = true;
+  }
+  for (const { symbol, leaves } of before.shoots) {
+    const shoot = plant.shoots.find((other) => other.symbol === symbol);
+    if (!shoot) seen.shootEmptied = true;
+    else if (leaves.some((leaf) => !shoot.leaves.includes(leaf))) seen.fadedFromShoot = true;
+  }
+  seen.died ||= plant.gone;
+}
+
+/**
+ * Lives plants of makeSpecies through LIFE and calls `check` after every step. Throws unless these lives changed
+ * leaves in every way there is.
+ */
+function checkEveryStep(engine, check) {
+  const species = makeSpecies();
+  const seen = {
+    born: false, wilted: false, droppedWithSymbols: false, droppedBare: false, fadedFromShoot: false,
+    shootEmptied: false, died: false,
+  };
+  for (const seed of SEEDS) {
+    const plant = engine.createPlant(species, seed);
+    let before = beforeStep(engine, plant);
+    let i = 0;
+    for (const result of liveThrough(engine, plant, species, createBed(engine, species))) {
+      check(plant, `seed ${seed} step ${i++}`);
+      markChanges(seen, before, plant, result);
+      before = beforeStep(engine, plant);
+    }
+  }
+  assert.ok(Object.values(seen).every(Boolean), `ways not taken: ${JSON.stringify(seen)}`);
+}
+
 const allLeaves = (plant) => plant.shoots.flatMap((shoot) => shoot.leaves);
 const livingLeaves = (plant) => allLeaves(plant).filter((leaf) => leaf.death === null);
 
 module.exports = {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks,
+  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep,
 };

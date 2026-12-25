@@ -11,7 +11,7 @@ import { presentValues, price, yieldWorth } from './economy.mjs';
 import {
   BLADE_STRIDE, bladeArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, placeBlade, takenFromOwn,
 } from './light.mjs';
-import { snapshotPose } from './pose.mjs';
+import { refreshHealth, snapshotPose } from './pose.mjs';
 import {
   SHARE_TOLERANCE, drawFrom, invest, loseOwnProjects, openProjects, startProjects, valueProjects,
 } from './projects.mjs';
@@ -36,7 +36,7 @@ const TIME_TOLERANCE = 1e-9;
 /** @typedef {import('./economy.mjs').Prices} Prices */
 
 /**
- * What a step looks through, derived from the string and rebuilt with it.
+ * What a step looks through, derived from the string and kept in step with it.
  * @typedef {object} PlantIndex
  * @property {Leaf[]} leaves the living leaves, shoot by shoot in birth order
  * @property {number[]} slots of those leaves
@@ -48,6 +48,8 @@ const TIME_TOLERANCE = 1e-9;
  * @property {{symbol: SpeciesSymbol, shoot: Shoot}[]} idle places without one
  * @property {Species | null} refusedBy the species whose rules the idle places have refused; null before they were
  *   asked
+ * @property {boolean} appended whether places were added since it was built. They stand last in `places`, not in string
+ *   order, by which plants pay
  */
 
 /**
@@ -75,7 +77,8 @@ const TIME_TOLERANCE = 1e-9;
  * @property {number[]} freeSlots
  * @property {boolean} settled no blade in the light map changes any more
  * @property {boolean} restless a leaf has ended or wilted, so that its health or fading may go on
- * @property {boolean} poseStale a leaf changed since `pose` was built
+ * @property {boolean} poseStale leaves came or went since `pose` was built
+ * @property {boolean} healthStale a leaf's health or fading changed since `pose` was brought up to date
  * @property {number} time s since creation
  * @property {number} lastDt the last step's dt, for posing
  * @property {number} clock age in phyllochrons: the sum of dt / phyllochron_s of its steps. A leaf's `birth` is on it,
@@ -86,7 +89,7 @@ const TIME_TOLERANCE = 1e-9;
  * @property {Uint32Array} rng
  * @property {number} nextSeq
  * @property {Float64Array} pose what poseLeaves reads of the shoots and leaves, in the layout of pose.mjs. Derived:
- *   createPlant and stepPlant rebuild it when a leaf changed.
+ *   createPlant and stepPlant bring it up to date when a leaf changed.
  */
 
 /**
@@ -138,29 +141,34 @@ export function livingSize({ index: { slots }, values }) {
   return size;
 }
 
+/** @returns {Pick<PlantIndex, 'leaves' | 'slots' | 'starts' | 'youngest'>} the part a leaf's end changes */
+function indexLeaves(shoots) {
+  const leaves = [];
+  const starts = [];
+  for (const shoot of shoots) {
+    const first = leaves.length;
+    for (const leaf of shoot.leaves) if (isAlive(leaf)) leaves.push(leaf);
+    if (leaves.length > first) starts.push(first);
+  }
+  starts.push(leaves.length);
+  const youngest = leaves.map((_, k) => k).sort((a, b) => leaves[b].seq - leaves[a].seq);
+  return { leaves, slots: leaves.map((leaf) => leaf.slot), starts, youngest };
+}
+
 /** @returns {PlantIndex} */
 function indexPlant(shoots) {
-  const index = {
-    leaves: [], slots: [], starts: [], youngest: [], places: [], projectSlots: [], idle: [], refusedBy: null,
-  };
+  const index = { ...indexLeaves(shoots), places: [], projectSlots: [], idle: [], refusedBy: null, appended: false };
   for (const shoot of shoots) {
-    const first = index.leaves.length;
-    for (const leaf of shoot.leaves) if (isAlive(leaf)) index.leaves.push(leaf);
-    if (index.leaves.length > first) index.starts.push(first);
     for (const symbol of shoot.others) {
       if (symbol.project) index.places.push(symbol);
       else index.idle.push({ symbol, shoot });
     }
   }
-  const { leaves } = index;
-  index.starts.push(leaves.length);
   index.projectSlots = index.places.map((symbol) => symbol.project.slot);
-  index.slots = leaves.map((leaf) => leaf.slot);
-  index.youngest = leaves.map((_, k) => k).sort((a, b) => leaves[b].seq - leaves[a].seq);
   return index;
 }
 
-/** Replaces the plant's string and what is derived from it. Also needed after a leaf's end. */
+/** Replaces the plant's string and what is derived from it. */
 function rewrite(plant, symbols) {
   plant.symbols = symbols;
   plant.shoots = indexShoots(symbols);
@@ -208,7 +216,9 @@ function encloseNewborn(plant, firstSeq) {
 
 function updatePose(plant) {
   if (plant.poseStale) snapshotPose(plant);
+  else if (plant.healthStale) refreshHealth(plant);
   plant.poseStale = false;
+  plant.healthStale = false;
 }
 
 /**
@@ -229,8 +239,8 @@ export function createPlant(species, seed, paid = null) {
     symbols: [], shoots: [], leaves: [], index: indexPlant([]), water, energy, units: 1,
     rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, inflow: 0, income: 0, need: 0,
     prices: null, mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [],
-    settled: false, restless: false, poseStale: true, time: 0, lastDt: 0, clock: 0, lastClock: 0, dead: false,
-    gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
+    settled: false, restless: false, poseStale: true, healthStale: false, time: 0, lastDt: 0, clock: 0, lastClock: 0,
+    dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
   };
   const offer = species.axiom(drawFrom(plant));
   checkBuild(species, offer, 'axiom');
@@ -262,18 +272,28 @@ export function demand(plant, species, dt) {
 /** Removes leaves that have finished fading, then the shoots this empties. */
 function removeFaded(plant, species) {
   const last = plant.time - species.organs.leaf.fade_s + TIME_TOLERANCE;
-  let faded = false;
-  for (const leaf of plant.leaves) if (leaf.fadeStart <= last) faded = true;
-  if (!faded) return;
-  rewrite(plant, dropEmptyShoots(plant.symbols.filter((s) => s.kind !== 'L' || s.fadeStart > last)));
-  plant.gone = plant.leaves.length === 0;
+  const isFaded = (leaf) => leaf.fadeStart <= last;
+  const faded = plant.leaves.filter(isFaded);
+  if (faded.length === 0) return;
+  const remains = (symbol) => !faded.includes(symbol);
+  const symbols = plant.symbols.filter(remains);
+  if (plant.shoots.some(({ leaves, others }) => others.length === 0 && leaves.every(isFaded))) {
+    rewrite(plant, dropEmptyShoots(symbols));
+    plant.gone = plant.leaves.length === 0;
+    return;
+  }
+  plant.symbols = symbols;
+  for (const shoot of plant.shoots) shoot.leaves = shoot.leaves.filter(remains);
+  plant.leaves = plant.leaves.filter(remains);
+  if (plant.index.appended) plant.index = indexPlant(plant.shoots);
+  plant.poseStale = true;
 }
 
 /** Advances what happens to a leaf by time alone: the wilting of the dropped ones and what the last step changed. */
 function ageLeaves(plant, dt) {
   plant.restless = false;
   for (const leaf of plant.leaves) {
-    if (leaf.prevHealth !== leaf.health || leaf.dropped === 1) plant.poseStale = true;
+    if (leaf.prevHealth !== leaf.health || leaf.dropped === 1) plant.healthStale = true;
     leaf.prevHealth = leaf.health;
     if (isAlive(leaf)) continue;
     plant.restless = true;
@@ -283,7 +303,7 @@ function ageLeaves(plant, dt) {
     const health = leaf.health - leaf.wiltRate * dt;
     leaf.health = health > HEALTH_TOLERANCE ? health : 0;
     if (leaf.health === 0) leaf.fadeStart = plant.time;
-    plant.poseStale = true;
+    plant.healthStale = true;
   }
 }
 
@@ -442,7 +462,7 @@ function losePlace(plant, species, symbol, books) {
 
 /**
  * Takes a leaf out of the economy at once: its shade, what comes back of its cost, and its place. The symbols this
- * loses go into `removed`; removeSymbols must follow.
+ * loses are added to `removed`; removeSymbols must follow.
  */
 function endLeaf(plant, species, map, leaf, removed, books) {
   leaf.death = plant.time;
@@ -452,11 +472,20 @@ function endLeaf(plant, species, map, leaf, removed, books) {
   salvage(plant, species, leaf.size, books);
   for (const symbol of speciesSymbolsAfter(plant.symbols, leaf)) {
     losePlace(plant, species, symbol, books);
-    removed.add(symbol);
+    removed.push(symbol);
   }
 }
 
-const removeSymbols = (plant, removed) => rewrite(plant, plant.symbols.filter((s) => !removed.has(s)));
+/** Takes the few symbols `removed` out of the string after leaves have ended. */
+function removeSymbols(plant, removed) {
+  if (removed.length > 0) {
+    rewrite(plant, plant.symbols.filter((symbol) => !removed.includes(symbol)));
+    return;
+  }
+  if (plant.index.appended) plant.index = indexPlant(plant.shoots);
+  else Object.assign(plant.index, indexLeaves(plant.shoots));
+  plant.healthStale = true;
+}
 
 /**
  * In each shoot the oldest living leaf wilts by the largest share of water any of the shoot's leaves missed and by the
@@ -464,7 +493,7 @@ const removeSymbols = (plant, removed) => rewrite(plant, plant.symbols.filter((s
  */
 function wilt(plant, species, map, missedEnergy, dt, books) {
   const { leaves, starts } = plant.index;
-  const removed = new Set();
+  const removed = [];
   for (let s = 0; s < starts.length - 1; s++) {
     let missedWater = 0;
     for (let k = starts[s]; k < starts[s + 1]; k++) missedWater = Math.max(missedWater, missed[k]);
@@ -473,7 +502,7 @@ function wilt(plant, species, map, missedEnergy, dt, books) {
     const health = oldest.health - dt * (missedWater / species.water.wilt_s + missedEnergy / species.energy.wilt_s);
     oldest.health = health > HEALTH_TOLERANCE ? health : 0;
     plant.restless = true;
-    plant.poseStale = true;
+    plant.healthStale = true;
     if (oldest.health > 0) continue;
     endLeaf(plant, species, map, oldest, removed, books);
     oldest.fadeStart = plant.time;
@@ -484,15 +513,15 @@ function wilt(plant, species, map, missedEnergy, dt, books) {
 
 /** Shoots without living leaves lose their places; a plant without any is dead and loses what it holds. */
 function retire(plant, species, books) {
-  const removed = new Set();
+  const removed = [];
   for (const { leaves, others } of plant.shoots) {
     if (leaves.some(isAlive)) continue;
     for (const symbol of others) {
       losePlace(plant, species, symbol, books);
-      removed.add(symbol);
+      removed.push(symbol);
     }
   }
-  if (removed.size > 0) removeSymbols(plant, removed);
+  if (removed.length > 0) removeSymbols(plant, removed);
   if (plant.index.leaves.length > 0) return;
   plant.dead = true;
   books.waterLost += plant.water;
@@ -526,7 +555,7 @@ function dropLeaves(plant, species, around, prices, books) {
     room -= back;
   }
   if (dropped.length === 0) return;
-  const removed = new Set();
+  const removed = [];
   for (const leaf of dropped) {
     endLeaf(plant, species, map, leaf, removed, books);
     leaf.dropped = 1;
@@ -544,8 +573,9 @@ function buildOrgans(plant, targets, books) {
   if (finished.length === 0) return;
   const firstSeq = plant.nextSeq;
   for (const { project } of finished) releaseSlot(plant, project.slot);
-  const made = new Map(finished.map((symbol) => [symbol, adopt(plant, symbol.project.symbols)]));
-  rewrite(plant, plant.symbols.flatMap((symbol) => made.get(symbol) ?? [symbol]));
+  const symbols = [...plant.symbols];
+  for (const symbol of finished) symbols.splice(symbols.indexOf(symbol), 1, ...adopt(plant, symbol.project.symbols));
+  rewrite(plant, symbols);
   encloseNewborn(plant, firstSeq);
   books.births += finished.length;
 }

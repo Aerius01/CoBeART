@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks,
+  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep,
 } = require('./helpers/glade-engine-species.js');
 
 /** The open projects of places; the root project has no light. */
@@ -42,25 +42,18 @@ test('the same seed and feeding give the same plant, other seeds other plants', 
   assert.match(engine.plantString(engine.createPlant(species, 1)), /^S0 L1 B1 A2$/);
 });
 
-/** Fed, starved, partly fed, cut off until death: the phases of a life. */
-const LIFE = [[20, 1], [1.5, 0], [10, 1], [8, 0.4], [6, 1], [30, 0]];
-
 test('the water and the energy books close at every step of a life, and death leaves nothing behind', async () => {
   const engine = await loadEngine();
   for (const seed of SEEDS) {
     const species = makeSpecies();
     const { plant, bed } = sow(engine, species, seed);
     const seen = { births: 0, deaths: 0, drops: 0 };
+    let before = held(engine, plant);
     let i = 0;
-    for (const [seconds, share] of LIFE) {
-      for (let t = 0; t < seconds; i++) {
-        const dt = [1 / 6, 0.05, 0.31, 1 / 60][i % 4];
-        t += dt;
-        const before = held(engine, plant);
-        const result = feed(engine, plant, species, bed, share * [1, 0.7, 0.9][i % 3], dt);
-        checkBooks(engine, plant, before, result, result.water, `seed ${seed} step ${i}`);
-        for (const key of Object.keys(seen)) seen[key] += result[key];
-      }
+    for (const result of liveThrough(engine, plant, species, bed)) {
+      checkBooks(engine, plant, before, result, result.water, `seed ${seed} step ${i++}`);
+      for (const key of Object.keys(seen)) seen[key] += result[key];
+      before = held(engine, plant);
     }
     assert.ok(seen.births > 10 && seen.deaths > 5 && seen.drops > 0, `seed ${seed}: ${JSON.stringify(seen)}`);
     assert.ok(plant.dead && plant.gone, `seed ${seed} should have died`);
@@ -69,6 +62,42 @@ test('the water and the energy books close at every step of a life, and death le
     assert.equal(engine.plantString(plant), '');
     assert.ok(isBare(bed), `seed ${seed} left shade`);
   }
+});
+
+/** Throws unless the two hold the same objects in the same order. */
+const sameItems = (actual, expected, message) =>
+  assert.ok(actual.length === expected.length && actual.every((item, i) => item === expected[i]), message);
+
+test('after every step of whole lives shoots, leaves and index are what the string gives', async () => {
+  const engine = await loadEngine();
+  checkEveryStep(engine, (plant, what) => {
+    const shoots = engine.indexShoots(plant.symbols);
+    assert.equal(plant.shoots.length, shoots.length, `${what}: shoots`);
+    shoots.forEach(({ symbol, leaves, others }, k) => {
+      assert.equal(plant.shoots[k].symbol, symbol, `${what}: shoot ${k}`);
+      sameItems(plant.shoots[k].leaves, leaves, `${what}: leaves of shoot ${k}`);
+      sameItems(plant.shoots[k].others, others, `${what}: symbols of shoot ${k}`);
+    });
+    sameItems(plant.leaves, shoots.flatMap(({ leaves }) => leaves), `${what}: leaves`);
+
+    const { index } = plant;
+    const living = shoots.map(({ leaves }) => leaves.filter((leaf) => leaf.death === null)).filter((l) => l.length > 0);
+    const leaves = living.flat();
+    sameItems(index.leaves, leaves, `${what}: living leaves`);
+    assert.deepEqual(index.slots, leaves.map((leaf) => leaf.slot), `${what}: slots`);
+    assert.deepEqual(index.starts, [...living.map((l) => leaves.indexOf(l[0])), leaves.length], `${what}: starts`);
+    assert.deepEqual(index.youngest, [...leaves.keys()].sort((a, b) => leaves[b].seq - leaves[a].seq),
+      `${what}: youngest`);
+
+    const others = plant.shoots.flatMap((shoot) => shoot.others.map((symbol) => ({ symbol, shoot })));
+    const places = others.filter(({ symbol }) => symbol.project).map(({ symbol }) => symbol);
+    assert.equal(index.places.length, places.length, `${what}: places`);
+    assert.deepEqual(new Set(index.places), new Set(places), `${what}: places`);
+    assert.deepEqual(index.projectSlots, index.places.map((symbol) => symbol.project.slot), `${what}: project slots`);
+    const idle = others.filter(({ symbol }) => !symbol.project);
+    sameItems(index.idle.map(({ symbol }) => symbol), idle.map(({ symbol }) => symbol), `${what}: idle places`);
+    sameItems(index.idle.map(({ shoot }) => shoot), idle.map(({ shoot }) => shoot), `${what}: idle shoots`);
+  });
 });
 
 test('a fully lit leaf at rest earns, uses and costs what the species says', async () => {

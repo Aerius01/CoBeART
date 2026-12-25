@@ -119,7 +119,8 @@ function offerOwn({ values }, project, build_s, worthAfter, prices) {
 
 /**
  * Opens the root project and the seed if none is, gives an unpaid one its present cost, and starts a project at every
- * idle place that offers one. Until the string or the species changes, the other places refuse.
+ * idle place that offers one. Until the string or the species changes, the other places refuse: a leaf that only ends
+ * or goes changes nothing a rule sees, as leaves end from the oldest on.
  * @param {Plant} plant changed in place
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
@@ -134,6 +135,7 @@ export function startProjects(plant, species, around) {
     if (build === null) return true;
     symbol.project = plan(plant, species, around, shoot, build, `rules.${symbol.kind}`);
     index.places.push(symbol);
+    index.appended = true;
     index.projectSlots.push(symbol.project.slot);
     return false;
   });

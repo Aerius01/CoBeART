@@ -891,6 +891,30 @@ test('a dead leaf takes its bud at once, stays while it fades and is then remove
   assert.equal(engine.plantString(plant), 'S0 L1 X1');
 });
 
+test('places added while a dead leaf fades return to string order once it is removed', async () => {
+  const engine = await loadEngine();
+  // Too slow to build anything, so that only the fade rebuilds the lists.
+  const species = fixedSpecies([MAIN, { kind: 'X', rank: 1 }, { kind: 'A', rank: 2 }, L(), L()],
+    { seedWater: 0, photoShare: 0, phyllochron: 100 });
+  species.rules.X = () => null;
+  const later = { ...species, rules: { ...species.rules, X: species.rules.A } };
+  const { water } = species.organs.leaf.flows;
+  const { plant, bed } = sow(engine, species);
+  const half = (as) => step(engine, plant, as, bed, { water: water * 0.5, dt: 0.5 });
+  half(species);
+  assert.equal(half(species).deaths, 1);
+  half(later);
+  const kinds = () => plant.index.places.map(({ kind }) => kind);
+  assert.deepEqual(kinds(), ['A', 'X']);
+  half(later);
+  assert.equal(engine.leafCount(plant), 2);
+  half(later);
+  assert.equal(engine.leafCount(plant), 1);
+  const places = plant.symbols.filter((symbol) => symbol.project);
+  sameItems(plant.index.places, places, `order of places: ${kinds()}`);
+  assert.deepEqual(plant.index.projectSlots, places.map((symbol) => symbol.project.slot));
+});
+
 test('a dead leaf that still fades counts in neither the living size nor the demand', async () => {
   const engine = await loadEngine();
   const species = fixedSpecies([MAIN, L(), L(0.5)], { seedWater: 0, photoShare: 0 });

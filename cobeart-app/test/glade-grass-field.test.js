@@ -14,7 +14,7 @@ const load = async () => ({
 
 const MAX_TEXTURE = 4096;
 const WIND = { wind_speed_mps: 5, wind_direction_deg: 30, gust_mps: 4 };
-const KEPT = ['rotation', 'scale', 'freq', 'leanX', 'leanY', 'velX', 'velY'];
+const KEPT = ['rotation', 'scale', 'freq', 'leanX', 'leanY', 'velX', 'velY', 'lastClock', 'lastDt'];
 
 /** What syncGrassField reads of a pool, one plant per id; position, seed, rotation and size follow the id. */
 const pool = (ids) => ({
@@ -45,11 +45,14 @@ const windOf = (field) => Array.from({ length: field.count }, (_, i) => [field.w
 
 const changes = (before, after) => before.map(([x, y], i) => Math.hypot(after[i][0] - x, after[i][1] - y));
 
-test('a plant keeps its rotation, size and lean when an older plant is removed', async () => {
+test('a plant keeps its rotation, size, lean and record step when an older plant is removed', async () => {
   const { createGrassField, syncGrassField, stepGrassWind } = await load();
   const field = createGrassField(MAX_TEXTURE);
   syncGrassField(field, pool([0, 1, 2]), 3, 0.2);
   blow(field, stepGrassWind, 30);
+  // Packing sets these; by hand here, so that every plant has its own.
+  field.lastClock.set([0.25, 0.5, 0.75]);
+  field.lastDt.set([0.125, 0.25, 0.5]);
   const before = [slot(field, 1), slot(field, 2)];
   assert.notEqual(before[0].leanX, 0);
   assert.notEqual(before[0].leanX, before[1].leanX);

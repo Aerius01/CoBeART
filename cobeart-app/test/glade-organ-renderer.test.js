@@ -20,7 +20,7 @@ function fakeGl(calls) {
   });
 }
 
-test('a group emptied of its leaves uploads and draws nothing, and uploads again once it has some', async () => {
+test('a group emptied of its leaves uploads and draws nothing, and a group uploads once per version', async () => {
   const { parseVat } = await import('../public/worlds/glade/render/vat.mjs');
   const { createLeafRenderer } = await import('../public/worlds/glade/render/organ/leaf-renderer.mjs');
   const { LEAF_FLOATS } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
@@ -45,4 +45,5 @@ test('a group emptied of its leaves uploads and draws nothing, and uploads again
   assert.deepEqual(show(0, 2), { uploads: [], drawn: [] });
   assert.deepEqual(show(0, 2), { uploads: [], drawn: [] });
   assert.deepEqual(show(3, 3), { uploads: [3 * LEAF_FLOATS], drawn: [3] });
+  assert.deepEqual(show(3, 3), { uploads: [], drawn: [3] });
 });

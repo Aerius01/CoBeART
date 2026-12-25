@@ -329,6 +329,8 @@ The reviews of Phases 1 and 2 made the code faster but had to keep its results. 
 
 ## Phase 4: Tuning with the user
 
+**From the gate of Phase 3, about resting plants (GM38):** they grow like plants that always decide, checked over 30,000 random slider settings. Their water for photosynthesis is an estimate: within 1% at the presets, but in up to 2% of random settings 10 to 25% too high, and more with `photo_share` near 1 and very low `leaf_water`. If the ground dries oddly fast after such a change, look there (`remember` in `engine/plant.mjs`). About 0.35% of the plants of a full standing glade never rest, which only costs time.
+
 The orchestrator and the user tune both presets live. No WPs are planned; code changes that come up go to fresh agents.
 
 - **To judge:** size and fullness, how fast grass appears behind a walking foot, how quickly standing grass spreads and whether patches are wanted (automatic rate and seed range), lingering after the lift, wilting and dropping.
@@ -449,3 +451,5 @@ App window, full standing glade: 171 to 229 fps (screen limit 240), script per f
 - **C, optimization:** taken: resting plants keep their leaf records; their light is read only when a tile near them changed; the seed index is kept between steps; wind and sync skip what is settled; only the used rows of the plant table are uploaded; two pieces of 3.1 and 3.4 that saved nothing are gone. Work per frame in a full standing glade 1.89 to 1.23 ms (script without graphics card), growing 6% less, walking the same. App window: thread idle 66 to 73%, script 1.2 to 1.0 ms per frame. Growth bit-identical in 8 runs, 0 of 65 million pixels differ. 376 npm tests.
   - Fixers: the five changes to records, light and wind, own choice Opus, script Opus, Opus used; seed index and sort, own choice Sonnet, script Opus (reach 0.87), Sonnet used. Both right at the first try.
 - **D** runs in rounds until clean instead of once (the user, as C became so large): first on the diff of C alone, then on the whole phase.
+- **D, round 1** (diff of C alone): no defect in 21 random runs of old against new.
+- **D, round 2** (whole phase): two defects in 3.3, neither visible at the presets. A plant could settle on the energy price of a store still filling and stay too small (standing with `energy_value_min` 0.01: 7.8 against 11.5 leaves); the resting plant now also compares its energy price. One deeply shaded leaf could make a resting plant use too much water; now capped. The fixer of round A1 had listed the energy price as unwatched and the orchestrator had not followed it up: every "not watched" in a report needs a decision. Fixer: own choice Opus, script `judge`, Opus used, right at the first try, with a list of every input of the decision.

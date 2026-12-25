@@ -297,6 +297,8 @@ test('cells stay with their plants through removal and growth of the pool, and f
   assert.equal(state.count, 6);
   assertCells(t, 56, 'after compaction');
   // A slot that was freed is used again by a plant elsewhere with as many units.
+  root(state, 5, 1);
+  run();
   state.plants.plant[5].gone = true;
   run();
   addPlant(sim, state, species, 800, 120);

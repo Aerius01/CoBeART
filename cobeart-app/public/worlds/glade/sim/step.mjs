@@ -13,9 +13,8 @@ import { createState } from './state.mjs';
  */
 
 /**
- * Accounting of one step. The water of the ground, the plants and what is held for them changes by `waterDeposited -
- * waterDecayed - waterUsed - waterLost`, the energy of the plants by `energyMade + energySeeded - energyUsed -
- * energyLost`.
+ * Accounting of one step. The water of the ground and of the plants' stores changes by `waterDeposited - waterDecayed
+ * - waterUsed - waterLost`, the energy of the plants by `energyMade + energySeeded - energyUsed - energyLost`.
  * @typedef {object} StepStats
  * @property {number} waterDeposited added to the ground by the foot
  * @property {number} waterDecayed left the ground through its half-life
@@ -82,15 +81,12 @@ export function resetState(params, arena) {
 }
 
 /**
- * The water the plants store and what is held for them.
+ * The water the plants store.
  * @param {import('./state.mjs').GladeState} state
  * @returns {number}
  */
 export function totalPlantWater(state) {
-  const { plant, held } = state.plants;
-  let sum = 0;
-  for (let i = 0; i < state.count; i++) sum += plant[i].water + held[i];
-  return sum;
+  return state.plants.plant.reduce((sum, plant) => sum + plant.water, 0);
 }
 
 /**

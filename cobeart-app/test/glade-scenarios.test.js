@@ -58,7 +58,7 @@ test('no two plants are closer than min_spacing_mm at 100 and 175 mm with h 50',
 /** Living area of the plants within `radius` mm of the centre, mean, in full-size leaves. */
 const meanSize = ({ livingSize }, { plants, count }, radius = Infinity) => {
   const sizes = Array.from({ length: count }, (_, i) => i)
-    .filter((i) => plants.alive[i] === 1 && Math.hypot(plants.x[i], plants.y[i]) <= radius)
+    .filter((i) => !plants.plant[i].dead && Math.hypot(plants.x[i], plants.y[i]) <= radius)
     .map((i) => livingSize(plants.plant[i]));
   return sizes.reduce((sum, size) => sum + size, 0) / sizes.length;
 };
@@ -96,7 +96,7 @@ async function liftedGlade(preset, lift, seconds) {
 test('standing, foot still for 30 s: 850, 2,500 and 3,500 plants out to 2.9 m, and both books close', async () => {
   const { state, at, worst } = await liftedGlade('standing', 30, 30);
   console.log(`standing: ${[10, 20, 30].map((t) => at[t].count).join(' / ')} plants, r90 ${at[30].radius.toFixed(0)} ` +
-    `mm, ${(state.plants.units.subarray(0, state.count).reduce((a, b) => a + b, 0) / state.count).toFixed(2)} root ` +
+    `mm, ${(state.plants.plant.reduce((sum, plant) => sum + plant.units, 0) / state.count).toFixed(2)} root ` +
     `units, worst relative imbalance ${worst.toExponential(1)}`);
   for (const [t, count, area] of [[10, 842, 3952], [20, 2531, 22604], [30, 3500, 38070]]) {
     within(at[t].count, count, `plants at ${t} s`);
@@ -146,7 +146,7 @@ async function sownAlone(preset, seconds, { grass = {}, seeds = 3, arena = PATCH
     }
     size += meanSize(sim, state, 500) / seeds;
     count += state.count / seeds;
-    units = Math.max(units, state.plants.units[0]);
+    units = Math.max(units, state.plants.plant[0].units);
   }
   return { size, count, units };
 }

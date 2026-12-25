@@ -28,12 +28,7 @@ export const INITIAL_CAPACITY = 4096;
  * @property {Float32Array} rotation heading of the plant about the vertical, rad in [0, 2 pi), from its seed
  * @property {Float32Array} sizeUnit size draw in [-1, 1), from the seed; `size_jitter` scales it into a size
  * @property {import('../engine/plant.mjs').Plant[]} plant the engine plant of each slot; its length is `count`
- * @property {Float64Array} held water drawn from the ground since the plant's last engine step
  * @property {Float64Array} owed s passed since the plant's last engine step
- * @property {Float64Array} water the plant's own store, as of its last engine step
- * @property {Float64Array} need water per s its leaves need, as of its last engine step
- * @property {Uint8Array} alive 1 while the plant has a living leaf, else 0
- * @property {Uint32Array} units the plant's root units, as of its last engine step
  * @property {Int32Array[]} cells of each slot, the ground cells its roots reach, then those one more unit would add;
  *   found by reachCells of plants.mjs, which knows from `foundUnits` and `foundReach` when they are old
  * @property {Int32Array} near how many of `cells` the present units reach
@@ -63,8 +58,7 @@ export const INITIAL_CAPACITY = 4096;
 
 /** The typed arrays of the pool; the PLAIN_KEYS are plain arrays beside them. */
 export const TYPED_KEYS = Object.freeze(/** @type {const} */ (
-  ['x', 'y', 'id', 'seed', 'rotation', 'sizeUnit', 'held', 'owed', 'water', 'need', 'alive', 'units', 'near',
-    'foundUnits', 'foundReach']));
+  ['x', 'y', 'id', 'seed', 'rotation', 'sizeUnit', 'owed', 'near', 'foundUnits', 'foundReach']));
 export const PLAIN_KEYS = Object.freeze(/** @type {const} */ (['plant', 'cells']));
 
 /** @param {number} capacity @returns {PlantPool} */
@@ -77,12 +71,7 @@ function allocatePool(capacity) {
     rotation: new Float32Array(capacity),
     sizeUnit: new Float32Array(capacity),
     plant: [],
-    held: new Float64Array(capacity),
     owed: new Float64Array(capacity),
-    water: new Float64Array(capacity),
-    need: new Float64Array(capacity),
-    alive: new Uint8Array(capacity),
-    units: new Uint32Array(capacity),
     cells: [],
     near: new Int32Array(capacity),
     foundUnits: new Uint32Array(capacity),

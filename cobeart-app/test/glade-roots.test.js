@@ -257,17 +257,20 @@ async function setUp(places, grass = {}) {
 /** Gives plant `i` as many units as `units`, as if it had paid 1 each. */
 function root(state, i, units) {
   Object.assign(state.plants.plant[i], { units, rootEnergy: units });
-  state.plants.units[i] = units;
 }
 
-test('the draws of a step ask for the uptake of all units', async () => {
+test('a drink asks for the uptake of all units', async () => {
   const t = await setUp([[525, 525]]);
   const { sim, state, species } = t;
   root(state, 0, 4);
-  state.plants.need[0] = 100;
+  state.plants.plant[0].need = 100;
   state.grid.density.fill(1e6);
+  const before = sim.totalWater(state.grid);
+  // The plant's turn, owed 40 steps.
+  state.tick = 39;
+  state.plants.owed[0] = 39 / 240;
   sim.feed(state, { ...t.params, dt: 1 / 240 }, species, t.scratch);
-  close(state.plants.held[0], 4 * species.roots.uptake / 240, 'held');
+  close(before - sim.totalWater(state.grid), 4 * species.roots.uptake / 6, 'drunk', 1e-9);
 });
 
 /** Throws unless the cells every living plant draws from are those found anew for where it is and what it has. */
@@ -275,9 +278,10 @@ function assertCells({ sim, state }, reachMm, what) {
   const pool = state.plants;
   assert.ok(pool.cells.length <= state.count, `${what}: ${pool.cells.length} lists`);
   for (let i = 0; i < state.count; i++) {
-    if (!pool.alive[i]) continue;
+    const { dead, units } = pool.plant[i];
+    if (dead) continue;
     const cells = sim.reachCells(state, i, reachMm);
-    const fresh = sim.findReach(state.grid, pool.x[i], pool.y[i], reachMm, pool.units[i]);
+    const fresh = sim.findReach(state.grid, pool.x[i], pool.y[i], reachMm, units);
     assert.deepEqual([pool.near[i], [...cells]], [fresh.near, [...fresh.cells]], `${what}: plant in slot ${i}`);
   }
 }
@@ -287,7 +291,10 @@ test('cells stay with their plants through removal and growth of the pool, and f
   const t = await setUp(places);
   const { sim, state, species } = t;
   const still = { ...t.params, dt: 1 / 240 };
-  const run = (of = species) => sim.feed(state, still, of, t.scratch);
+  /** One engine interval, so that every plant has its turn. */
+  const run = (of = species) => {
+    for (let k = 0; k < sim.engineInterval(still.dt); k++) sim.feed(state, still, of, t.scratch);
+  };
   state.plants.plant.forEach((_, i) => root(state, i, 1 + i % 4));
   run();
   assert.equal(state.plants.cells.filter(Boolean).length, 8);
@@ -340,7 +347,6 @@ async function changingRun() {
     assert.ok(state.grid.density.every((d) => d >= 0), `a cell below zero at step ${k}`);
     for (let i = 0; i < state.count; i++) {
       const plant = state.plants.plant[i];
-      assert.equal(state.plants.units[i], plant.units, `units of slot ${i} at step ${k}`);
       seen.units = Math.max(seen.units, plant.units);
     }
     if (k % 300 === 299) assertCells(t, species.roots.reach_mm, `step ${k}`);
@@ -370,12 +376,12 @@ async function scarceSize(density, pinned) {
       const pool = state.plants;
       pool.cells[0] = one.cells.subarray(0, one.near);
       pool.near[0] = one.near;
-      pool.foundUnits[0] = pool.units[0];
+      pool.foundUnits[0] = pool.plant[0].units;
       pool.foundReach[0] = species.roots.reach_mm;
     }
     sim.feed(state, params, species, scratch);
   }
-  return { size: sim.livingSize(state.plants.plant[0]), units: state.plants.units[0] };
+  return { size: sim.livingSize(state.plants.plant[0]), units: state.plants.plant[0].units };
 }
 
 test('on scarce water a plant whose units reach further grows larger than one whose units only take faster',

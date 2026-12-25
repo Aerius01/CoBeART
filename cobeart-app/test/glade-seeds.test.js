@@ -424,7 +424,7 @@ test('a parent is found again after plants before it were removed, and while the
     const { x, y, plant } = big.state.plants;
     close(big.sim.plantEnergy(plant[first + k]), i / 100 + 1.09, `child of ${i}`);
     assert.ok(Math.hypot(x[first + k] - x[i], y[first + k] - y[i]) <= 100 + 1e-3, `child of ${i}`);
-    assert.equal(big.state.plants.alive[first + k], 1);
+    assert.equal(big.state.plants.plant[first + k].dead, false);
   });
 });
 

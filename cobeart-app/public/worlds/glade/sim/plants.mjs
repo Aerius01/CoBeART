@@ -1,7 +1,7 @@
 // Glade plants: feeding, engine steps, removal, sowing and spawning (BRIEF.md sections 3, 4). Operators change the
 // state they are handed in place.
 import { createOwnIndex } from '../engine/light.mjs';
-import { createPlant, stepPlant } from '../engine/plant.mjs';
+import { createPlant, demand, stepPlant } from '../engine/plant.mjs';
 import { reachOf, uptakeOf } from '../engine/roots.mjs';
 import { hasRipeSeed, releaseSeed } from '../engine/seeds.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
@@ -165,7 +165,7 @@ export function findReach(grid, x, y, reachMm, units) {
  * @returns {Int32Array}
  */
 export function reachCells({ grid, plants: pool }, i, reachMm) {
-  const units = pool.units[i];
+  const { units } = pool.plant[i];
   if (pool.foundUnits[i] !== units || pool.foundReach[i] !== reachMm) {
     const { cells, near } = findReach(grid, pool.x[i], pool.y[i], reachMm, units);
     pool.cells[i] = cells;
@@ -211,36 +211,6 @@ export function drawRoots(grid, x, y, units, cells, near, amount, bil) {
 }
 
 /**
- * The two draws of one simulation step (GE48), each oldest first: what every plant's leaves are expected to need, then
- * what fills its estimated reserve, together at most the uptake of its roots. A dead plant (no living leaf) draws
- * nothing. What is drawn is held for the plant.
- * @param {import('./state.mjs').GladeState} state
- * @param {number} dt s
- * @param {import('../engine/species.mjs').Species} species
- * @param {PlantScratch} scratch
- */
-function draw(state, dt, species, { bil }) {
-  const { grid, count } = state;
-  const { x, y, held, owed, water, need, alive, units, cells, near } = state.plants;
-  const reserveMax = species.water.reserve_max;
-  const reachMm = species.roots.reach_mm;
-  for (let i = 0; i < count; i++) {
-    if (!alive[i]) continue;
-    const reached = reachCells(state, i, reachMm);
-    const ask = Math.min(need[i] * dt, uptakeOf(species, units[i]) * dt);
-    if (ask > 0) held[i] += drawRoots(grid, x[i], y[i], units[i], reached, near[i], ask, bil);
-  }
-  for (let i = 0; i < count; i++) {
-    if (!alive[i]) continue;
-    const uptake = uptakeOf(species, units[i]) * dt;
-    // What is held still has to pay for the time since the last engine step.
-    const room = reserveMax - water[i] - held[i] + need[i] * (owed[i] + dt);
-    const ask = Math.min(uptake - Math.min(need[i] * dt, uptake), room);
-    if (ask > 0) held[i] += drawRoots(grid, x[i], y[i], units[i], cells[i], near[i], ask, bil);
-  }
-}
-
-/**
  * Water per s the ground can still give plant `i`, with its present root units and with one more: what they take up, or
  * what lies in the cells they reach, spread over the horizon of its decisions (GM33). Nothing for a dead plant.
  * @param {import('./state.mjs').GladeState} state
@@ -249,15 +219,16 @@ function draw(state, dt, species, { bil }) {
  * @returns {{ supply: number, supplyOneMore: number }}
  */
 export function supplyOf(state, i, species) {
-  const { grid, plants: { units, near, alive } } = state;
-  if (!alive[i]) return { supply: 0, supplyOneMore: 0 };
+  const { grid, plants: { plant, near } } = state;
+  const { dead, units } = plant[i];
+  if (dead) return { supply: 0, supplyOneMore: 0 };
   const cells = reachCells(state, i, species.roots.reach_mm);
   const perDensity = cellArea(grid) / species.decisions.horizon_s;
   let density = 0;
   for (let k = 0; k < near[i]; k++) density += grid.density[cells[k]];
-  const supply = Math.min(uptakeOf(species, units[i]), density * perDensity);
+  const supply = Math.min(uptakeOf(species, units), density * perDensity);
   for (let k = near[i]; k < cells.length; k++) density += grid.density[cells[k]];
-  return { supply, supplyOneMore: Math.min(uptakeOf(species, units[i] + 1), density * perDensity) };
+  return { supply, supplyOneMore: Math.min(uptakeOf(species, units + 1), density * perDensity) };
 }
 
 /**
@@ -281,51 +252,55 @@ export const placeOf = ({ x, y, rotation, sizeUnit }, i, { plant_scale: plantSca
  * @property {number} energyLost
  */
 
-/**
- * Copies what the other operators read of the engine plant in slot `i` into the pool.
- * @param {import('./state.mjs').PlantPool} pool changed in place
- * @param {number} i
- */
-function mirror(pool, i) {
-  const plant = pool.plant[i];
-  pool.water[i] = plant.water;
-  pool.need[i] = plant.need;
-  pool.alive[i] = plant.dead ? 0 : 1;
-  pool.units[i] = plant.units;
-}
-
 /** Whether the plant in slot `i` takes its engine step in this feed, or took it, for an engineInterval of `n`. */
 export const isDue = ({ plants, tick }, i, n) => (plants.id[i] + tick) % n === 0;
 
 /**
- * Gives every plant whose turn it is its engine step, with the water held for it and the time it is owed.
+ * One plant's drink on its turn: what it wants for `dt`, taken from the ground its present roots reach. A dead plant
+ * wants nothing. Writes `state.grid.density` and the plant's cells.
+ * @param {import('./state.mjs').GladeState} state
+ * @param {number} i slot
+ * @param {import('../engine/species.mjs').Species} species
+ * @param {number} dt s the plant is owed
+ * @param {import('./state.mjs').Bilinear} bil scratch from createBilinear()
+ * @returns {number} water taken
+ */
+function drink(state, i, species, dt, bil) {
+  const { grid, plants: { x, y, plant, near } } = state;
+  const ask = demand(plant[i], species, dt);
+  if (ask === 0) return 0;
+  const cells = reachCells(state, i, species.roots.reach_mm);
+  return drawRoots(grid, x[i], y[i], plant[i].units, cells, near[i], ask, bil);
+}
+
+/**
+ * Gives every plant whose turn it is its drink and its engine step, both for the time it is owed. Turns go in slot
+ * order, so on scarce ground the earlier turn gets the water.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../engine/species.mjs').Species} species
  * @param {PlantScratch} scratch
  * @returns {PlantBooks}
  */
-function stepDue(state, params, species, { own }) {
+function stepDue(state, params, species, { own, bil }) {
   const { light: map } = state;
-  const { plant, held, owed } = state.plants;
+  const { plant, owed } = state.plants;
   const { dt } = params;
   const n = engineInterval(dt);
   const books = { waterUsed: 0, waterLost: 0, energyMade: 0, energyUsed: 0, energyLost: 0 };
   for (let i = 0; i < state.count; i++) {
     owed[i] += dt;
     if (!isDue(state, i, n)) continue;
-    const around = {
-      map, own, place: placeOf(state.plants, i, params), water: held[i], ...supplyOf(state, i, species),
-    };
+    const water = drink(state, i, species, owed[i], bil);
+    // The supply is what the drink left.
+    const around = { map, own, place: placeOf(state.plants, i, params), water, ...supplyOf(state, i, species) };
     const result = stepPlant(plant[i], species, around, owed[i]);
     books.waterUsed += result.waterUsed;
     books.waterLost += result.waterLost;
     books.energyMade += result.energyMade;
     books.energyUsed += result.energyUsed;
     books.energyLost += result.energyLost;
-    held[i] = 0;
     owed[i] = 0;
-    mirror(state.plants, i);
   }
   return books;
 }
@@ -349,8 +324,8 @@ function removeGone(state) {
 }
 
 /**
- * One step of feeding: the draws, the engine steps that are due (every plant takes one each `engineInterval(dt)`
- * steps, staggered by `id`), then the removal of gone plants. Advances `state.tick`.
+ * One step of feeding: the drinks and engine steps that are due (every plant takes one of each every
+ * `engineInterval(dt)` steps, staggered by `id`), then the removal of gone plants. Advances `state.tick`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../engine/species.mjs').Species} species
@@ -360,7 +335,6 @@ function removeGone(state) {
 export function feed(state, params, species, scratch) {
   state.tick++;
   state.light.extinction = species.extinction;
-  draw(state, params.dt, species, scratch);
   const books = stepDue(state, params, species, scratch);
   removeGone(state);
   return books;
@@ -446,9 +420,7 @@ export function appendPlant(state, species, x, y, seed, paid = null) {
   pool.rotation[i] = rotation;
   pool.sizeUnit[i] = sizeUnit;
   pool.plant[i] = plant;
-  pool.held[i] = 0;
   pool.owed[i] = 0;
-  mirror(pool, i);
   // The slot may have held another plant, whose cells these are not.
   pool.foundUnits[i] = 0;
   state.nextId++;

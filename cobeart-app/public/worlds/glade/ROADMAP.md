@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. Ends when the user has tuned both presets with the new model. Decisions are numbered `GM1`, `GM2` and so on.
 
-**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 built and reviewed on `gm-2-roots-seeds`, waiting for the user's look and go-ahead to merge.
+**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 done and merged; the user has not seen it in the app yet. Next: Phase 3.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It describes the model as of Phase 2.
@@ -248,7 +248,8 @@ At the end of this phase the model is complete.
 
 The reviews of Phases 1 and 2 made the code faster but had to keep its results. This phase may change how the model works where the user agrees. It runs in three parts; WPs are written after the second.
 
-**1. Measure.** Nothing is discussed on guesses.
+**1. Measure.** Nothing is discussed on guesses. Ask first whether the user's own test of Phase 2 turned anything up.
+- Tools, local and gitignored, in `/home/david-james/Desktop/CoBeART/implementation/glade/phase2_tools/`: `appbench.cjs` (`node appbench.cjs headless|electron <port>`: grows a standing glade for 32 s, then prints fps, script and GPU time; `electron` opens the app window), `g_ref2.mjs`, `g_ref_roots.mjs` and `g_long.mjs` (the reference model with the app's blade geometry, which gave the corrected targets), `optional.patch` (the small reserves of gate stage C, against `44f484a` with its recommended patch). In the repo: `dev/step-bench.mjs`.
 - The visible Electron window on the RTX 4070, with the user's screen unlocked: the user saw about 45 fps, while headless Chromium draws the same meadow at about 265 fps (Phase 2 Outcomes). Find what makes the difference.
 - What a step and a frame cost by part, and how each grows with the number of plants, leaves and species, also at the slowest stretch (20 to 25 s) and with wide roots.
 
@@ -304,7 +305,10 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **Reserve if Phase 2 needs time** (the user decides): 4 engine steps per plant and second instead of 6 saves 0.64 ms, with 1% fewer leaves, slower reactions and probably a slower die-off; plants with nothing worth paying valuing their projects every second step saves 0.18 ms; a larger young generation of the garbage collector (`--max-semi-space-size=64`, in Electron through `js-flags`, untested there) saved about 0.3 ms in 2 pairs of runs. `spill` in `sim/field.mjs` scans the whole grid in every substep, an estimated 0.27 ms.
 - **Limits known (`absorb_max` is `root_uptake` times the units since Phase 2):** `extinction` 0, `absorb_max` 3 and `leaf_water` 0.001 together let plants grow to about 290 full-size leaves and a step take 223 ms; there is no maximum size by design. `bladePoints` gives 25 to 54% too little area for shoots splayed above 0.8 rad; grass splays at most 0.28.
 
-### Phase 2 (built, not merged)
+### Phase 2 (done, 2026-12-25)
+
+- Merged from `gm-2-roots-seeds` (from `4b06ceb`, code up to `2fcc3e4`). The user agreed to the merge without a look in the app and will test separately; problems come up in a new session.
+- **Base of Phase 3:** the head of `main` after the commit that closes Phase 2.
 
 - **2.1** `becc303`, 295 tests. Means of 3 seeds: standing 1248 / 2395 / 3228 plants, lone 17.1, crowded 11.6; walking 590 / 713 plants, lone 15.1, crowded 11.5, a tenth after 8 s. All within 7% of the corrected targets. Mean step 4.07 ms, worst 6.2 ms; with `root_reach_mm` at its maximum of 400 the mean is 5.7 ms.
   - The worker reported the standing crowd as 11% too small. The cause was the target, taken without the blade geometry of 1.1.

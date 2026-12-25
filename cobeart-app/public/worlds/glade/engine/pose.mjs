@@ -9,7 +9,7 @@ import { smoothstep } from './blade.mjs';
 import { isAlive } from './string.mjs';
 
 /** Floats per leaf record. */
-const LEAF_FLOATS = 28;
+export const LEAF_FLOATS = 28;
 /** Where the three enclosing leaves start in a record, four floats apart. */
 const ENCLOSERS = 16;
 const HALF_PI = Math.PI / 2;
@@ -47,10 +47,14 @@ const LEAF_STRIDE = 11;
  */
 const createMoment = (alpha, size) => ({ alpha, sheaths: new Float64Array(size), fades: new Float64Array(size) });
 const createMoments = (size) => [0, 0.25, 0.5, 0.75, 1].map((alpha) => createMoment(alpha, size));
+/** Where in the moments the start, the middle and the end of the step lie. */
+const BEFORE = 0;
+const MIDWAY = 2;
+const AFTER = 4;
 let moments = createMoments(64);
 
 function reserveScratch(count) {
-  if (count > moments[0].sheaths.length) moments = createMoments(2 * count);
+  if (count > moments[BEFORE].sheaths.length) moments = createMoments(2 * count);
 }
 
 /**
@@ -244,7 +248,7 @@ function writeEncloser(out, o, { pose, clock, time }, first, k, fadeSeconds) {
 
 /** Whether a leaf of the shoot read into the moments has another encloser after the step than before it. */
 function changesEncloser(leafCount) {
-  for (let k = 1; k < leafCount; k++) if (encloserAt(moments[0], k) !== encloserAt(moments[4], k)) return true;
+  for (let k = 1; k < leafCount; k++) if (encloserAt(moments[BEFORE], k) !== encloserAt(moments[AFTER], k)) return true;
   return false;
 }
 
@@ -270,15 +274,15 @@ function encloseStill({ pose, clock }, first, leafCount, out, o) {
 function encloseSteady(plant, first, leafCount, fadeSeconds, out, o) {
   for (let k = 0; k < leafCount; k++, o += LEAF_FLOATS) {
     for (let i = o + ENCLOSERS; i < o + LEAF_FLOATS; i++) out[i] = 0;
-    writeEncloser(out, o + ENCLOSERS, plant, first, encloserAt(moments[4], k), fadeSeconds);
+    writeEncloser(out, o + ENCLOSERS, plant, first, encloserAt(moments[AFTER], k), fadeSeconds);
   }
 }
 
 /** Writes the enclosing leaves of any shoot, once all its moments are read. */
 function encloseMoving(plant, first, leafCount, fadeSeconds, out, o) {
   for (let k = 0; k < leafCount; k++, o += LEAF_FLOATS) {
-    const before = encloserAt(moments[0], k);
-    const after = encloserAt(moments[4], k);
+    const before = encloserAt(moments[BEFORE], k);
+    const after = encloserAt(moments[AFTER], k);
     writeEncloser(out, o + ENCLOSERS, plant, first, before, fadeSeconds);
     writeEncloser(out, o + ENCLOSERS + 4, plant, first, after, fadeSeconds);
     writeEncloser(out, o + ENCLOSERS + 8, plant, first, encloserBetween(k, before, after), fadeSeconds);
@@ -326,19 +330,21 @@ export function poseLeaves(plant, species, row, out, index) {
       encloseStill(plant, first, leafCount, out, o);
     } else {
       reserveScratch(leafCount);
-      readMoment(moments[0], plant, first, leafCount, elongationAge, fadeSeconds);
-      readMoment(moments[4], plant, first, leafCount, elongationAge, fadeSeconds);
+      readMoment(moments[BEFORE], plant, first, leafCount, elongationAge, fadeSeconds);
+      readMoment(moments[AFTER], plant, first, leafCount, elongationAge, fadeSeconds);
       if (!sound || changesEncloser(leafCount)) {
-        for (let m = 1; m < 4; m++) readMoment(moments[m], plant, first, leafCount, elongationAge, fadeSeconds);
+        for (let m = BEFORE + 1; m < AFTER; m++) {
+          readMoment(moments[m], plant, first, leafCount, elongationAge, fadeSeconds);
+        }
         encloseMoving(plant, first, leafCount, fadeSeconds, out, o);
       } else {
         encloseSteady(plant, first, leafCount, fadeSeconds, out, o);
       }
     }
     if (!sound) {
-      outwardBefore = outwardAt(splay, lean, healthAt(moments[0], plant, first, leafCount));
-      outwardMidway = outwardAt(splay, lean, healthAt(moments[2], plant, first, leafCount));
-      outwardAfter = outwardAt(splay, lean, healthAt(moments[4], plant, first, leafCount));
+      outwardBefore = outwardAt(splay, lean, healthAt(moments[BEFORE], plant, first, leafCount));
+      outwardMidway = outwardAt(splay, lean, healthAt(moments[MIDWAY], plant, first, leafCount));
+      outwardAfter = outwardAt(splay, lean, healthAt(moments[AFTER], plant, first, leafCount));
     }
     for (let p = first; p < end; p += LEAF_STRIDE, o += LEAF_FLOATS) {
       const scale = pose[p + LEAF_SCALE];

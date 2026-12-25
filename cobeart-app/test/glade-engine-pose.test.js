@@ -58,7 +58,7 @@ function checkAgainstReference(engine, plant, species, what) {
 test('a leaf that does not change is the same from writeLeaf as from its plant', async () => {
   const engine = await loadEngine();
   const { writeLeaf } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
-    const shoot = shootSymbol(0, [0.01, 0.02, 0.03], 0.7, 0.1);
+  const shoot = shootSymbol(0, [0.01, 0.02, 0.03], 0.7, 0.1);
   const species = fixedSpecies([shoot, L(), L(0.5)], { ...PLAIN, wiltWater: 2 });
   const plant = engine.createPlant(species, 5);
   // Without water for half a second the older leaf wilts from 1 to 0.75; posed halfway it is at 0.875.

@@ -245,7 +245,7 @@ test('gust_mps changes the wind', async () => {
 /** Both parts of packing, as the frame loop runs them. */
 const pack = (api, sim, field, state, species, dt, plantScale) => {
   api.packDueLeaves(field, state, species, dt);
-  api.packLeaves(field, state.plants, species, sim.engineIntervalS(dt), plantScale);
+  api.writePlantTable(field, state.plants, species, sim.engineIntervalS(dt), plantScale);
 };
 
 /** The leaves of a field as the shader draws them, by the id of their plant, each plant's in record order. */

@@ -253,9 +253,9 @@ function highestTop(records, first, end, reference) {
 
 /**
  * Writes the leaf records of the plants that may have stepped since the last call (GM36). In between, the shader moves
- * the leaves from one engine step to the next by the plants' clocks, which packLeaves writes. A plant that is gone went
- * in its own step, so its group is written anew. A plant without a step has no size yet and no records. `field` must
- * have been synced with the state. Mutates `field`.
+ * the leaves from one engine step to the next by the plants' clocks, which writePlantTable writes. A plant that is gone
+ * went in its own step, so its group is written anew. A plant without a step has no size yet and no records. `field`
+ * must have been synced with the state. Mutates `field`.
  * @param {GrassField} field
  * @param {Pick<import('../sim/state.mjs').GladeState, 'plants' | 'tick'>} state
  * @param {import('../engine/species.mjs').Species} species
@@ -286,10 +286,10 @@ export function packDueLeaves(field, { plants: { plant }, tick }, species, dt) {
  * @param {GrassField} field
  * @param {import('../sim/state.mjs').PlantPool} plants
  * @param {import('../engine/species.mjs').Species} species
- * @param {number} interval s between two engine steps of a plant
+ * @param {number} intervalS s between two engine steps of a plant
  * @param {number} plantScale `plant_scale`, 1 is real size
  */
-export function packLeaves(field, { owed }, species, interval, plantScale) {
+export function writePlantTable(field, { owed }, species, intervalS, plantScale) {
   const { count, table: { data }, row, top, scale, lastClock, lastDt } = field;
   const { fade_s: fadeSeconds } = species.organs.leaf;
   const mmPerModelMetre = MM_PER_M * plantScale;
@@ -297,7 +297,7 @@ export function packLeaves(field, { owed }, species, interval, plantScale) {
   for (let i = 0; i < count; i++) {
     const o = row[i] * PLANT_FLOATS;
     writePlacement(data, o, field, i, mmPerModelMetre);
-    writePoseClock(lastClock[i], lastDt[i] / fadeSeconds, Math.min(1, owed[i] / interval), data, o + PLANT_CLOCK);
+    writePoseClock(lastClock[i], lastDt[i] / fadeSeconds, Math.min(1, owed[i] / intervalS), data, o + PLANT_CLOCK);
     height = Math.max(height, top[i] * mmPerModelMetre * scale[i]);
   }
   field.heightMm = Math.max(1, Math.ceil(height / HEIGHT_STEP_MM)) * HEIGHT_STEP_MM;

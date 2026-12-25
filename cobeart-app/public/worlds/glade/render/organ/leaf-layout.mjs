@@ -1,6 +1,7 @@
 // Layout of the organ renderer's per-leaf and per-plant data; leaf-shader.mjs reads them as seven vec4s and three
 // texels. Pure module: no DOM, no WebGL.
 import { ELONGATION_AGE, SHEATH_M, smoothstep } from '../../engine/blade.mjs';
+import { LEAF_FLOATS } from '../../engine/pose.mjs';
 
 /**
  * Floats per leaf record, seven vec4s. A record holds what the leaf goes through in the last step of its plant; how far
@@ -16,7 +17,7 @@ import { ELONGATION_AGE, SHEATH_M, smoothstep } from '../../engine/blade.mjs';
  * - slots 20 to 23: the same of a second such leaf, then the texture variant;
  * - slots 24 to 27: the same of a third one, then nothing. The one that holds the blade up the furthest counts.
  */
-export const LEAF_FLOATS = 28;
+export { LEAF_FLOATS };
 
 /**
  * Leaf records drawn in one call.

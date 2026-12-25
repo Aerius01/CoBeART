@@ -112,11 +112,11 @@ A plant stops growing when no project is worth its price: its own leaves and its
 
 **Death:** a plant dies with its last leaf and is removed once that leaf has faded. Until then it takes nothing and still blocks seeds.
 
-**Drinking** (GE48): every simulation step, in two passes over the plants, oldest first, at the place where the plant was sown (GE46). The first root unit's share comes from the four nearest cells by bilinear weights, the others' evenly from the cells their roots reach:
-1. what its living leaves need;
-2. what fills its store, up to `root_uptake` per unit and second in all.
+**Drinking** (GM37): once per decision, on the plant's own turn, at the place where it was sown (GE46), for the time since its last one: what its leaves need and what fills its store, up to `root_uptake` per unit. The first root unit's share comes from the four nearest cells by bilinear weights, the others' evenly from the cells their roots reach. On scarce ground the plants therefore drink in the order of their turns, not of their age.
 
-A drying patch therefore thins out from the young fringe while older plants hold on. What a plant draws is held for it until its next decision. The result is deterministic, and both water and energy are booked: after every step, what ground and plants hold has changed by exactly what came in and went out.
+The result is deterministic, and both water and energy are booked: after every step, what ground and plants hold has changed by exactly what came in and went out.
+
+**Rest** (GM38): most turns of a full-grown plant would change nothing. After a decision that did nothing, a plant only checks at its next turns whether its store is nearly full, its water came, and its light, species and size are as that decision found them. While they are, it uses water, makes its upkeep again and ages; otherwise it decides in full on that same turn.
 
 ### 4. Seeds and spawning
 
@@ -145,8 +145,8 @@ Both run after the plant exchange, so a new plant first drinks on the next step.
 ## Rendering
 
 **Pipeline:**
-- WebGL2, one instanced draw of a single baked leaf (`assets/organs/grass_leaf.vat.glb`, a vertex animation over the leaf's age; format in `dev/vat/vat_format.md`), one instance per leaf.
-- Each frame, every leaf is uploaded as one record of 16 floats: shoot base and axis, azimuth, age, size, health, fade, how much older sheaths enclose it, texture variant. The engine writes the records, interpolated between a plant's last two decisions. A small table holds each plant's position, rotation, size, lean and wind.
+- WebGL2, instanced draws of a single baked leaf (`assets/organs/grass_leaf.vat.glb`, a vertex animation over the leaf's age; format in `dev/vat/vat_format.md`), one instance per leaf.
+- A leaf is one record of 28 floats: shoot base and axis, azimuth, birth, size, health before and after the last decision, start of its fading, the older sheaths that enclose it, texture variant. It is written and uploaded only when its plant has its turn (GM36). The leaves lie in one buffer per group of plants that have their turns together (10 at 60 steps per s), with one draw each. A small table, uploaded each frame, holds each plant's position, rotation, size, lean, wind and clock, from which the vertex shader ages and moves the leaves between decisions.
 - The vertex shader blends two stages of the bake by age, applies wilting by health (the leaf dries, droops and shrivels) and the wind. A shoot leans outward as its leaves lose health. The fragment shader blends the variant's healthy and withered image; transparency cuts the outline. A depth buffer orders the leaves; antialiasing is on.
 - Black background, since an unlit floor is black under projection.
 

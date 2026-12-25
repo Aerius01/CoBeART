@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. Ends when the user has tuned both presets with the new model. Decisions are numbered `GM1`, `GM2` and so on.
 
-**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 done and merged; the user looked at it in the app and found nothing off. Phase 3 in progress (measured, in discussion with the user).
+**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 done and merged; the user looked at it in the app and found nothing off. Phase 3 built on `gm-3-foundations`, in gate review.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It describes the model as of Phase 2.
@@ -424,3 +424,17 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
   - A step at 27 to 30 s 3.5 against 4.2 ms, in the 10 s after the lift 2.6 against 3.6; no clear change at 20 to 25 s, none in walking. App window: thread idle 66% (58% before it), script 1.2 ms per frame, 229 fps, at the screen's limit.
   - Two conditions beyond the plan: no rest where the leaves could not make the upkeep, and the extinction must be the same. 22 deliberate breaks are caught. Four older tests now force a full decision.
   - Accepted: the photosynthesis water of a resting plant is an estimate, about 1% too high; a root that became worth building waits until something else wakes the plant.
+- **3.5** `6387743`. Walking step 3.25 to 2.88 ms, most of it from moving dead plants out in runs; standing 3.76 to 3.66. The ground is 25% faster in walking but only 13% in standing (accepted): three quarters of a full standing glade is above the cap, so there is little to skip.
+- **3.4** `8257238`. Garbage per step standing 3.0 to 1.4 MB, walking 3.3 to 1.8 (without 3.5, which takes out another 0.8). Step 2 to 10% faster.
+- **3.4 and 3.5 together:** 352 npm tests, 243 Python tests, flake8 and fitness clean. Bit-identical to `357400e` in 8 runs of 45 s, except that `plants.cells` is no longer padded with empty entries for plants that have not looked up their cells yet. Nothing reads its length.
+
+**The whole phase against its start** (`05f2ff7`; ms per step, charger, same script, 3 alternating pairs):
+
+| | before | after |
+|---|---|---|
+| standing 20 to 25 s | 5.1 | 4.2 |
+| standing 27 to 30 s | 4.9 | 3.4 |
+| standing, 10 s after the lift | 3.9 | 2.5 |
+| walking 15 to 25 s | 3.7 | 2.4 |
+
+App window, full standing glade: 171 to 229 fps (screen limit 240), script per frame 5.1 to 1.2 ms, thread idle 7 to 66%.

@@ -287,6 +287,32 @@ test('the supply is the uptake of the units, or what lies in the cells they reac
   assert.deepEqual(supply(), { supply: 0, supplyOneMore: 0 });
 });
 
+test('a plant is told the supply of the ground as it was before its drink', async () => {
+  // Ground that holds less than the plant asks for, so that its drink leaves none. The horizon is short enough that
+  // the supply, not the inflow, decides what water is worth.
+  const make = async () => {
+    const t = await setup({ grass: { horizon_s: 0.2, root_reach_mm: 0 } });
+    t.add(AT, AT, { seed: 5 });
+    t.state.plants.plant[0].water = 0;
+    t.state.grid.density[0] = t.needOf(0) / 4 / AREA;
+    return t;
+  };
+  const t = await make();
+  const twin = await make();
+  const { sim, state, species, params, scratch } = twin;
+  // The twin takes the same engine step, told of the ground before any drink.
+  state.light.extinction = species.extinction;
+  const [plant] = state.plants.plant;
+  const ground = sim.totalWater(state.grid);
+  const around = {
+    map: state.light, own: scratch.own, place: sim.placeOf(state.plants, 0, params), water: ground,
+    ...sim.supplyOf(state, 0, species),
+  };
+  sim.stepPlant(plant, species, around, sim.engineIntervalS(params.dt));
+  near(t.turn(0), ground, 'drunk', 1e-9);
+  near(t.state.plants.plant[0].prices.water.value, plant.prices.water.value, 'worth of water', 1e-6);
+});
+
 test('on a trickle that pays one plant, the one whose turn follows the longer wait lives and the other starves',
   async () => {
     // Roots that reach no further than their own cell, so that both plants drink from cell 0 alone.

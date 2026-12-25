@@ -257,7 +257,7 @@ export function createPlant(species, seed, paid = null) {
 
 /**
  * What the plant wants from the ground over `dt`: what its leaves need and what fills its reserve, at most its uptake.
- * The glade draws by the same rule in packed form, in `draw` of `sim/plants.mjs`.
+ * The glade asks for this at each of the plant's turns.
  * @param {Plant} plant
  * @param {Species} species
  * @param {number} dt s

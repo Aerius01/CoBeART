@@ -291,9 +291,11 @@ function stepDue(state, params, species, { own, bil }) {
   for (let i = 0; i < state.count; i++) {
     owed[i] += dt;
     if (!isDue(state, i, n)) continue;
+    // The supply is read before the drink, because what is left right after a whole interval's drink understates the
+    // ground.
+    const supply = supplyOf(state, i, species);
     const water = drink(state, i, species, owed[i], bil);
-    // The supply is what the drink left.
-    const around = { map, own, place: placeOf(state.plants, i, params), water, ...supplyOf(state, i, species) };
+    const around = { map, own, place: placeOf(state.plants, i, params), water, ...supply };
     const result = stepPlant(plant[i], species, around, owed[i]);
     books.waterUsed += result.waterUsed;
     books.waterLost += result.waterLost;

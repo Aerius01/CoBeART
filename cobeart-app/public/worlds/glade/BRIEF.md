@@ -116,7 +116,7 @@ A plant stops growing when no project is worth its price: its own leaves and its
 
 The result is deterministic, and both water and energy are booked: after every step, what ground and plants hold has changed by exactly what came in and went out.
 
-**Rest** (GM38): most turns of a full-grown plant would change nothing. After a decision that did nothing, a plant only checks at its next turns whether its store is nearly full, its water came, and its light, species and size are as that decision found them. While they are, it uses water, makes its upkeep again and ages; otherwise it decides in full on that same turn.
+**Rest** (GM38): most turns of a full-grown plant would change nothing. After a decision that did nothing, a plant only checks at its next turns whether its store is nearly full, its water came, and its water price, the gain of one more root, its light, species and size are as that decision found them. While they are, it uses water, makes its upkeep again and ages; otherwise it decides in full on that same turn.
 
 ### 4. Seeds and spawning
 

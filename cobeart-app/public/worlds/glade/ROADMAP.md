@@ -423,7 +423,7 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **3.3** `2d7a034`, 346 tests. Against its base, 3 seeds: plants within 0.7%, leaf area 0.3%, a tenth of the area 0.4%, worst single seed 1.7%; water used by a full glade within 0.6%. Turns rested, standing, per 5 s from 10 s on: 1, 6, 21, 42%, after the lift 61 to 93%; circling walk below 1%.
   - A step at 27 to 30 s 3.5 against 4.2 ms, in the 10 s after the lift 2.6 against 3.6; no clear change at 20 to 25 s, none in walking. App window: thread idle 66% (58% before it), script 1.2 ms per frame, 229 fps, at the screen's limit.
   - Two conditions beyond the plan: no rest where the leaves could not make the upkeep, and the extinction must be the same. 22 deliberate breaks are caught. Four older tests now force a full decision.
-  - Accepted: the photosynthesis water of a resting plant is an estimate, about 1% too high; a root that became worth building waits until something else wakes the plant.
+  - Accepted: the photosynthesis water of a resting plant is an estimate, about 1% too high. The light is compared as a mean over the leaves, within 0.03 of leaf area index, so about 3% of resting plants would act in a full decision, mostly by dropping one leaf.
 - **3.5** `6387743`. Walking step 3.25 to 2.88 ms, most of it from moving dead plants out in runs; standing 3.76 to 3.66. The ground is 25% faster in walking but only 13% in standing (accepted): three quarters of a full standing glade is above the cap, so there is little to skip.
 - **3.4** `8257238`. Garbage per step standing 3.0 to 1.4 MB, walking 3.3 to 1.8 (without 3.5, which takes out another 0.8). Step 2 to 10% faster.
 - **3.4 and 3.5 together:** 352 npm tests, 243 Python tests, flake8 and fitness clean. Bit-identical to `357400e` in 8 runs of 45 s, except that `plants.cells` is no longer padded with empty entries for plants that have not looked up their cells yet. Nothing reads its length.
@@ -438,3 +438,6 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 | walking 15 to 25 s | 3.7 | 2.4 |
 
 App window, full standing glade: 171 to 229 fps (screen limit 240), script per frame 5.1 to 1.2 ms, thread idle 7 to 66%.
+
+**Gate review**
+- **A, round 1:** one defect, in 3.3: a plant that settled on scarce water kept resting when the water came back, and could stay a seedling for good (about 1% of the plants in a walking glade whose foot first hovered). A resting plant now also compares its water price and the gain of one more root, each within 2%, either way. No change in speed or in turns rested while standing. One small item, in 3.1: an emptied leaf group no longer uploads its old buffer. Fixer: own choice Sonnet, script said Opus (reach 0.82), Sonnet used, right at the first try.

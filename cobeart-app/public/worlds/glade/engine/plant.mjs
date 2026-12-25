@@ -167,39 +167,87 @@ export function livingSize({ index: { slots }, values }) {
   return size;
 }
 
-/** @returns {Pick<PlantIndex, 'leaves' | 'slots' | 'starts' | 'youngest'>} the part a leaf's end changes */
-function indexLeaves(shoots) {
-  const leaves = [];
-  const starts = [];
-  for (const shoot of shoots) {
-    const first = leaves.length;
-    for (const leaf of shoot.leaves) if (isAlive(leaf)) leaves.push(leaf);
-    if (leaves.length > first) starts.push(first);
-  }
-  starts.push(leaves.length);
-  const youngest = leaves.map((_, k) => k).sort((a, b) => leaves[b].seq - leaves[a].seq);
-  return { leaves, slots: leaves.map((leaf) => leaf.slot), starts, youngest };
-}
+// A leaf's birth, end and fading change a plant's lists. They are refilled in place, as new ones at every change were
+// half of the garbage of a step.
 
 /** @returns {PlantIndex} */
-function indexPlant(shoots) {
-  const index = { ...indexLeaves(shoots), places: [], projectSlots: [], idle: [], refusedBy: null, appended: false };
+const createIndex = () => ({
+  leaves: [], slots: [], starts: [0], youngest: [], places: [], projectSlots: [], idle: [], refusedBy: null,
+  appended: false,
+});
+
+/**
+ * Refills the part of the index that a leaf's end changes.
+ * @param {Shoot[]} shoots
+ * @param {PlantIndex} index changed in place
+ */
+function indexLeaves(shoots, { leaves, slots, starts, youngest }) {
+  let count = 0;
+  let living = 0;
   for (const shoot of shoots) {
-    for (const symbol of shoot.others) {
-      if (symbol.project) index.places.push(symbol);
-      else index.idle.push({ symbol, shoot });
+    const first = count;
+    for (const leaf of shoot.leaves) {
+      if (!isAlive(leaf)) continue;
+      leaves[count] = leaf;
+      slots[count] = leaf.slot;
+      let k = count;
+      for (; k > 0 && leaves[youngest[k - 1]].seq < leaf.seq; k--) youngest[k] = youngest[k - 1];
+      youngest[k] = count++;
     }
+    if (count > first) starts[living++] = first;
   }
-  index.projectSlots = index.places.map((symbol) => symbol.project.slot);
-  return index;
+  starts[living] = count;
+  starts.length = living + 1;
+  leaves.length = count;
+  slots.length = count;
+  youngest.length = count;
 }
 
-/** Replaces the plant's string and what is derived from it. */
+/**
+ * Refills the whole index, after which every idle place is asked again.
+ * @param {Shoot[]} shoots
+ * @param {PlantIndex} index changed in place
+ */
+function indexPlant(shoots, index) {
+  indexLeaves(shoots, index);
+  const { places, projectSlots, idle } = index;
+  let placed = 0;
+  let waiting = 0;
+  for (const shoot of shoots) {
+    for (const symbol of shoot.others) {
+      if (symbol.project) {
+        places[placed] = symbol;
+        projectSlots[placed++] = symbol.project.slot;
+      } else if (waiting < idle.length) {
+        idle[waiting].symbol = symbol;
+        idle[waiting++].shoot = shoot;
+      } else {
+        idle[waiting++] = { symbol, shoot };
+      }
+    }
+  }
+  places.length = placed;
+  projectSlots.length = placed;
+  idle.length = waiting;
+  index.refusedBy = null;
+  index.appended = false;
+}
+
+/** Keeps in `array` only what `keeps` accepts, in order. */
+function retain(array, keeps) {
+  let count = 0;
+  for (let i = 0; i < array.length; i++) if (keeps(array[i])) array[count++] = array[i];
+  array.length = count;
+}
+
+/** Sets the plant's string and refills what is derived from it. */
 function rewrite(plant, symbols) {
   plant.symbols = symbols;
-  plant.shoots = indexShoots(symbols);
-  plant.leaves = plant.shoots.flatMap((shoot) => shoot.leaves);
-  plant.index = indexPlant(plant.shoots);
+  indexShoots(symbols, plant.shoots);
+  let count = 0;
+  for (const shoot of plant.shoots) for (const leaf of shoot.leaves) plant.leaves[count++] = leaf;
+  plant.leaves.length = count;
+  indexPlant(plant.shoots, plant.index);
   plant.poseStale = true;
 }
 
@@ -262,7 +310,7 @@ export function createPlant(species, seed, paid = null) {
     throw new Error(`createPlant: paid is ${paid}; a seedling of ${species.name} needs at least ${bodyWorth(species)}`);
   }
   const plant = {
-    symbols: [], shoots: [], leaves: [], index: indexPlant([]), water, energy, units: 1,
+    symbols: [], shoots: [], leaves: [], index: createIndex(), water, energy, units: 1,
     rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, inflow: 0, income: 0, need: 0,
     prices: null, mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [],
     rest: { species: null, extinction: 0.5, seed: null, leafShade: 0.5, projectShade: 0.5, size: 0.5,
@@ -301,19 +349,18 @@ export function demand(plant, species, dt) {
 function removeFaded(plant, species) {
   const last = plant.time - species.organs.leaf.fade_s + TIME_TOLERANCE;
   const isFaded = (leaf) => leaf.fadeStart <= last;
-  const faded = plant.leaves.filter(isFaded);
-  if (faded.length === 0) return;
-  const remains = (symbol) => !faded.includes(symbol);
-  const symbols = plant.symbols.filter(remains);
+  if (!plant.leaves.some(isFaded)) return;
+  // Only leaves have a fadeStart.
+  const remains = (symbol) => !(symbol.kind === 'L' && isFaded(symbol));
+  retain(plant.symbols, remains);
   if (plant.shoots.some(({ leaves, others }) => others.length === 0 && leaves.every(isFaded))) {
-    rewrite(plant, dropEmptyShoots(symbols));
+    rewrite(plant, dropEmptyShoots(plant.symbols));
     plant.gone = plant.leaves.length === 0;
     return;
   }
-  plant.symbols = symbols;
-  for (const shoot of plant.shoots) shoot.leaves = shoot.leaves.filter(remains);
-  plant.leaves = plant.leaves.filter(remains);
-  if (plant.index.appended) plant.index = indexPlant(plant.shoots);
+  for (const shoot of plant.shoots) retain(shoot.leaves, remains);
+  retain(plant.leaves, remains);
+  if (plant.index.appended) indexPlant(plant.shoots, plant.index);
   plant.poseStale = true;
 }
 
@@ -513,11 +560,12 @@ function endLeaf(plant, species, map, leaf, removed, books) {
 /** Takes the few symbols `removed` out of the string after leaves have ended. */
 function removeSymbols(plant, removed) {
   if (removed.length > 0) {
-    rewrite(plant, plant.symbols.filter((symbol) => !removed.includes(symbol)));
+    retain(plant.symbols, (symbol) => !removed.includes(symbol));
+    rewrite(plant, plant.symbols);
     return;
   }
-  if (plant.index.appended) plant.index = indexPlant(plant.shoots);
-  else Object.assign(plant.index, indexLeaves(plant.shoots));
+  if (plant.index.appended) indexPlant(plant.shoots, plant.index);
+  else indexLeaves(plant.shoots, plant.index);
   plant.healthStale = true;
 }
 
@@ -607,7 +655,7 @@ function buildOrgans(plant, targets, books) {
   if (finished.length === 0) return;
   const firstSeq = plant.nextSeq;
   for (const { project } of finished) releaseSlot(plant, project.slot);
-  const symbols = [...plant.symbols];
+  const { symbols } = plant;
   for (const symbol of finished) symbols.splice(symbols.indexOf(symbol), 1, ...adopt(plant, symbol.project.symbols));
   rewrite(plant, symbols);
   encloseNewborn(plant, firstSeq);

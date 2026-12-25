@@ -72,10 +72,46 @@ test('the water and the energy books close at every step of a life, and death le
 const sameItems = (actual, expected, message) =>
   assert.ok(actual.length === expected.length && actual.every((item, i) => item === expected[i]), message);
 
+/** The shoots of a string, rebuilt apart from the engine, which refills a plant's own in place. */
+function rebuiltShoots(symbols) {
+  const shoots = [];
+  const open = [];
+  symbols.forEach((symbol, i) => {
+    if (symbol.kind === 'S') {
+      // A top-level S has no bracket to close it, so it replaces whatever was open.
+      if (symbols[i - 1]?.kind !== '[') open.length = 0;
+      shoots.push({ symbol, leaves: [], others: [] });
+      open.push(shoots.at(-1));
+    } else if (symbol.kind === ']') {
+      open.pop();
+    } else if (symbol.kind !== '[') {
+      open.at(-1)[symbol.kind === 'L' ? 'leaves' : 'others'].push(symbol);
+    }
+  });
+  for (const shoot of shoots) shoot.leaves.sort((a, b) => a.seq - b.seq);
+  return shoots;
+}
+
+test('indexShoots refills the shoots it is given, however many they held', async () => {
+  const engine = await loadEngine();
+  const shoot = (seq) => ({ kind: 'S', seq });
+  const leaf = (seq) => ({ kind: 'L', seq });
+  const side = (s, ...rest) => [{ kind: '[' }, shoot(s), ...rest, { kind: ']' }];
+  // A leaf before an older one, and a place that stands between side shoots.
+  const long = [shoot(0), leaf(5), leaf(1), ...side(2, leaf(3), { kind: 'B' }), { kind: 'A' },
+    ...side(6, leaf(7), leaf(8))];
+  const short = [shoot(0), ...side(9, { kind: 'B' }), leaf(10)];
+  const shoots = [];
+  for (const symbols of [long, short, long, [], short]) {
+    assert.equal(engine.indexShoots(symbols, shoots), shoots);
+    assert.deepEqual(shoots, rebuiltShoots(symbols));
+  }
+});
+
 test('after every step of whole lives shoots, leaves and index are what the string gives', async () => {
   const engine = await loadEngine();
   checkEveryStep(engine, (plant, what) => {
-    const shoots = engine.indexShoots(plant.symbols);
+    const shoots = rebuiltShoots(plant.symbols);
     assert.equal(plant.shoots.length, shoots.length, `${what}: shoots`);
     shoots.forEach(({ symbol, leaves, others }, k) => {
       assert.equal(plant.shoots[k].symbol, symbol, `${what}: shoot ${k}`);
@@ -97,6 +133,8 @@ test('after every step of whole lives shoots, leaves and index are what the stri
     const places = others.filter(({ symbol }) => symbol.project).map(({ symbol }) => symbol);
     assert.equal(index.places.length, places.length, `${what}: places`);
     assert.deepEqual(new Set(index.places), new Set(places), `${what}: places`);
+    // Plants pay in this order; only places added since the lists were built stand out of it.
+    if (!index.appended) sameItems(index.places, places, `${what}: order of places`);
     assert.deepEqual(index.projectSlots, index.places.map((symbol) => symbol.project.slot), `${what}: project slots`);
     const idle = others.filter(({ symbol }) => !symbol.project);
     sameItems(index.idle.map(({ symbol }) => symbol), idle.map(({ symbol }) => symbol), `${what}: idle places`);

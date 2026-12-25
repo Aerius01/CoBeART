@@ -46,9 +46,10 @@ export const SHARE_TOLERANCE = 1e-9;
 // Scratch, which carries nothing from one call to the next.
 let candidate = new Int32Array(BLADE_STRIDE);
 let bestCandidate = new Int32Array(BLADE_STRIDE);
-/** One PlantOffer per project. */
+/** One PlantOffer per project; the first `offered` of them are the offers of the last valuation. */
 const offerPool = [];
 const offers = [];
+let offered = 0;
 
 /**
  * @param {Plant} plant
@@ -64,9 +65,12 @@ const addedLight = ({ map, own, place }, blades, at) =>
 function plan(plant, species, around, shoot, build, field) {
   let best = null;
   let bestLight = -Infinity;
+  // Made once, not per candidate: joining strings takes memory.
+  const name = `${field} (${build.action})`;
+  const draw = drawFrom(plant);
   for (let k = 0; k < species.decisions.candidates; k++) {
-    const symbols = build.produce(drawFrom(plant));
-    checkSymbols(species, symbols, `${field} (${build.action})`);
+    const symbols = build.produce(draw);
+    checkSymbols(species, symbols, name);
     const side = symbols.find((s) => s.kind === 'S');
     const leaf = symbols.find((s) => s.kind === 'L');
     const on = side ?? shoot.symbol;
@@ -98,9 +102,10 @@ function offerOf(species, symbol, shoot) {
 
 /** An offer for the project in `slot`, which takes at least `build_s` to pay. Its ratio is left to the caller. */
 function addOffer(values, slot, target, build_s) {
-  if (offers.length === offerPool.length) offerPool.push({ ratio: 0.5, left: 0.5, rate: 0.5, slot: 0, target: null });
-  const offer = offerPool[offers.length];
-  offers.push(offer);
+  if (offered === offerPool.length) offerPool.push({ ratio: 0.5, left: 0.5, rate: 0.5, slot: 0, target: null });
+  const offer = offerPool[offered];
+  // Not push after setting the length to 0, which would give up the array's memory at every valuation.
+  offers[offered++] = offer;
   const cost = values[slot * VALUE_STRIDE + SIZE];
   offer.slot = slot;
   offer.target = target;
@@ -130,15 +135,21 @@ export function startProjects(plant, species, around) {
   startSeed(plant, species);
   const { index } = plant;
   if (index.refusedBy === species) return;
-  index.idle = index.idle.filter(({ symbol, shoot }) => {
+  const { idle } = index;
+  let waiting = 0;
+  for (let i = 0; i < idle.length; i++) {
+    const { symbol, shoot } = idle[i];
     const build = offerOf(species, symbol, shoot);
-    if (build === null) return true;
+    if (build === null) {
+      idle[waiting++] = idle[i];
+      continue;
+    }
     symbol.project = plan(plant, species, around, shoot, build, `rules.${symbol.kind}`);
     index.places.push(symbol);
     index.appended = true;
     index.projectSlots.push(symbol.project.slot);
-    return false;
-  });
+  }
+  idle.length = waiting;
   index.refusedBy = species;
 }
 
@@ -156,7 +167,7 @@ export function valueProjects(plant, species, around, prices) {
   const { phyllochron_s: phyllochron } = species;
   const { flows, reference } = species.organs.leaf;
   const { blades, values, index: { places, projectSlots } } = plant;
-  offers.length = 0;
+  offered = 0;
   let worthy = false;
   /** @type {import('./economy.mjs').PresentValues} */
   let worth;
@@ -186,7 +197,9 @@ export function valueProjects(plant, species, around, prices) {
   }
   const ofRoot = offerOwn(plant, plant.root, ROOT_PHYLLOCHRONS * phyllochron,
     (delay) => rootWorth(species, around, prices, delay), prices);
-  return offerSeed(plant, species, prices) > 1 || ofRoot > 1 || worthy;
+  const ofSeed = offerSeed(plant, species, prices);
+  offers.length = offered;
+  return ofSeed > 1 || ofRoot > 1 || worthy;
 }
 
 /** Offers the seed, whose worth no delay changes, unless there is none or it is ripe. Returns its ratio. */

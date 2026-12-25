@@ -278,6 +278,7 @@ export function checkSeedling(species, symbols) {
 
 const SHOOT_NUMBERS = ['order', 'azimuth', 'splay'];
 const LEAF_NUMBERS = ['rank', 'size', 'azimuth', 'angle_offset', 'scale', 'sheath_m', 'phase', 'variant'];
+const NO_NUMBERS = [];
 
 /**
  * Throws if `symbols`, produced by a build, are not a well-formed piece of a shoot: known kinds, finite parameters,
@@ -319,7 +320,7 @@ export function checkSymbols(species, symbols, field, axiom = false) {
         fail(`produced ${kind}.${param} = ${String(value)}; give a finite value`);
       }
     }
-    const required = kind === 'S' ? SHOOT_NUMBERS : kind === 'L' ? LEAF_NUMBERS : [];
+    const required = kind === 'S' ? SHOOT_NUMBERS : kind === 'L' ? LEAF_NUMBERS : NO_NUMBERS;
     for (const param of required) {
       if (!Number.isFinite(symbol[param])) fail(`produced ${kind} without a finite ${param}`);
     }

@@ -46,31 +46,50 @@ export function speciesSymbolsAfter(symbols, leaf) {
   return symbols.slice(start, end);
 }
 
+// Scratch of indexShoots: the numbers of the open shoots, and how much each shoot holds so far.
+const openShoots = [];
+const leafCounts = [];
+const otherCounts = [];
+
 /**
  * The shoots of a string, in the order of their `S`.
  * @param {PlantSymbol[]} symbols
+ * @param {Shoot[]} [shoots] refilled in place, their arrays too, and returned; a plant keeps its own this way
  * @returns {Shoot[]}
  */
-export function indexShoots(symbols) {
-  const shoots = [];
-  const stack = [];
+export function indexShoots(symbols, shoots = []) {
+  let count = 0;
+  let depth = 0;
   for (let i = 0; i < symbols.length; i++) {
     const symbol = symbols[i];
-    if (symbol.kind === 'S') {
-      const shoot = { symbol, leaves: [], others: [] };
-      shoots.push(shoot);
+    const { kind } = symbol;
+    if (kind === 'S') {
+      if (count === shoots.length) shoots.push({ symbol, leaves: [], others: [] });
+      else shoots[count].symbol = symbol;
       // A top-level S has no bracket to close it, so it replaces whatever was open.
-      if (symbols[i - 1]?.kind !== '[') stack.length = 0;
-      stack.push(shoot);
-    } else if (symbol.kind === ']') {
-      stack.pop();
-    } else if (symbol.kind === 'L') {
-      stack[stack.length - 1].leaves.push(symbol);
-    } else if (symbol.kind !== '[') {
-      stack[stack.length - 1].others.push(symbol);
+      if (symbols[i - 1]?.kind !== '[') depth = 0;
+      leafCounts[count] = 0;
+      otherCounts[count] = 0;
+      openShoots[depth++] = count++;
+    } else if (kind === ']') {
+      depth--;
+    } else if (kind === 'L') {
+      const at = openShoots[depth - 1];
+      const { leaves } = shoots[at];
+      let k = leafCounts[at]++;
+      // In birth order, which a rule that puts its leaf before older ones would not give.
+      for (; k > 0 && leaves[k - 1].seq > symbol.seq; k--) leaves[k] = leaves[k - 1];
+      leaves[k] = symbol;
+    } else if (kind !== '[') {
+      const at = openShoots[depth - 1];
+      shoots[at].others[otherCounts[at]++] = symbol;
     }
   }
-  for (const shoot of shoots) shoot.leaves.sort((a, b) => a.seq - b.seq);
+  shoots.length = count;
+  for (let at = 0; at < count; at++) {
+    shoots[at].leaves.length = leafCounts[at];
+    shoots[at].others.length = otherCounts[at];
+  }
   return shoots;
 }
 

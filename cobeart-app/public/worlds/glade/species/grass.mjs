@@ -178,6 +178,25 @@ function leafWithBud(draw, rank, shoot, leafRise_m) {
   return [leaf, { kind: 'B', rank, azimuth }, { kind: 'A', rank: rank + 1 }];
 }
 
+/** The offer of the bud of rank `rank`: a side shoot `spacing_m` or more from its parent's base. */
+function sideShoot({ rank, azimuth }, ctx, spacing_m, leafRise_m) {
+  return {
+    action: 'side shoot',
+    produce: (draw) => {
+      const azimuth_rad = sideShootAzimuth(draw, rank, azimuth, ctx.shoot);
+      const roundRanks = ctx.shoot.order === 0 ? ROUND_RANKS_MAIN : ROUND_RANKS_SIDE;
+      const distance_m = spacing_m * (1 + ROUND_STEP * Math.floor((rank - 1) / roundRanks));
+      const [x, y, z] = ctx.shoot.base;
+      const shoot = {
+        kind: 'S', order: ctx.shoot.order + 1,
+        base: [x + distance_m * Math.cos(azimuth_rad), y + distance_m * Math.sin(azimuth_rad), z],
+        azimuth: azimuth_rad, splay: SPLAY_RAD + spread(draw, SPLAY_JITTER_RAD),
+      };
+      return [{ kind: '[' }, shoot, ...leafWithBud(draw, 1, shoot, leafRise_m), { kind: ']' }];
+    },
+  };
+}
+
 /**
  * Throws unless `values` holds exactly the GRASS_VALUES keys, each finite, in range and whole where it must be, and a
  * new plant's energy fits its store.
@@ -260,21 +279,9 @@ export function createGrass(values) {
     }),
     rules: {
       A: ({ rank }, ctx) => ({ action: 'leaf', produce: (draw) => leafWithBud(draw, rank, ctx.shoot, leafRise_m) }),
-      B: ({ rank, azimuth }, ctx) => (ctx.newestRank - rank < TILLER_DELAY ? null : {
-        action: 'side shoot',
-        produce: (draw) => {
-          const azimuth_rad = sideShootAzimuth(draw, rank, azimuth, ctx.shoot);
-          const roundRanks = ctx.shoot.order === 0 ? ROUND_RANKS_MAIN : ROUND_RANKS_SIDE;
-          const distance_m = spacing_m * (1 + ROUND_STEP * Math.floor((rank - 1) / roundRanks));
-          const [x, y, z] = ctx.shoot.base;
-          const shoot = {
-            kind: 'S', order: ctx.shoot.order + 1,
-            base: [x + distance_m * Math.cos(azimuth_rad), y + distance_m * Math.sin(azimuth_rad), z],
-            azimuth: azimuth_rad, splay: SPLAY_RAD + spread(draw, SPLAY_JITTER_RAD),
-          };
-          return [{ kind: '[' }, shoot, ...leafWithBud(draw, 1, shoot, leafRise_m), { kind: ']' }];
-        },
-      }),
+      // The offer is made apart: a closure in the rule itself would take memory at every bud that is not yet due, and
+      // buds are asked far more often than they offer.
+      B: (bud, ctx) => (ctx.newestRank - bud.rank < TILLER_DELAY ? null : sideShoot(bud, ctx, spacing_m, leafRise_m)),
     },
   });
 }

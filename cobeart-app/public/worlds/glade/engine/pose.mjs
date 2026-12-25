@@ -1,7 +1,8 @@
-// The renderer's leaf records from a plant (GE3, GE23, GE27, GE38, GM36). A record is written once per step of its
-// plant and holds what its leaf goes through from the state before that step to the state after it; the vertex shader
-// moves along it with the few numbers of writePoseClock, which change every frame. The 28 floats are the layout of
-// render/organ/leaf-layout.mjs. Allocates nothing per leaf.
+// The renderer's leaf records from a plant (GE3, GE23, GE27, GE38, GM36). A record holds what
+// its leaf goes through in the last step of its plant, from the state before that step to the state after it; the
+// vertex shader moves along it with the few numbers of writePoseClock, which change every frame. Of a resting plant
+// (GM38) nothing changes but the time, which the pose clock tells, so its records stay those of its last full step. The
+// 28 floats are the layout of render/organ/leaf-layout.mjs. Allocates nothing per leaf.
 // Reading the leaf objects of thousands of plants costs far more than the arithmetic, so poseLeaves reads the packed
 // copy `plant.pose` of this module.
 
@@ -233,7 +234,7 @@ const fadeAt = (fadeStart, time, fadeSeconds) =>
   (fadeStart === Infinity ? NOT_FADING : (time - fadeStart) / fadeSeconds);
 
 /** Writes at `o` the sheath, birth and fade of the shoot's leaf `k`, or zeros for -1. */
-function writeEncloser(out, o, { pose, clock, time }, first, k, fadeSeconds) {
+function writeEncloser(out, o, { pose, shownClock, time }, first, k, fadeSeconds) {
   if (k < 0) {
     out[o] = 0;
     out[o + 1] = 0;
@@ -242,7 +243,7 @@ function writeEncloser(out, o, { pose, clock, time }, first, k, fadeSeconds) {
   }
   const p = first + k * LEAF_STRIDE;
   out[o] = pose[p + LEAF_SHEATH];
-  out[o + 1] = pose[p + LEAF_BIRTH] - clock;
+  out[o + 1] = pose[p + LEAF_BIRTH] - shownClock;
   out[o + 2] = fadeAt(pose[p + LEAF_FADE_START], time, fadeSeconds);
 }
 
@@ -250,7 +251,7 @@ function writeEncloser(out, o, { pose, clock, time }, first, k, fadeSeconds) {
  * Writes the enclosing leaves of a shoot of sound, full-grown leaves, where the longest older sheath encloses all the
  * way.
  */
-function encloseStill({ pose, clock }, first, leafCount, out, o) {
+function encloseStill({ pose, shownClock }, first, leafCount, out, o) {
   let longest = first;
   for (let k = 0, p = first; k < leafCount; k++, p += LEAF_STRIDE, o += LEAF_FLOATS) {
     for (let i = o + ENCLOSERS; i < o + LEAF_FLOATS; i++) out[i] = 0;
@@ -259,7 +260,7 @@ function encloseStill({ pose, clock }, first, leafCount, out, o) {
       continue;
     }
     out[o + ENCLOSERS] = pose[longest + LEAF_SHEATH];
-    out[o + ENCLOSERS + 1] = pose[longest + LEAF_BIRTH] - clock;
+    out[o + ENCLOSERS + 1] = pose[longest + LEAF_BIRTH] - shownClock;
     out[o + ENCLOSERS + 2] = NOT_FADING;
   }
 }
@@ -277,10 +278,10 @@ function encloseMoving(plant, first, leafCount, fadeSeconds, out, o) {
 
 /**
  * Writes every leaf of the plant, shoot by shoot in birth order, over the last step. Births are relative to the plant's
- * clock after that step, so that they stay exact in float32 at any age; writePoseClock counts from the same moment. Of
- * the older leaves whose sheaths hold a blade up, a record has the one that does so the most before the step, the one
- * that does so after it and one that does so in between. A leaf the step built is born at its end and stays hidden
- * until then.
+ * `shownClock`, so that they stay exact in float32 at any age; writePoseClock counts from the same moment. Of the
+ * older leaves whose sheaths hold a blade up, a record has the one that does so the most before the step, the one that
+ * does so after it and one that does so in between. A leaf the step built is born at its end and stays hidden until
+ * then.
  * @param {import('./plant.mjs').Plant} plant
  * @param {import('./species.mjs').Species} species
  * @param {number} row the plant's row in the plant table
@@ -292,7 +293,7 @@ export function poseLeaves(plant, species, row, out, index) {
   const { fade_s: fadeSeconds, reference: { sheath_m: referenceSheath, elongation_age: elongationAge } } =
     species.organs.leaf;
   const lean = (species.shoot_lean_deg * Math.PI) / 180;
-  const { pose, clock, time } = plant;
+  const { pose, clock, shownClock, time } = plant;
   const last = index + plant.leaves.length;
   if (last * LEAF_FLOATS > out.length) {
     throw new Error(`poseLeaves: record ${last - 1} does not fit ${out.length} floats; allocate ` +
@@ -332,7 +333,7 @@ export function poseLeaves(plant, species, row, out, index) {
       out[o + 3] = scale;
       out[o + 4] = pose[p + LEAF_AZIMUTH];
       out[o + 5] = pose[p + LEAF_ANGLE_OFFSET];
-      out[o + 6] = pose[p + LEAF_BIRTH] - clock;
+      out[o + 6] = pose[p + LEAF_BIRTH] - shownClock;
       out[o + 7] = pose[p + LEAF_SHEATH] - scale * referenceSheath;
       out[o + 8] = pose[shoot + SHOOT_AZIMUTH];
       out[o + 9] = outwardBefore;
@@ -351,17 +352,18 @@ export function poseLeaves(plant, species, row, out, index) {
 }
 
 /**
- * Writes the three numbers that place all of a plant's records within the step they hold: its clock (P) and its fade
- * clock (shares of fade_s), both counted from the end of the step, and between them `alpha`.
+ * Writes the three numbers that place all of a plant's records within its last step: its clock (P), counted from
+ * `shownClock`, `alpha`, and its fade clock (shares of fade_s), counted from the end of the step.
+ * @param {number} sinceShown P, how far the plant's clock has come since `shownClock`: 0 unless it rests
  * @param {number} clockStep P, how far the step moved the plant's clock (`lastClock`)
  * @param {number} fadeStep how much a leaf fades in that step (`lastDt` over fade_s)
  * @param {number} alpha in [0, 1], from the state before the step (0) to the state after it (1)
  * @param {Float32Array} out
  * @param {number} o
  */
-export function writePoseClock(clockStep, fadeStep, alpha, out, o) {
+export function writePoseClock(sinceShown, clockStep, fadeStep, alpha, out, o) {
   if (!(alpha >= 0 && alpha <= 1)) throw new Error(`writePoseClock: alpha is ${alpha}; give a number from 0 to 1`);
-  out[o] = (alpha - 1) * clockStep;
+  out[o] = sinceShown + (alpha - 1) * clockStep;
   out[o + 1] = alpha;
   out[o + 2] = (alpha - 1) * fadeStep;
 }

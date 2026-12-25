@@ -14,7 +14,9 @@ const load = async () => ({
 
 const MAX_TEXTURE = 4096;
 const WIND = { wind_speed_mps: 5, wind_direction_deg: 30, gust_mps: 4 };
-const KEPT = ['rotation', 'scale', 'freq', 'leanX', 'leanY', 'velX', 'velY', 'lastClock', 'lastDt'];
+const KEPT = ['rotation', 'scale', 'freq', 'leanX', 'leanY', 'velX', 'velY'];
+/** What the field keeps of a plant's records, by its table row. */
+const SHOWN = ['first', 'count', 'shownClock', 'top', 'sinceShown', 'lastClock', 'lastDt'];
 
 /** What syncGrassField reads of a pool, one plant per id; position, seed, rotation and size follow the id. */
 const pool = (ids) => ({
@@ -26,7 +28,10 @@ const pool = (ids) => ({
   sizeUnit: Float32Array.from(ids, (id) => ((0.37 * id) % 2) - 1),
 });
 
-const slot = (field, i) => Object.fromEntries(KEPT.map((key) => [key, field[key][i]]));
+const slot = (field, i) => Object.fromEntries([
+  ...KEPT.map((key) => [key, field[key][i]]),
+  ...SHOWN.map((key) => [key, field.shown[key][field.row[i]]]),
+]);
 
 const blow = (field, stepGrassWind, frames) => {
   for (let k = 0; k < frames; k++) stepGrassWind(field, WIND, true, 1 / 60);
@@ -51,8 +56,7 @@ test('a plant keeps its rotation, size, lean and record step when an older plant
   syncGrassField(field, pool([0, 1, 2]), 3, 0.2);
   blow(field, stepGrassWind, 30);
   // Packing sets these; by hand here, so that every plant has its own.
-  field.lastClock.set([0.25, 0.5, 0.75]);
-  field.lastDt.set([0.125, 0.25, 0.5]);
+  SHOWN.forEach((key, k) => field.shown[key].set([k + 1, k + 2, k + 3]));
   const before = [slot(field, 1), slot(field, 2)];
   assert.notEqual(before[0].leanX, 0);
   assert.notEqual(before[0].leanX, before[1].leanX);
@@ -122,6 +126,7 @@ test('growing past the capacity keeps every plant', async () => {
   const initial = field.capacity;
   syncGrassField(field, pool([0, 1]), 2, 0.2);
   blow(field, stepGrassWind, 20);
+  SHOWN.forEach((key, k) => field.shown[key].set([k + 1, k + 2]));
   const before = [slot(field, 0), slot(field, 1)];
   const rows = Array.from({ length: initial + 10 }, (_, id) => id);
   syncGrassField(field, pool(rows), rows.length, 0.2);
@@ -442,6 +447,82 @@ test('through a random run of frames the leaves are always those of a full rewri
     assert.ok(Object.values(seen).every((n) => n > 1), JSON.stringify(seen));
   });
 
+test('in a standing glade the records that resting plants keep are those of a full rewrite, whatever happens to others',
+  async () => {
+    const api = await load();
+    const sim = await loadSim();
+    const random = api.mulberry32(9);
+    const arena = { x: [0, 1000], y: [0, 1000], z: [0, 2500] };
+    let params = sim.PRESETS.standing;
+    let species = sim.createGrass(params.grass);
+    let { state, scratch } = sim.resetState(params, arena);
+    const field = api.createGrassField(MAX_TEXTURE);
+    const switchTo = (preset) => {
+      params = sim.switchedParams(sim.PRESETS[preset], params);
+      species = sim.createGrass(params.grass);
+    };
+    const events = {
+      2100: () => switchTo('walking'),
+      2200: () => switchTo('standing'),
+      2700: () => { params = { ...params, grass: { ...params.grass, extinction: 1.2 * params.grass.extinction } }; },
+      2701: () => { species = sim.createGrass(params.grass); },
+      // Another dt with the same turns, then with others.
+      3000: () => { params = { ...params, dt: 1 / 58 }; },
+      3200: () => { params = { ...params, dt: 1 / 40 }; },
+      3500: () => { params = { ...params, plant_scale: 1.2 * params.plant_scale }; },
+      4400: () => {
+        ({ state, scratch } = sim.resetState(params, arena));
+        api.clearGrassField(field);
+      },
+    };
+    const seen = { kept: 0, moved: 0, woken: 0, severalTurns: 0, longest: 0 };
+    let last = new Map();
+    for (let frame = 0; frame < 5000; frame++) {
+      events[frame]?.();
+      const steps = frame % 400 === 399 ? 25 : random() < 0.1 ? 0 : 1 + (random() < 0.1);
+      // The foot leaves towards the end, so that the glade dies back.
+      const foot = frame < 3800 || frame > 4400 ? { x: 500, y: 500, z: 100 } : null;
+      for (let k = 0; k < steps; k++) sim.step(state, foot, params, species, scratch);
+      api.syncGrassField(field, state.plants, state.count, params.size_jitter);
+      api.stepGrassWind(field, WIND, frame % 1000 < 100, 1 / 60);
+      const buffers = field.groups.map((group) => [group.records, group.version]);
+      pack(api, sim, field, state, species, params.dt, params.plant_scale);
+      field.groups.forEach(({ records, version }, g) => {
+        if (buffers[g]?.[0] !== records) assert.notEqual(version, buffers[g]?.[1], `frame ${frame}: buffer of group ${g}`);
+      });
+      const now = new Map();
+      for (let i = 0; i < state.count; i++) {
+        const { clock, shownClock } = state.plants.plant[i];
+        const id = state.plants.id[i];
+        const first = field.shown.first[field.row[i]];
+        now.set(id, { clock, shownClock, first });
+        const before = last.get(id);
+        if (!before || clock === before.clock) continue;
+        if (shownClock === before.shownClock) {
+          seen.kept++;
+          seen.moved += first !== before.first;
+          seen.severalTurns += steps > 20;
+          seen.longest = Math.max(seen.longest, clock - shownClock);
+        } else seen.woken += before.clock > before.shownClock;
+      }
+      last = now;
+      if (frame % 9 > 0 && !(frame - 1 in events) && !(frame in events)) continue;
+
+      const whole = api.createGrassField(MAX_TEXTURE);
+      api.syncGrassField(whole, state.plants, state.count, params.size_jitter);
+      pack(api, sim, whole, state, species, params.dt, params.plant_scale);
+      const [got, want] = [field, whole].map((f) => drawnLeaves(api, f));
+      const bare = (leaves) => leaves.map((leaf) => leaf.toSpliced(ROW, 1));
+      for (const [id, leaves] of want) assert.deepEqual(bare(got.get(id)), bare(leaves), `frame ${frame}: plant ${id}`);
+      assert.deepEqual([field.leafCount, field.heightMm], [whole.leafCount, whole.heightMm], `frame ${frame}`);
+      if (frame % 90 === 0) {
+        assertDrawn(api, field, state, species, sim.engineIntervalS(params.dt), `frame ${frame}`);
+        assertPlaces(api, field, state, params.plant_scale);
+      }
+    }
+    assert.ok(Object.values(seen).every((n) => n > 20), JSON.stringify(seen));
+  });
+
 /** A simulation state with `n` grown plants, synced into a field whose wind has blown. */
 const grown = async (n) => {
   const api = await load();
@@ -490,6 +571,39 @@ test('a plant keeps its table row and its lean there after older plants are remo
   assert.ok(before.every(([row, lean]) => row > 1 && lean !== 0));
 });
 
+test('a plant that takes over a table row shows its own leaves, although its clock stands where the dead one\'s did',
+  async () => {
+    const t = await grown(11);
+    const { plants } = t.state;
+    // Plants 0 and 10 have their turns together and are equally old.
+    const only = (i) => Object.fromEntries(['id', 'x', 'y', 'seed', 'rotation', 'sizeUnit', 'plant', 'owed']
+      .map((key) => [key, plants[key].slice(i, i + 1)]));
+    assert.equal(plants.plant[0].shownClock, plants.plant[10].shownClock);
+    const show = (field, i, tick) => {
+      const state = { ...t.state, plants: only(i), count: 1, tick };
+      t.api.syncGrassField(field, state.plants, 1, 0.2);
+      pack(t.api, t.sim, field, state, t.species, t.params.dt, 2);
+      return drawnLeaves(t.api, field);
+    };
+    const old = show(t.field, 0, t.state.tick).get(0);
+    const got = show(t.field, 10, t.state.tick + 10).get(10);
+    assert.equal(t.field.row[0], 0);
+    assert.deepEqual(got, show(t.api.createGrassField(MAX_TEXTURE), 10, t.state.tick).get(10));
+    assert.notDeepEqual(got, old);
+  });
+
+test('records that are kept find room in a spare buffer smaller than their group', async () => {
+  // One plant per group.
+  const t = await grown(10);
+  t.pack();
+  const before = drawnLeaves(t.api, t.field);
+  t.field.spare = new Float32Array(t.api.LEAF_FLOATS);
+  // Every group has had its turn, but no plant has decided anything.
+  pack(t.api, t.sim, t.field, { ...t.state, tick: t.state.tick + 10 }, t.species, t.params.dt, 2);
+  assert.deepEqual(drawnLeaves(t.api, t.field), before);
+  assert.ok(before.get(0).length > 2, `${before.get(0).length} leaves`);
+});
+
 test('plant_scale and size_jitter act at once, without a leaf written', async () => {
   const t = await grown(3);
   t.pack();
@@ -513,11 +627,12 @@ const leafHeights = ({ api, species, field, state }, plantScale) => {
   for (const { records, leafCount } of field.groups) {
     for (let o = 0; o < leafCount * api.LEAF_FLOATS; o += api.LEAF_FLOATS) {
       const i = field.row.indexOf(records[o + 19]);
-      const { lastClock, lastDt } = state.plants.plant[i];
+      const { clock, shownClock, lastClock, lastDt } = state.plants.plant[i];
       const mm = (metres) => metres * 1000 * plantScale * field.scale[i];
       for (const alpha of [0, 0.25, 0.5, 0.75, 1]) {
         const back = alpha - 1;
-        const leaf = shaderLeaf(records, o, [back * lastClock, alpha, (back * lastDt) / species.organs.leaf.fade_s]);
+        const leaf = shaderLeaf(records, o,
+          [clock - shownClock + back * lastClock, alpha, (back * lastDt) / species.organs.leaf.fade_s]);
         if (!leaf) continue;
         const t = Math.min(1, leaf[7] / full);
         const extension = t * t * (3 - 2 * t);
@@ -590,7 +705,7 @@ test('the height bound counts a raised base and a blade held up by an older, lon
   const leaves = [leaf(0, 0.2, 1), leaf(1, 1, 0.1)];
   const plant = {
     shoots: [{ symbol: { base: [0, 0, 0.5], azimuth: 0, splay: 0 }, leaves }], leaves,
-    clock: 10, lastClock: 0, time: 1, lastDt: 0.1, pose: new Float64Array(0),
+    clock: 10, shownClock: 10, lastClock: 0, time: 1, lastDt: 0.1, pose: new Float64Array(0),
   };
   api.snapshotPose(plant);
   const plants = { ...pool([0]), plant: [plant], owed: [1] };

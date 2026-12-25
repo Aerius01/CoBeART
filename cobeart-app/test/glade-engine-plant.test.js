@@ -1135,7 +1135,14 @@ test('a resting turn books the water and upkeep, keeps the store and moves the c
       assert.deepEqual(bed.map.shade, shade);
       assert.equal(plant.clock, twin.plant.clock);
       assert.equal(engine.plantString(plant), engine.plantString(twin.plant));
-      assert.deepEqual(records(engine, plant, species), records(twin.engine, twin.plant, twin.species), 'pose');
+      const drawn = records(twin.engine, twin.plant, twin.species);
+      const own = records(engine, plant, species);
+      assert.equal(own.length, drawn.length);
+      own.forEach((v, i) => {
+        // The ages of the resting plant are summed from two numbers, each rounded to float32.
+        const most = i % 16 === 7 ? 2.5e-7 * drawn[i] : 0;
+        assert.ok(Math.abs(v - drawn[i]) <= most, `pose: slot ${i} is ${v}, not ${drawn[i]}`);
+      });
     }
   });
 
@@ -1247,6 +1254,30 @@ test('a resting plant that skips the sums of its shade decides on the same turns
       assert.deepEqual(one.bed.map.shade, twin.bed.map.shade);
     }
   });
+
+test('a resting plant watches the tiles of its leaves and those of its projects', async () => {
+  const engine = await loadEngine();
+  const species = makeSpecies({ seedWater: 0.1 });
+  const seen = { leavesAlone: 0, projectsAlone: 0 };
+  for (let k = 0; k < 60; k++) {
+    const place = { x: (5 * k) % 200, y: (37 * k) % 200 };
+    const { plant, bed } = sow(engine, species, SEEDS[k % SEEDS.length]);
+    Object.assign(bed.place, place);
+    run(engine, plant, species, bed, 60);
+    assert.ok(plant.rest.species, 'the plant rests');
+    const boxOf = (slots) => {
+      const columns = slots.flatMap((slot) => [0, 1, 2, 3].map((i) => Math.floor(plant.blades[slot * 8 + i] / 25)));
+      const [xs, ys] = [columns.map((c) => Math.floor((c % 40) / 8)), columns.map((c) => Math.floor(c / 40 / 8))];
+      return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    };
+    const { slots, projectSlots } = plant.index;
+    const [leaves, projects, all] = [slots, projectSlots, [...slots, ...projectSlots]].map(boxOf);
+    assert.deepEqual(plant.rest.tiles, all, `at ${place.x}, ${place.y} mm`);
+    seen.leavesAlone += JSON.stringify(projects) !== JSON.stringify(all);
+    seen.projectsAlone += JSON.stringify(leaves) !== JSON.stringify(all);
+  }
+  assert.ok(Object.values(seen).every((n) => n > 0), JSON.stringify(seen));
+});
 
 test('the shade above the projects and above the leaves each count on their own', async () => {
   for (const [own, other] of [['slots', 'projectSlots'], ['projectSlots', 'slots']]) {

@@ -103,6 +103,8 @@ const DRINK_TOLERANCE = 1e-6;
  * @property {number} clock age in phyllochrons: the sum of dt / phyllochron_s of its steps. A leaf's `birth` is on it,
  *   so stepping with another phyllochron_s does not re-age the leaves.
  * @property {number} lastClock what the last step added to `clock`, for posing
+ * @property {number} shownClock `clock` after the last full decision, from which the births in its leaf records count.
+ *   A resting turn leaves it: nothing in the records changes but the time since
  * @property {boolean} dead no living leaf
  * @property {boolean} gone dead and its last leaf removed
  * @property {Uint32Array} rng
@@ -243,7 +245,7 @@ export function createPlant(species, seed, paid = null) {
     rest: { species: null, extinction: 0.5, seed: null, leafShade: 0.5, projectShade: 0.5, size: 0.5,
       photoWater: 0.5, waterValue: 0.5, rootGain: 0.5, tiles: { x0: 0, x1: -1, y0: 0, y1: -1 }, lightSeen: 0 },
     settled: false, restless: false, poseStale: true, healthStale: false, time: 0, lastDt: 0, clock: 0, lastClock: 0,
-    dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
+    shownClock: 0, dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
   };
   const offer = species.axiom(drawFrom(plant));
   checkBuild(species, offer, 'axiom');
@@ -787,6 +789,7 @@ export function stepPlant(plant, species, around, dt) {
     live(plant, species, around, dt, books);
   }
   updatePose(plant);
+  plant.shownClock = plant.clock;
   return books;
 }
 

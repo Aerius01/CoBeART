@@ -61,7 +61,8 @@ function posedLeaves(engine, plant, species, alpha, row, out, index) {
   const records = new Float32Array(RECORD_FLOATS * plant.leaves.length);
   const clock = new Float32Array(3);
   engine.poseLeaves(plant, species, row, records, 0);
-  engine.writePoseClock(plant.lastClock, plant.lastDt / species.organs.leaf.fade_s, alpha, clock, 0);
+  engine.writePoseClock(plant.clock - plant.shownClock, plant.lastClock, plant.lastDt / species.organs.leaf.fade_s,
+    alpha, clock, 0);
   let next = index;
   for (let o = 0; o < records.length; o += RECORD_FLOATS) {
     const leaf = shaderLeaf(records, o, clock);

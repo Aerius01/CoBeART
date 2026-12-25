@@ -97,7 +97,7 @@ test('poseLeaves refuses records that do not fit, and the pose clock an alpha ou
   assert.ok(out.subarray(0, 28).every((v) => v === -9));
   assert.deepEqual([out[28 + 19], out[56 + 19]], [7, 7]);
   for (const alpha of [-0.1, 1.1, NaN]) {
-    assert.throws(() => engine.writePoseClock(1, 1, alpha, out, 0), new RegExp(`alpha is ${alpha}`));
+    assert.throws(() => engine.writePoseClock(0, 1, 1, alpha, out, 0), new RegExp(`alpha is ${alpha}`));
   }
 });
 

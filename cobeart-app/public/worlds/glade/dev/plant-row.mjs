@@ -183,8 +183,8 @@ export const rowLeafCount = (row) => row.plants.reduce((sum, { plant }) => sum +
 export function poseRow(row, species, out, table) {
   return row.plants.reduce((index, entry, i) => {
     const { plant } = entry;
-    writePoseClock(plant.lastClock, plant.lastDt / species.organs.leaf.fade_s, alphaOf(row, entry), table,
-      i * PLANT_FLOATS + PLANT_CLOCK);
+    writePoseClock(plant.clock - plant.shownClock, plant.lastClock, plant.lastDt / species.organs.leaf.fade_s,
+      alphaOf(row, entry), table, i * PLANT_FLOATS + PLANT_CLOCK);
     return poseLeaves(plant, species, i, out, index);
   }, 0);
 }

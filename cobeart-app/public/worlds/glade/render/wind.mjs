@@ -130,6 +130,37 @@ export function gustAt(p, x, y, gustX, gustY) {
  */
 
 /**
+ * Moves the gust pattern downwind by the travel of `dt`. Step by step, so that a new direction bends its path from here
+ * on instead of turning the travel so far. Mutates the field's gust offset.
+ * @param {Pick<PlantField, 'gustX' | 'gustY'>} field
+ * @param {Pick<WindParams, 'direction_deg' | 'gust_travel_mps'>} p
+ * @param {number} dt s
+ */
+export function moveGusts(field, p, dt) {
+  const direction = p.direction_deg * Math.PI / 180;
+  const travel = p.gust_travel_mps * 1000 * dt;
+  field.gustX += Math.cos(direction) * travel;
+  field.gustY += Math.sin(direction) * travel;
+}
+
+/** Lean (rad) and lean velocity (rad/s) up to which a plant counts as upright and still: far below a pixel. */
+const STILL = 1e-5;
+
+/**
+ * Sets every plant upright and still if none leans or moves by more than STILL. Otherwise changes nothing.
+ * @param {PlantField} field
+ * @returns {boolean} whether it did
+ */
+export function settlePlants({ count, leanX, leanY, velX, velY }) {
+  const motion = [leanX, leanY, velX, velY];
+  for (const values of motion) {
+    for (let i = 0; i < count; i++) if (!(Math.abs(values[i]) <= STILL)) return false;
+  }
+  for (const values of motion) values.fill(0, 0, count);
+  return true;
+}
+
+/**
  * Moves the gust pattern downwind, samples the wind at every plant and steps its lean spring (semi-implicit Euler).
  * Taller plants lean further and sway slower. Mutates the field's gust offset and lean, velocity and wind arrays.
  * @param {PlantField} field
@@ -137,13 +168,10 @@ export function gustAt(p, x, y, gustX, gustY) {
  * @param {number} dt s
  */
 export function stepPlants(field, p, dt) {
-  // Accumulated step by step, so a new direction bends the path from here on instead of rotating the travel so far.
+  moveGusts(field, p, dt);
   const direction = p.direction_deg * Math.PI / 180;
-  const travel = p.gust_travel_mps * 1000 * dt;
   const dx = Math.cos(direction);
   const dy = Math.sin(direction);
-  field.gustX += dx * travel;
-  field.gustY += dy * travel;
   const maxLean = p.max_lean_deg * Math.PI / 180;
   const limit = 1.25 * maxLean;
   for (let i = 0; i < field.count; i++) {

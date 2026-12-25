@@ -246,12 +246,6 @@ function writeEncloser(out, o, { pose, clock, time }, first, k, fadeSeconds) {
   out[o + 2] = fadeAt(pose[p + LEAF_FADE_START], time, fadeSeconds);
 }
 
-/** Whether a leaf of the shoot read into the moments has another encloser after the step than before it. */
-function changesEncloser(leafCount) {
-  for (let k = 1; k < leafCount; k++) if (encloserAt(moments[BEFORE], k) !== encloserAt(moments[AFTER], k)) return true;
-  return false;
-}
-
 /**
  * Writes the enclosing leaves of a shoot of sound, full-grown leaves, where the longest older sheath encloses all the
  * way.
@@ -267,14 +261,6 @@ function encloseStill({ pose, clock }, first, leafCount, out, o) {
     out[o + ENCLOSERS] = pose[longest + LEAF_SHEATH];
     out[o + ENCLOSERS + 1] = pose[longest + LEAF_BIRTH] - clock;
     out[o + ENCLOSERS + 2] = NOT_FADING;
-  }
-}
-
-/** Writes the enclosing leaves of a sound shoot in which each leaf has the same one before and after the step. */
-function encloseSteady(plant, first, leafCount, fadeSeconds, out, o) {
-  for (let k = 0; k < leafCount; k++, o += LEAF_FLOATS) {
-    for (let i = o + ENCLOSERS; i < o + LEAF_FLOATS; i++) out[i] = 0;
-    writeEncloser(out, o + ENCLOSERS, plant, first, encloserAt(moments[AFTER], k), fadeSeconds);
   }
 }
 
@@ -330,16 +316,8 @@ export function poseLeaves(plant, species, row, out, index) {
       encloseStill(plant, first, leafCount, out, o);
     } else {
       reserveScratch(leafCount);
-      readMoment(moments[BEFORE], plant, first, leafCount, elongationAge, fadeSeconds);
-      readMoment(moments[AFTER], plant, first, leafCount, elongationAge, fadeSeconds);
-      if (!sound || changesEncloser(leafCount)) {
-        for (let m = BEFORE + 1; m < AFTER; m++) {
-          readMoment(moments[m], plant, first, leafCount, elongationAge, fadeSeconds);
-        }
-        encloseMoving(plant, first, leafCount, fadeSeconds, out, o);
-      } else {
-        encloseSteady(plant, first, leafCount, fadeSeconds, out, o);
-      }
+      for (const moment of moments) readMoment(moment, plant, first, leafCount, elongationAge, fadeSeconds);
+      encloseMoving(plant, first, leafCount, fadeSeconds, out, o);
     }
     if (!sound) {
       outwardBefore = outwardAt(splay, lean, healthAt(moments[BEFORE], plant, first, leafCount));

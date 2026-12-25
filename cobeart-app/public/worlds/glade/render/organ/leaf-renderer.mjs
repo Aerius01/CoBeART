@@ -38,7 +38,7 @@ import {
  * @typedef {object} LeafRenderer
  * @property {number} vertexCount per leaf
  * @property {number} variantCount
- * @property {(table: PlantTable) => void} setPlants uploads the plant table
+ * @property {(table: PlantTable) => void} setPlants uploads the used rows of the plant table
  * @property {(groups: readonly LeafGroup[]) => void} setLeaves makes these the groups drawn and uploads those whose
  *   version is not the one uploaded for their place in the list
  * @property {(uniforms: ViewWindUniforms) => void} draw one instanced draw per group; binds its state,
@@ -197,7 +197,8 @@ export function createLeafRenderer(gl, vat, textures) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, table.width, table.rows, 0, gl.RGBA, gl.FLOAT, table.data);
         plantSize = size;
       } else {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, table.width, table.rows, gl.RGBA, gl.FLOAT, table.data);
+        const usedRows = Math.ceil(table.used / table.plantsPerRow);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, table.width, usedRows, gl.RGBA, gl.FLOAT, table.data);
       }
       plantsPerRow = table.plantsPerRow;
     },

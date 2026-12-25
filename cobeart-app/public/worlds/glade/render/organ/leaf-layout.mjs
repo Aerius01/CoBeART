@@ -174,7 +174,8 @@ export function writeLeaf(out, index, leaf, plant, variant, limits) {
  * The plant table: plant i starts at float i * PLANT_FLOATS of `data`, which is at texel
  * (PLANT_TEXELS * (i % plantsPerRow), floor(i / plantsPerRow)) of a `width` x `rows` RGBA32F texture.
  * @typedef {object} PlantTable
- * @property {number} count plants
+ * @property {number} count plants it has room for
+ * @property {number} used plants 0 to used - 1 are drawn: the renderer uploads no texture row after theirs
  * @property {number} plantsPerRow
  * @property {number} width texels
  * @property {number} rows
@@ -182,7 +183,7 @@ export function writeLeaf(out, index, leaf, plant, variant, limits) {
  */
 
 /**
- * An empty (zeroed) plant table for `count` plants under the texture size limit.
+ * A zeroed plant table for `count` plants, all of them drawn, under the texture size limit.
  * @param {number} count
  * @param {number} maxSize MAX_TEXTURE_SIZE
  * @returns {PlantTable}
@@ -195,5 +196,5 @@ export function createPlantTable(count, maxSize) {
     throw new Error(`plant table: ${count} plants do not fit a texture of MAX_TEXTURE_SIZE ${maxSize}; draw fewer plants`);
   }
   const width = plantsPerRow * PLANT_TEXELS;
-  return { count, plantsPerRow, width, rows, data: new Float32Array(width * rows * 4) };
+  return { count, used: count, plantsPerRow, width, rows, data: new Float32Array(width * rows * 4) };
 }

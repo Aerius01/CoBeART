@@ -20,16 +20,43 @@ function fakeGl(calls) {
   });
 }
 
-test('a group emptied of its leaves uploads and draws nothing, and a group uploads once per version', async () => {
+/** A leaf renderer of the committed bake on a context that records its calls in `calls`. */
+async function createRecorded(calls) {
   const { parseVat } = await import('../public/worlds/glade/render/vat.mjs');
   const { createLeafRenderer } = await import('../public/worlds/glade/render/organ/leaf-renderer.mjs');
-  const { LEAF_FLOATS } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
   const bytes = readFileSync(path.join(ORGANS, 'grass_leaf.vat.glb'));
   const vat = parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
   const { variants } = JSON.parse(readFileSync(path.join(ORGANS, 'grass_leaf/variants.json'), 'utf8'));
+  return createLeafRenderer(fakeGl(calls), vat, { variants, size: [1, 1], images: [] });
+}
+
+test('the plant table is uploaded whole when its size is new, then only the texture rows in use', async () => {
+  const { createPlantTable } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
   const calls = [];
-  const renderer = createLeafRenderer(fakeGl(calls), vat, { variants, size: [1, 1], images: [] });
-  renderer.setPlants({ width: 4, rows: 1, plantsPerRow: 1, data: new Float32Array(16) });
+  const renderer = await createRecorded(calls);
+  // Two plants per texture row.
+  const show = (table) => {
+    calls.length = 0;
+    renderer.setPlants(table);
+    return calls.filter(([name]) => /^tex(Sub)?Image2D$/.test(name))
+      .map((call) => (call[0] === 'texImage2D' ? ['whole', call[5]] : ['rows', call[6]]));
+  };
+  const table = createPlantTable(8, 6);
+  assert.deepEqual([table.plantsPerRow, table.rows, table.used], [2, 4, 8]);
+  assert.deepEqual(show({ ...table, used: 1 }), [['whole', 4]]);
+  for (const [used, rows] of [[0, 0], [1, 1], [2, 1], [3, 2], [8, 4]]) {
+    assert.deepEqual(show({ ...table, used }), [['rows', rows]], `${used} plants`);
+  }
+  const grown = createPlantTable(16, 8);
+  assert.deepEqual(show({ ...grown, used: 9 }), [['whole', 8]]);
+  assert.deepEqual(show({ ...grown, used: 9 }), [['rows', 5]]);
+});
+
+test('a group emptied of its leaves uploads and draws nothing, and a group uploads once per version', async () => {
+  const { LEAF_FLOATS } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
+  const calls = [];
+  const renderer = await createRecorded(calls);
+  renderer.setPlants({ width: 4, rows: 1, used: 1, plantsPerRow: 1, data: new Float32Array(16) });
   const records = new Float32Array(3 * LEAF_FLOATS);
   const show = (leafCount, version) => {
     calls.length = 0;

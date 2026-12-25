@@ -85,6 +85,20 @@ test('the table row of a dead plant goes to a new one, also when the youngest di
   assert.deepEqual(rows([1, 3, 4, 5]), [1, 2, 0, 3]);
 });
 
+test('the used rows of the table end with the last one a plant ever had, through growth and until a reset', async () => {
+  const { createGrassField, clearGrassField, syncGrassField } = await load();
+  const field = createGrassField(MAX_TEXTURE);
+  const used = (ids) => {
+    syncGrassField(field, pool(ids), ids.length, 0.2);
+    return field.table.used;
+  };
+  assert.deepEqual([field.table.used, used([0, 1, 2]), used([2]), used([2, 3])], [0, 3, 3, 3]);
+  assert.equal(used([2, 3, ...Array.from({ length: field.capacity }, (_, k) => 4 + k)]), field.capacity / 2 + 2);
+  assert.ok(field.row.subarray(0, field.count).every((row) => row < field.table.used));
+  clearGrassField(field);
+  assert.deepEqual([field.table.used, used([0])], [0, 1]);
+});
+
 test('rotation and size come from the pool, sway frequency from the seed, and size_jitter applies live', async () => {
   const { createGrassField, syncGrassField } = await load();
   const rows = Array.from({ length: 200 }, (_, id) => id);
@@ -202,6 +216,54 @@ test('wind off settles the plants upright', async () => {
   for (let k = 0; k < 900; k++) stepGrassWind(field, WIND, false, 1 / 60);
   assert.ok(Math.hypot(field.leanX[0], field.leanY[0]) < 1e-4);
   assert.deepEqual([field.windX[0], field.windY[0]], [0, 0]);
+});
+
+test('plants that have settled in still air are left alone, and move as before once the wind is back', async () => {
+  const api = await load();
+  const field = meadow(api);
+  // Stepped plant by plant in every frame.
+  const stepped = meadow(api);
+  const frame = (ids, on, jitter = 0.2) => {
+    stepped.settled = false;
+    for (const each of [field, stepped]) {
+      api.syncGrassField(each, pool(ids), ids.length, jitter);
+      api.stepGrassWind(each, WIND, on, 1 / 60);
+    }
+    assert.deepEqual([field.gustX, field.gustY, field.windGain], [stepped.gustX, stepped.gustY, stepped.windGain]);
+    for (const key of ['leanX', 'leanY', 'velX', 'velY', 'windX', 'windY']) {
+      for (let i = 0; i < ids.length; i++) {
+        const off = Math.abs(field[key][i] - stepped[key][i]);
+        assert.ok(off <= 3e-5, `${key} of plant ${ids[i]} is ${off} off`);
+      }
+    }
+  };
+  let ids = Array.from({ length: 200 }, (_, id) => id);
+  const frames = (count, on, jitter) => { for (let k = 0; k < count; k++) frame(ids, on, jitter); };
+  frames(60, true);
+  // The wind returns before it has faded, and before the plants stand still.
+  frames(30, false);
+  assert.ok(field.windGain > 0 && !field.settled);
+  frames(60, true);
+  frames(200, false);
+  assert.ok(field.windGain === 0 && !field.settled);
+  frames(60, true);
+  frames(1500, false);
+  assert.ok(field.settled);
+  for (const key of ['leanX', 'leanY', 'velX', 'velY']) assert.ok(field[key].every((v) => v === 0), key);
+  // While they rest some die, others are born, and all change their size.
+  ids = [...ids.filter((id) => id % 3 > 0), ...Array.from({ length: 100 }, (_, k) => 200 + k)];
+  frames(5, false, 0.4);
+  assert.ok(field.settled);
+  frames(120, true, 0.4);
+  assert.ok(Math.hypot(field.leanX[199], field.leanY[199]) > 0.05, 'a plant born at rest leans');
+  // A reset while the wind fades, then one at rest.
+  for (const count of [30, 1500]) {
+    frames(count, false);
+    for (const each of [field, stepped]) api.clearGrassField(each);
+    ids = [0, 1, 2];
+    frames(60, false);
+    frames(60, true);
+  }
 });
 
 test('after a long run a small direction change does not make the gusts jump', async () => {

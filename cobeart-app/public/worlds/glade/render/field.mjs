@@ -6,7 +6,7 @@ import { dueGroup, engineInterval } from '../sim/plants.mjs';
 import {
   LEAF_FLOATS, PLANT_CLOCK, PLANT_FLOATS, createPlantTable, leafTop, writePlacement,
 } from './organ/leaf-layout.mjs';
-import { GRASS_WIND, mulberry32, stepPlants } from './wind.mjs';
+import { GRASS_WIND, moveGusts, mulberry32, settlePlants, stepPlants } from './wind.mjs';
 
 /** Longest wind step in s, so a stalled frame cannot throw the springs. */
 export const WIND_MAX_DT_S = 1 / 30;
@@ -40,7 +40,6 @@ const MM_PER_M = 1000;
  *   lastClock: Float32Array,
  *   lastDt: Float32Array,
  *   freeRows: number[],
- *   rowCount: number,
  *   table: import('./organ/leaf-layout.mjs').PlantTable,
  *   groups: import('./organ/leaf-layout.mjs').LeafGroup[],
  *   version: number,
@@ -48,25 +47,23 @@ const MM_PER_M = 1000;
  *   packedSpecies: import('../engine/species.mjs').Species | null,
  *   leafCount: number,
  *   heightMm: number,
+ *   sizeJitter: number,
  *   windGain: number,
+ *   settled: boolean,
  *   wind: import('./wind.mjs').WindParams
  * }} GrassField
  *   `row` is the plant's row in `table`, the same for its whole life, as its leaf records point to it: pool slots shift
- *   when older plants go. `table` has `capacity` rows; the first `rowCount` have been used, `freeRows` are those of
- *   them without a plant. Group g holds the leaves of the plants with `id % groups.length === g`, which take their
- *   engine steps together, as they were packed at tick `packedTick` with `packedSpecies` (null before the first time);
- *   `version` is the highest a group has had. `top` is how far above its base a plant's leaves reach, in model metres,
+ *   when older plants go. `table` has `capacity` rows; of its `used` ones, `freeRows` are those without a plant.
+ *   Group g holds the leaves of the plants with `id % groups.length === g`, which take their engine steps together, as
+ *   they were packed at tick `packedTick` with `packedSpecies` (null before the first time); `version` is the highest a
+ *   group has had. `top` is how far above its base a plant's leaves reach, in model metres,
  *   `lastClock` (P) and `lastDt` (s) how long the step was that its records hold; 0 without records.
  *   `leafCount` counts the records of all groups, leaves about to be born included; `heightMm` bounds how far
  *   from the floor any of them reaches; `windGain` in [0, 1] is the share of the parameters' wind speed and gusts that
- *   currently blows
+ *   currently blows. `sizeJitter` is that of the last sync, NaN before the first. `settled` says that no wind blows
+ *   and every plant is upright and still; new plants are born so
  */
 
-/**
- * Per-plant arrays that move with their plant when slots compact. The rest are rewritten before packing: `x`, `y`,
- * `rotation`, `scale` per sync and `windX`, `windY` per wind step.
- */
-const KEPT = /** @type {const} */ (['freq', 'leanX', 'leanY', 'velX', 'velY', 'top', 'lastClock', 'lastDt', 'row']);
 const FLOATS = /** @type {const} */ ([
   'freq', 'leanX', 'leanY', 'velX', 'velY', 'top', 'lastClock', 'lastDt', 'windX', 'windY', 'x', 'y', 'rotation',
   'scale',
@@ -82,7 +79,7 @@ function allocate(capacity, maxTextureSize) {
     Object.fromEntries(FLOATS.map((key) => [key, new Float32Array(capacity)])));
   return {
     ...floats, id: new Uint32Array(capacity), row: new Uint32Array(capacity),
-    table: createPlantTable(capacity, maxTextureSize),
+    table: { ...createPlantTable(capacity, maxTextureSize), used: 0 },
   };
 }
 
@@ -97,7 +94,6 @@ export function createGrassField(maxTextureSize) {
     capacity: INITIAL_CAPACITY,
     maxTextureSize,
     freeRows: [],
-    rowCount: 0,
     groups: [],
     version: 0,
     packedTick: 0,
@@ -107,7 +103,9 @@ export function createGrassField(maxTextureSize) {
     count: 0,
     gustX: 0,
     gustY: 0,
+    sizeJitter: NaN,
     windGain: 0,
+    settled: false,
     wind: { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 },
   };
 }
@@ -121,17 +119,32 @@ export function clearGrassField(field) {
   field.count = 0;
   field.leafCount = 0;
   field.freeRows.length = 0;
-  field.rowCount = 0;
+  field.table.used = 0;
   field.packedSpecies = null;
 }
 
 /**
- * The KEPT arrays of `field`, looked up once per sync because field[key] with a changing key is slow inside the plant
- * loop. A function of its own: a closure over `field` inside syncGrassField would slow that loop too.
- * @param {GrassField} field
- * @returns {(Float32Array | Uint32Array)[]}
+ * Whether a sync with these plants would change nothing: ids only grow, so with as many plants and the same youngest
+ * one none came or went.
  */
-const keptArrays = (field) => KEPT.map((key) => field[key]);
+const isSynced = (field, { id }, count, sizeJitter) =>
+  count === field.count && sizeJitter === field.sizeJitter && (count === 0 || id[count - 1] === field.id[count - 1]);
+
+/**
+ * Moves what a plant keeps for life from slot `from` down to `to`. The rest is rewritten before packing: `x`, `y`,
+ * `rotation`, `scale` by a sync and `windX`, `windY` by a wind step.
+ */
+function moveSlot(field, to, from) {
+  field.row[to] = field.row[from];
+  field.top[to] = field.top[from];
+  field.lastClock[to] = field.lastClock[from];
+  field.lastDt[to] = field.lastDt[from];
+  field.freq[to] = field.freq[from];
+  field.leanX[to] = field.leanX[from];
+  field.leanY[to] = field.leanY[from];
+  field.velX[to] = field.velX[from];
+  field.velY[to] = field.velY[from];
+}
 
 /**
  * Makes `field` mirror the pool: survivors keep their table row, sway frequency, lean and lean velocity, new plants
@@ -143,6 +156,8 @@ const keptArrays = (field) => KEPT.map((key) => field[key]);
  * @param {number} sizeJitter `size_jitter`, applied every call because it is live
  */
 export function syncGrassField(field, plants, count, sizeJitter) {
+  if (isSynced(field, plants, count, sizeJitter)) return;
+  field.sizeJitter = sizeJitter;
   if (count > field.capacity) {
     let capacity = field.capacity;
     while (capacity < count) capacity *= 2;
@@ -150,19 +165,19 @@ export function syncGrassField(field, plants, count, sizeJitter) {
     for (const key of FLOATS) next[key].set(field[key]);
     next.id.set(field.id);
     next.row.set(field.row);
+    next.table.used = field.table.used;
     Object.assign(field, next, { capacity });
   }
-  const kept = keptArrays(field);
   let old = 0;
   for (let i = 0; i < count; i++) {
     const id = plants.id[i];
     while (old < field.count && field.id[old] < id) field.freeRows.push(field.row[old++]);
     if (old < field.count && field.id[old] === id) {
-      if (old !== i) for (const array of kept) array[i] = array[old];
+      if (old !== i) moveSlot(field, i, old);
       old++;
     } else {
       // Ids only grow, so a new plant follows every survivor and overwrites no slot still to be read.
-      field.row[i] = field.freeRows.pop() ?? field.rowCount++;
+      field.row[i] = field.freeRows.pop() ?? field.table.used++;
       field.top[i] = 0;
       field.lastClock[i] = 0;
       field.lastDt[i] = 0;
@@ -186,7 +201,7 @@ export function syncGrassField(field, plants, count, sizeJitter) {
 
 /**
  * Steps every plant's lean spring by `dt`. Switching the wind fades the speed and gusts over WIND_FADE_S; once off
- * they are zero, so plants settle upright.
+ * they are zero, so plants settle upright, and from then on only the gust pattern moves on.
  * Mutates `field`.
  * @param {GrassField} field
  * @param {Pick<import('../params.mjs').GladeParams, 'wind_speed_mps' | 'wind_direction_deg' | 'gust_mps'>} params
@@ -201,7 +216,12 @@ export function stepGrassWind(field, params, on, dt) {
   field.wind.speed_mps = field.windGain * params.wind_speed_mps;
   field.wind.direction_deg = params.wind_direction_deg;
   field.wind.gust_mps = field.windGain * params.gust_mps;
+  if (field.settled && field.windGain === 0) {
+    moveGusts(field, field.wind, dt);
+    return;
+  }
   stepPlants(field, field.wind, dt);
+  field.settled = field.windGain === 0 && settlePlants(field);
 }
 
 /**

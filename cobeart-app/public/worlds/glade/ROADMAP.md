@@ -311,9 +311,19 @@ The reviews of Phases 1 and 2 made the code faster but had to keep its results. 
   Walking: below 1% at every tolerance, as plants there are hardly ever settled and saturated at once.
 - **Must pass:** `npm test`; fitness; both books exact after every step, also with live slider and preset changes; equal seeds give equal glades; a settled plant whose water stops, or whose shade changes by more than the tolerance either way, takes a full decision on its very next turn; a new species object or plant size does too; its leaves age and are posed as if it had decided; water used by a full standing glade over 30 s within 3% of the base commit; for seeds 1 to 3 in both presets plants, leaf area and the time to a tenth of the area after the lift within 5% of the base commit; share of turns skipped listed per 5 s and near the table above; mean step at 27 to 30 s and in the 10 s after the lift faster than the base commit in alternating runs, and at most 2% slower in walking.
 
-### 3.4 Less garbage and fewer passes over the ground (wave 3, details after 3.3)
+### 3.4 Less garbage in the engine (Sonnet, wave 3)
 
-Reuse the objects each decision makes, extend a plant's lists instead of rebuilding them, and merge passes in `spill`, `diffuse` and `decay`. Growth must stay the same. Measure what allocates first; drop what brings no measurable gain.
+- **Owns:** `engine/plant.mjs`, `engine/projects.mjs`, `engine/string.mjs`, `engine/species.mjs`, `engine/economy.mjs`, `engine/pose.mjs`, `engine/roots.mjs`, `engine/seeds.mjs`, `engine/slots.mjs`, `species/grass.mjs`, and their tests `glade-engine-*.test.js`, `glade-economy.test.js`, `glade-species-grass.test.js`
+- **Measured** (15 to 25 s, sampled): about 3.0 MB per step standing, 3.3 MB walking; collecting it takes 0.6 and 0.4 ms per step. About half comes from rebuilding a plant's lists when one leaf comes or goes: `sort` and `indexPlant`/`indexLeaves` 27%, `indexShoots` 7%, `removeFaded`, `removeSymbols`, `rewrite`, `buildOrgans` 14%. In walking 20% is charged to an iterator's `next`.
+- **Scope:** change a plant's lists in place where a leaf or shoot is added, ends or goes, keep `youngest` sorted without sorting, and reuse the small objects of a decision. One change at a time; one that brings no measurable gain is dropped, and no change may make the code hard to follow for a gain under 0.05 ms.
+- **Must pass:** `npm test`; fitness; bit-identical glades against the base commit (all stocks, strings, poses, light map, random state) for 2 seeds, both presets, 30 s and 15 s after the lift, also with live slider and preset changes; a test that compares the derived lists with a rebuild from the string after every step of whole lives; garbage per step at least halved at 15 to 25 s in both presets; mean step not slower anywhere, in alternating runs.
+
+### 3.5 Fewer passes over the ground and the pool (Sonnet, wave 3)
+
+- **Owns:** `sim/field.mjs`, `sim/plants.mjs`, `sim/state.mjs`, `sim/step.mjs`, `cobeart-app/test/glade-field.test.js`, `glade-plants.test.js`, `glade-state.test.js`, `glade-step.test.js`
+- **Measured:** the ground takes 0.40 ms per step, `spill` 0.29 of it, which scans all 14,400 cells in each of its 3 substeps; `removeGone` takes 0.19 ms in walking; the objects of `stepDue` are 4% of the garbage.
+- **Scope:** find the excess of the next substep while applying the flows of the last; one pass instead of two in `relax`; move only what follows a gone plant; reuse the objects of `stepDue`. Same rules as 3.4 for what is worth keeping.
+- **Must pass:** `npm test`; fitness; bit-identical glades as for 3.4; the water balance of `diffuse` and `spill` exact as before; `spill` equals its old version on random grids, with the wet area at an edge, a corner, in two places and nowhere; mean time of the ground at least 25% lower, or a report that shows why not.
 
 - **Carried over from Phase 2:** splitting `sim/plants.mjs` (`sim/seeding.mjs`) once its shape is settled; a seed already paid into while both `seed_store` and `seed_worth` were raised may stay too dear for good once they return (derived, not run).
 
@@ -410,3 +420,7 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 
   The screen shows at most 240 frames per second, so from here on the idle share says more than the frame rate. At a capped frame rate the CPU seems to lower its clock, which hides savings (inferred by the worker of 3.1).
 - To look into at the gate: the warning "dropped N ms of simulation time" appears once per run in the browser, before and after 3.1.
+- **3.3** `2d7a034`, 346 tests. Against its base, 3 seeds: plants within 0.7%, leaf area 0.3%, a tenth of the area 0.4%, worst single seed 1.7%; water used by a full glade within 0.6%. Turns rested, standing, per 5 s from 10 s on: 1, 6, 21, 42%, after the lift 61 to 93%; circling walk below 1%.
+  - A step at 27 to 30 s 3.5 against 4.2 ms, in the 10 s after the lift 2.6 against 3.6; no clear change at 20 to 25 s, none in walking. App window: thread idle 66% (58% before it), script 1.2 ms per frame, 229 fps, at the screen's limit.
+  - Two conditions beyond the plan: no rest where the leaves could not make the upkeep, and the extinction must be the same. 22 deliberate breaks are caught. Four older tests now force a full decision.
+  - Accepted: the photosynthesis water of a resting plant is an estimate, about 1% too high; a root that became worth building waits until something else wakes the plant.

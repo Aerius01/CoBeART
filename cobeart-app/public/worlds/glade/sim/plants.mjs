@@ -529,13 +529,15 @@ export function spawn(state, params, species, scratch) {
   const cells = nx * ny;
   const area = cellArea(grid);
   const { water_spawn_min: spawnMin, water_cap: cap, lambda_max: lambdaMax, dt } = params;
+  const chance = (lambda) => 1 - Math.exp(-lambda * area * dt);
+  const highest = chance(lambdaMax);
   const before = state.count;
   for (let c = 0; c < cells; c++) {
     const rho = density[c];
     if (!(rho > spawnMin)) continue;
-    const lambda = lambdaMax * Math.min(1, (rho - spawnMin) / (cap - spawnMin));
-    const p = 1 - Math.exp(-lambda * area * dt);
-    if (nextFloat(rng, rng) >= p) continue;
+    // Few draws are below even the highest chance, and the exponential is slow.
+    const draw = nextFloat(rng, rng);
+    if (draw >= highest || draw >= chance(lambdaMax * Math.min(1, (rho - spawnMin) / (cap - spawnMin)))) continue;
     const ix = c % nx;
     const iy = (c - ix) / nx;
     const px = Math.fround(x0 + (ix + nextFloat(rng, rng)) * h);

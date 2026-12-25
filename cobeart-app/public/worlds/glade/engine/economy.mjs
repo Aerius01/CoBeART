@@ -74,9 +74,6 @@ export function yieldWorth({ perEnergy, perWater }, flows, light, size) {
  */
 export const projectReturn = (worth, left, energyValue) => (left <= 0 ? Infinity : worth / (left * energyValue));
 
-/** Scratch of payProjects. */
-const worthy = [];
-
 /**
  * Shares a store among the projects worth more than what they still cost, best return first (ties in the given
  * order), each at most at its building speed. Changes nothing it is given.
@@ -87,18 +84,12 @@ const worthy = [];
  */
 export function payProjects(store, projects, dt) {
   const paid = new Array(projects.length).fill(0);
-  // Sorted by insertion into a scratch list, as the built-in sort takes memory of its own at every call.
-  let count = 0;
-  for (let i = 0; i < projects.length; i++) {
-    const { ratio } = projects[i];
-    if (!(ratio > 1)) continue;
-    let k = count++;
-    for (; k > 0 && projects[worthy[k - 1]].ratio < ratio; k--) worthy[k] = worthy[k - 1];
-    worthy[k] = i;
-  }
+  const worthy = [];
+  for (let i = 0; i < projects.length; i++) if (projects[i].ratio > 1) worthy.push(i);
+  // Two infinite returns subtract to NaN, which sort treats as a tie.
+  worthy.sort((a, b) => projects[b].ratio - projects[a].ratio);
   let held = store;
-  for (let k = 0; k < count; k++) {
-    const i = worthy[k];
+  for (const i of worthy) {
     const { left, rate } = projects[i];
     paid[i] = Math.min(left, rate * dt, held);
     held -= paid[i];

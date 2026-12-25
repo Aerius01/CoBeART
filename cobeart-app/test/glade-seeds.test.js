@@ -432,18 +432,20 @@ test('plants\' seeds are sown before the automatic ones, and only those count as
   const t = await setUp([[0, 0]], { dt: EVERY_STEP, lambda_max: 5000, grass: { seed_range_mm: 900 } });
   const { state, sim } = t;
   const cheap = sim.createGrass({ ...t.params.grass, seed_store: 0.5 });
-  const books = follow(sim, state);
   t.ripen(0);
+  // The books start after the seed, which the test gives.
+  const books = follow(sim, state);
   const holdings = sim.plantEnergy(state.plants.plant[0]);
-  const { sown, spawned, energySeeded } = sim.step(state, null, t.params, cheap, t.scratch);
+  const stats = sim.step(state, null, t.params, cheap, t.scratch);
+  books.check(stats, 'the step');
+  const { sown, spawned, energySeeded } = stats;
   assert.ok(sown === 1 && spawned > 10, `${sown} of ${spawned}`);
   const held = state.plants.plant.map((plant) => sim.plantEnergy(plant));
   assert.equal(held.length, 1 + spawned);
   close(held[1], 3.09, 'the first new plant is the parent\'s');
   held.slice(2).forEach((energy) => close(energy, 1.59, 'the others are automatic'));
   close(energySeeded, 1.59 * (spawned - 1), 'energy from nowhere', 1e-9);
-  // The seed came from the test, so it is in the holdings before the step, but not in the books.
-  assert.ok(holdings > 6 && books.worst() === 0);
+  assert.ok(holdings > 6);
 });
 
 test('under changing values every seedling holds what its own parent paid, and both books close', async () => {

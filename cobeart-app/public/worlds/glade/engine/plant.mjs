@@ -38,7 +38,7 @@ const REST_STORE_SHARE = 0.95;
 const REST_LIGHT_LAI = 0.03;
 /** The same per blade, as a sum over its points in the unit of `map.shade`. */
 const REST_SHADE_PER_BLADE = REST_LIGHT_LAI * SHADE_PER_LAI * BLADE_POINTS;
-/** The share by which the water price may leave that of a resting plant's last full decision, either way. */
+/** The share by which the worth of water, or of energy, may leave what a resting plant's last full decision found. */
 const REST_PRICE_SHARE = 0.02;
 /** How far what one more root unit would bring may move for a resting plant, as a share of one unit's uptake. */
 const REST_ROOT_SHARE = 0.02;
@@ -66,6 +66,7 @@ const DRINK_TOLERANCE = 1e-6;
  * @property {number} size livingSize
  * @property {number} photoWater water per s its leaves use on average to make their upkeep again
  * @property {number} waterValue what water was worth to it
+ * @property {number} energyValue what energy was worth to it
  * @property {number} rootGain water per s one more root unit would have brought
  */
 
@@ -243,7 +244,8 @@ export function createPlant(species, seed, paid = null) {
     rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, inflow: 0, income: 0, need: 0,
     prices: null, mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [],
     rest: { species: null, extinction: 0.5, seed: null, leafShade: 0.5, projectShade: 0.5, size: 0.5,
-      photoWater: 0.5, waterValue: 0.5, rootGain: 0.5, tiles: { x0: 0, x1: -1, y0: 0, y1: -1 }, lightSeen: 0 },
+      photoWater: 0.5, waterValue: 0.5, energyValue: 0.5, rootGain: 0.5, tiles: { x0: 0, x1: -1, y0: 0, y1: -1 },
+      lightSeen: 0 },
     settled: false, restless: false, poseStale: true, healthStale: false, time: 0, lastDt: 0, clock: 0, lastClock: 0,
     shownClock: 0, dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
   };
@@ -398,17 +400,26 @@ function waterPrice(species, size, supply, held, inflow) {
   return water;
 }
 
-/** What water and energy are worth to the plant, from its stores and inflows against what it needs (GM11). */
-function priceResources(plant, species, size, supply) {
+/**
+ * What energy is worth to a plant that uses `upkeep` per s, holds `held` and makes `income` per s (GM11).
+ * @param {Species} species
+ * @param {number} upkeep
+ * @param {number} held
+ * @param {number} income
+ * @returns {import('./economy.mjs').Price}
+ */
+function energyPrice(species, upkeep, held, income) {
   const { decisions: { rates, horizon_s: horizon, value_min: floor, scarcity }, phyllochron_s: phyllochron } = species;
   // Energy is wanted for upkeep and for one full-size leaf per phyllochron.
-  const energyRatio = (plant.energy + plant.income * horizon) /
-    ((upkeepOf(plant, species, size) + 1 / phyllochron) * horizon);
-  return {
-    water: waterPrice(species, size, supply, plant.water, plant.inflow),
-    energy: price(energyRatio, scarcity.energy, floor.energy, rates),
-  };
+  return price((held + income * horizon) / ((upkeep + 1 / phyllochron) * horizon), scarcity.energy, floor.energy,
+    rates);
 }
+
+/** What water and energy are worth to the plant, from its stores and inflows against what it needs (GM11). */
+const priceResources = (plant, species, size, supply) => ({
+  water: waterPrice(species, size, supply, plant.water, plant.inflow),
+  energy: energyPrice(species, upkeepOf(plant, species, size), plant.energy, plant.income),
+});
 
 /**
  * Pays the water every leaf always needs, youngest leaf first, and notes in the scratch what each missed.
@@ -615,13 +626,15 @@ function buildOrgans(plant, targets, books) {
 /**
  * Notes what a decision that did nothing saw, unless the leaves that pay for photosynthesis cannot make the upkeep
  * again. At a full store a leaf photosynthesizes only once the upkeep has left room for all it would make, whichever
- * leaf fits first, so the water per unit of energy is taken as the mean over those leaves, not over their energy.
+ * leaf fits first, so the water per unit of energy is taken as the mean over those leaves, not over their energy. A
+ * leaf in deep shade can raise that mean without limit, but the leaves never use more than all of them together.
  */
 function remember(plant, species, { map, supply, supplyOneMore }, prices) {
   const { flows } = species.organs.leaf;
   const { values, blades, seed, index: { slots, projectSlots } } = plant;
   let size = 0;
   let income = 0;
+  let most = 0;
   let waterPerEnergy = 0;
   let paying = 0;
   for (let k = 0; k < slots.length; k++) {
@@ -630,6 +643,7 @@ function remember(plant, species, { map, supply, supplyOneMore }, prices) {
     const extra = flows.photoWater * area;
     if (!paysPhoto(prices, flows, k, extra)) continue;
     income += flows.income * caught[k];
+    most += extra;
     waterPerEnergy += extra / (flows.income * caught[k]);
     paying++;
   }
@@ -644,8 +658,9 @@ function remember(plant, species, { map, supply, supplyOneMore }, prices) {
   boundTiles(map, blades, [slots, projectSlots], memo.tiles);
   memo.lightSeen = map.changes;
   memo.size = size;
-  memo.photoWater = paying > 0 ? (upkeep * waterPerEnergy) / paying : 0;
+  memo.photoWater = paying > 0 ? Math.min(most, (upkeep * waterPerEnergy) / paying) : 0;
   memo.waterValue = prices.water.value;
+  memo.energyValue = prices.energy.value;
   memo.rootGain = supplyOneMore - supply;
 }
 
@@ -664,6 +679,17 @@ function waterWorthMoved(plant, species, { water, supply, supplyOneMore }, dt) {
 }
 
 /**
+ * Whether energy is worth something else to a plant that only makes its upkeep, as a resting one does, than it was to
+ * the last full decision, which may have made far more. Changes nothing.
+ */
+function energyWorthMoved(plant, species) {
+  const { size, energyValue } = plant.rest;
+  const upkeep = upkeepOf(plant, species, size);
+  const { value } = energyPrice(species, upkeep, plant.energy, upkeep);
+  return Math.abs(value - energyValue) > REST_PRICE_SHARE * energyValue;
+}
+
+/**
  * Whether the shade above the plant's leaves, and that above its projects, is about what its last full decision found.
  * Most turns answer without a sum, as nothing changed around the plant. Notes in the memo when the sums held.
  */
@@ -679,8 +705,8 @@ function shadeHolds({ blades, rest: memo, index: { slots, projectSlots } }, map)
 
 /**
  * The quick check of a turn: whether nothing calls for a decision. The store is nearly full, the plant got its water,
- * the ground could supply its leaves in full photosynthesis, and species, size, seed, light, water price and root
- * gain are as its last full decision found them. Changes nothing but what the memo notes of the light.
+ * the ground could supply its leaves in full photosynthesis, and species, size, seed, light, prices and root gain
+ * are as its last full decision found them. Changes nothing but what the memo notes of the light.
  * @param {Plant} plant
  * @param {Species} species
  * @param {Surroundings} around
@@ -700,7 +726,7 @@ function rests(plant, species, around, dt) {
   if (water < Math.min(demand(plant, species, dt), used) * (1 - DRINK_TOLERANCE) || plant.water + water < used) {
     return false;
   }
-  return !waterWorthMoved(plant, species, around, dt) && shadeHolds(plant, map);
+  return !waterWorthMoved(plant, species, around, dt) && !energyWorthMoved(plant, species) && shadeHolds(plant, map);
 }
 
 /** A turn without a decision: the leaves use their water and make the upkeep again, so that the store stays. */

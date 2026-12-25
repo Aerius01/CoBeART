@@ -1381,7 +1381,7 @@ test('a plant that settled on a low supply grows on once the ground is wet again
   }
   const [size, always] = [engine.livingSize(gated.plant), engine.livingSize(twin.plant)];
   assert.ok(always > 2 * settled, `the twin grows from ${settled} to ${always}`);
-  assert.ok(Math.abs(size / always - 1) < 0.25, `${size} against ${always}`);
+  assert.ok(Math.abs(size / always - 1) < 0.02, `${size} against ${always}`);
 });
 
 test('a resting plant decides when water turns dearer or cheaper to it', async () => {
@@ -1436,3 +1436,85 @@ test('a resting plant decides when one more root unit would bring more, or less,
       assert.equal(gain(beyond).decided, true, `from ${before} to ${beyond}`);
     }
   });
+
+test('a plant that may rest ends as large as one that always decides, where energy is worth little', async () => {
+  const engine = await loadEngine();
+  const { createGrass } = await import('../public/worlds/glade/species/grass.mjs');
+  const { PRESETS } = await import('../public/worlds/glade/params.mjs');
+  // Settled while the store still fills, energy is cheapest. With a low floor it then turns far dearer at rest.
+  const cases = [
+    ['standing', { energy_value_min: 0.01 }],
+    ['walking', { horizon_s: 0.8, energy_value_min: 0.03, leaf_water: 0.004 }],
+  ];
+  for (const [preset, values] of cases) {
+    const species = createGrass({ ...PRESETS[preset].grass, seed_worth: 0, ...values });
+    const [size, always] = [false, true].map((forced) => SEEDS.reduce((sum, seed) => {
+      const { plant, bed } = sow(engine, species, seed);
+      bed.widens = true;
+      for (let k = 0; k < 360; k++) {
+        if (forced) forgetRest(plant);
+        feed(engine, plant, species, bed);
+      }
+      return sum + engine.livingSize(plant) / SEEDS.length;
+    }, 0));
+    assert.ok(Math.abs(size / always - 1) < 0.1, `${preset} ${JSON.stringify(values)}: ${size} against ${always}`);
+  }
+});
+
+test('a resting plant decides when energy turns dearer or cheaper to it, by its store and the upkeep it makes',
+  async () => {
+    const engine = await loadEngine();
+    // One leaf and no place, so that no decision does anything.
+    const species = fixedSpecies([MAIN, L()],
+      { seedWater: 0.1, seedEnergy: 20, costPower: 30, upkeep: 0.3, energyFloor: 0.02 });
+    // Store as a share of the cap and income as a multiple of the upkeep, at the last decision and at the next turn.
+    const cases = {
+      'the store fell': [[1, 1], [0.96, 1], true],
+      'the store rose': [[0.96, 1], [1, 1], true],
+      'the decision made more than the upkeep': [[1, 4], [1, 4], true],
+      'the decision made nothing': [[1, 0], [1, 0], true],
+      'only the income of the last turn changed': [[1, 1], [1, 4], false],
+      'the store moved a little': [[1, 1], [0.997, 1], false],
+    };
+    for (const [name, [seen, now, decides]] of Object.entries(cases)) {
+      const { plant, bed } = sow(engine, species);
+      run(engine, plant, species, bed, 5);
+      const size = engine.livingSize(plant);
+      const upkeep = species.organs.leaf.flows.upkeep * size + species.roots.upkeep * plant.units;
+      const put = ([store, income]) =>
+        Object.assign(plant, { energy: store * species.energy.store_max, income: income * upkeep });
+      put(seen);
+      forgetRest(plant);
+      turn(engine, plant, species, bed);
+      assert.equal(plant.rest.species, species, `${name}: the decision did nothing`);
+      put(now);
+      const { value } = expectedPrices(engine, species, { ...plant, income: upkeep }, size, 0).energy;
+      const moved = Math.abs(value / plant.prices.energy.value - 1);
+      assert.ok(decides ? moved > 0.03 : moved < 0.015, `${name}: the price moves by ${moved}`);
+      assert.equal(turn(engine, plant, species, bed).decided, decides, name);
+    }
+  });
+
+test('a resting plant with a deeply shaded leaf that still pays uses no more water than its leaves can', async () => {
+  const engine = await loadEngine();
+  // Two leaves and no place, so that nothing but the leaves decides what it uses.
+  // At a high floor the worth of energy hardly follows the income, which jumps between turns at a full store.
+  const species = fixedSpecies([MAIN, L(), L()],
+    { seedWater: 0.1, seedEnergy: 20, upkeep: 0.3, costPower: 30, energyFloor: 2 });
+  // Of this seed the two blades hardly share a cell.
+  const { plant, bed } = sow(engine, species, 2);
+  run(engine, plant, species, bed, 5);
+  const [bright, dark] = plant.index.slots.map((slot) => [0, 1, 2, 3].map((i) => plant.blades[slot * 8 + i]));
+  for (const cell of new Set(dark)) if (!bright.includes(cell)) bed.map.shade[cell] += 3 * engine.SHADE_PER_LAI;
+  // Written past enterBlade, so the map must be told.
+  engine.addCanopy(bed.map, 0);
+  plant.energy = species.energy.store_max;
+  for (let k = 0; turn(engine, plant, species, bed).decided; k++) assert.ok(k < 100, 'it does not rest');
+  const { flows } = species.organs.leaf;
+  const size = engine.livingSize(plant);
+  assert.equal(size, 2);
+  const { result } = turn(engine, plant, species, bed);
+  assert.ok(result.waterUsed > flows.water * size * DT, 'some leaf pays');
+  assert.ok(result.waterUsed <= (flows.water + flows.photoWater) * size * DT * (1 + 1e-12),
+    `${result.waterUsed / DT} of at most ${(flows.water + flows.photoWater) * size} per s`);
+});

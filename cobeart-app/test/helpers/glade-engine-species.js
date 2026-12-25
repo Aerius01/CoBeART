@@ -42,7 +42,7 @@ function makeSpecies(values = {}) {
     uptake = 0.15, water = 0.0075, photoShare = 0.6, reserve = 0.1, wiltWater = 1, income = 1.225, upkeep = 0.07,
     store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3, extinction = 1,
     phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3, rootUpkeep = 0, reach = 56,
-    costPower = 3, seedWorth = 0, seedRange = 1200,
+    costPower = 3, seedWorth = 0, seedRange = 1200, energyFloor = 0.3,
   } = values;
   return {
     name: 'test grass', phyllochron_s: phyllochron, shoot_lean_deg: lean, extinction,
@@ -52,7 +52,7 @@ function makeSpecies(values = {}) {
     seedling: { water: seedWater, energy: seedEnergy, leaf_area: sizeOfRank(1) },
     seeds: { worth: seedWorth, range_mm: seedRange },
     decisions: {
-      rates: { base, hunger }, horizon_s: horizon, value_min: { water: 0.02, energy: 0.3 },
+      rates: { base, hunger }, horizon_s: horizon, value_min: { water: 0.02, energy: energyFloor },
       scarcity: { water: 0.5, energy: 0 }, recover_share: recover, candidates,
     },
     organs: {

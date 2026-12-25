@@ -87,7 +87,7 @@ Per step, in order:
 
 ### 3. Plants
 
-Each plant grows live, organ by organ, from the rules of its species (GE1 to GE50, local archive `implementation/glade/archive/ENGINE_ROADMAP.md`) and by its own economy of water, light and energy (GM1 to GM33, `ROADMAP.md`). One species so far: grass, whose only organ is a leaf. A plant is a position, an `id` (birth order, also the age priority), a `seed` that also sets its rotation and size, and a living engine plant: its string of symbols (shoots, leaves, buds, tips), its root units, a store of water and a store of energy.
+Each plant grows live, organ by organ, from the rules of its species (GE1 to GE50, local archive `implementation/glade/archive/ENGINE_ROADMAP.md`) and by its own economy of water, light and energy (GM1 to GM33, `ROADMAP.md`). One species so far: grass, whose only organ is a leaf. A plant is a position, an `id` (birth order, which also sets when the plant has its turns), a `seed` that also sets its rotation and size, and a living engine plant: its string of symbols (shoots, leaves, buds, tips), its root units, a store of water and a store of energy.
 
 **Two resources and one condition:**
 - **Water** comes from the ground, so from the foot: the performer's only influence. Every living leaf uses it all the time.
@@ -140,7 +140,7 @@ Both run after the plant exchange, so a new plant first drinks on the next step.
 - A planted foot saturates the ground beneath it, and the spill pushes growth outward. With walking values (thirsty leaves) the glade settles (simulated at z = 100 mm: about 720 plants, 90% of them within 1.3 m, after 20 s). With standing values (leaves that need a tenth of the water, a ground half-life) it keeps widening, slowing as it grows (simulated on the 6 x 6 m arena: about 3,500 plants after 30 s, 90% within 3 m).
 - Leaves turn over: new ones above shade old ones below, which are dropped. Plants in the middle of a glade carry fewer leaves than lone ones.
 - Spill reaching the reflecting edge backs up along it and fills inward, giving asymmetric growth near walls and corners.
-- After the foot leaves, plants live on the water left in the ground, which their leaves and the half-life drain, then lose their leaves oldest first. Walking growth is gone within about 20 s, standing growth takes a minute or more. Dense patches run dry sooner than sparse ones and thin out youngest first.
+- After the foot leaves, plants live on the water left in the ground, which their leaves and the half-life drain, then lose their leaves oldest first. Walking growth is gone within about 20 s, standing growth takes a minute or more. Dense patches run dry sooner than sparse ones, and the glade dies from its rim inward.
 
 ## Rendering
 
@@ -251,7 +251,7 @@ Tests cover:
 - stability under automatic substepping (no negative water at large `D`)
 - the same result after changing `h`
 - spill front propagation
-- oldest-first allocation under shortage
+- the order of turns deciding who drinks under shortage
 - the spawn ramp, spacing rejection and seed payment
 - light, prices, projects, dropped leaves, starvation and death of single plants, and of plants competing for ground
 - ground decay at the half-life

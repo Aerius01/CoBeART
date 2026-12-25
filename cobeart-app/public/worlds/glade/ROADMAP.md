@@ -325,7 +325,7 @@ The reviews of Phases 1 and 2 made the code faster but had to keep its results. 
 - **Scope:** find the excess of the next substep while applying the flows of the last; one pass instead of two in `relax`; move only what follows a gone plant; reuse the objects of `stepDue`. Same rules as 3.4 for what is worth keeping.
 - **Must pass:** `npm test`; fitness; bit-identical glades as for 3.4; the water balance of `diffuse` and `spill` exact as before; `spill` equals its old version on random grids, with the wet area at an edge, a corner, in two places and nowhere; mean time of the ground at least 25% lower, or a report that shows why not.
 
-- **Carried over from Phase 2:** splitting `sim/plants.mjs` (`sim/seeding.mjs`) once its shape is settled; a seed already paid into while both `seed_store` and `seed_worth` were raised may stay too dear for good once they return (derived, not run).
+- **Carried over from Phase 2:** splitting `sim/plants.mjs` (done at the gate: `sim/seeding.mjs`); a seed already paid into while both `seed_store` and `seed_worth` were raised may stay too dear for good once they return (derived, not run).
 
 ## Phase 4: Tuning with the user
 
@@ -335,6 +335,8 @@ The orchestrator and the user tune both presets live. No WPs are planned; code c
 - **Then:** the tuned values become the presets, the scenario tests get their numbers, and `BRIEF.md` and `CLAUDE.md` describe the finished model.
 
 ## Deferred (not in this roadmap)
+
+- **From the structure review of Phase 3:** the rest gate in a module of its own, once Phase 4 has settled its tolerances (first the prices and needs into `engine/needs.mjs`, then the gate, given the light as arguments). `sim/rng.mjs` belongs beside the engine, which imports it. `GrassField` splits into wind and leaf records if hand wind or a second species comes.
 
 - **A seeding burst at each footfall** (the user, 2026-12-24; dropped for now). The tracked foot crossing a low height would plant a dense patch, so that walking leaves a light path of patches with some weight to each step. It needs a much lower automatic rate in walking, or the even trail hides the patches.
 - **Music shapes the light** (the user, 2026-12-24): aspects of the music could turn the constant light into one that differs across the arena.
@@ -442,3 +444,4 @@ App window, full standing glade: 171 to 229 fps (screen limit 240), script per f
 **Gate review**
 - **A, round 1:** one defect, in 3.3: a plant that settled on scarce water kept resting when the water came back, and could stay a seedling for good (about 1% of the plants in a walking glade whose foot first hovered). A resting plant now also compares its water price and the gain of one more root, each within 2%, either way. No change in speed or in turns rested while standing. One small item, in 3.1: an emptied leaf group no longer uploads its old buffer. Fixer: own choice Sonnet, script said Opus (reach 0.82), Sonnet used, right at the first try.
 - **A, round 2:** no defect. Real shaders of both versions agree within 0.012 mm over 98,000 leaf samples. Walking has about 3% more plants with 2 to 3% fewer leaves each than before the phase, standing is equal. Three test gaps closed (27 deliberate breaks, 4 had passed). Fixer: own choice Sonnet, script `judge`, Sonnet used, right at the first try.
+- **B, structure:** well built, no bug. All eight proposals taken: `sim/seeding.mjs` and `engine/plant-index.mjs` cut out, one home for the turn rule, `packLeaves` now `writePlantTable`, small tidying. Fixer: own choice Sonnet, script said Opus (reach 0.99), Sonnet used, as every step can be checked bit for bit.

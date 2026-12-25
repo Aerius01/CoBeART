@@ -290,8 +290,9 @@ The reviews of Phases 1 and 2 made the code faster but had to keep its results. 
 - **Scope:** GM37. In `stepDue`, just before its engine step, a plant draws once for the time it is owed: at most `demand(plant, species, owed)` of `engine/plant.mjs`, through `drawRoots`. The per-step passes of `draw` go, and with them `held` and every pool field nothing reads any more. `supplyOf` still reads the ground after the draw. Water in the plants' hands is then only their store. `owed` stays, as rendering reads it.
 - **Must pass:** `npm test`; fitness; both books exact after every step; equal seeds give equal glades; a plant alone on wet ground takes the same water over 10 s as at the base commit (1%); for seeds 1 to 3 in both presets, plants, leaf area and the time to a tenth of the area after the lift within 10% of the base commit, listed as a table; the mean step with `root_reach_mm` 400 and `root_cost_power` 1 at least 25% faster than the base commit, in alternating runs.
 
-### 3.3 A gate for settled plants (wave 2)
+### 3.3 A gate for settled plants (Sonnet, wave 2)
 
+- **Owns:** `engine/plant.mjs`, `engine/light.mjs`, `sim/plants.mjs`, `dev/step-bench.mjs`, `cobeart-app/test/glade-engine-plant.test.js`, `glade-light.test.js`, `glade-plants.test.js`, `glade-scenarios.test.js`, `glade-step.test.js`, `glade-roots.test.js`, `glade-seeds.test.js`
 - **Uses:** 3.1 (what a skipped plant must still write), 3.2
 - **Scope:** GM38. At each of its turns a plant first takes a quick check and skips the full decision while all of this holds:
   - settled: its last full decision built, lost and paid nothing, its blades are grown (`settled`) and no leaf wilts or fades (not `restless`);
@@ -308,7 +309,7 @@ The reviews of Phases 1 and 2 made the code faster but had to keep its results. 
   | 0.3 | 8% (3.0%) | 25% (1.8%) | 48% (1.0%) | 86% (0.2%) |
 
   Walking: below 1% at every tolerance, as plants there are hardly ever settled and saturated at once.
-- Owned files, model and Must-pass checks follow once 3.1 is in.
+- **Must pass:** `npm test`; fitness; both books exact after every step, also with live slider and preset changes; equal seeds give equal glades; a settled plant whose water stops, or whose shade changes by more than the tolerance either way, takes a full decision on its very next turn; a new species object or plant size does too; its leaves age and are posed as if it had decided; water used by a full standing glade over 30 s within 3% of the base commit; for seeds 1 to 3 in both presets plants, leaf area and the time to a tenth of the area after the lift within 5% of the base commit; share of turns skipped listed per 5 s and near the table above; mean step at 27 to 30 s and in the 10 s after the lift faster than the base commit in alternating runs, and at most 2% slower in walking.
 
 ### 3.4 Less garbage and fewer passes over the ground (wave 3, details after 3.3)
 
@@ -395,3 +396,17 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **3.2** `b87948d`, `8563b6f`, 327 tests. Means of 3 seeds against the base: plants and leaf area within 2.5% in both presets, a tenth of the area after 63.4 s (63.6) standing and 7.8 s (7.9) walking, worst single seed 4.7% (taken before the fix below). A step at the default roots 4.3 against 4.7 ms, with `root_reach_mm` 400 and `root_cost_power` 1 6.5 against 10.4 ms (the worker's runs, on a shared machine).
   - The brief had the supply read after the drink, as before. With a whole interval drunk at once that hid most of scarce ground, and wide roots lost their advantage (size ratio 1.11, test needs 1.2). It is now read before the drink. Fixer: orchestrator's choice Sonnet, `jev_fix_model.py` Opus (substance 0.00, reach 0.95, hidden 0.18); Sonnet used, first attempt accepted.
   - On scarce ground the order of turns decides who drinks, not age. `BRIEF.md` ("Drinking") still describes the two passes; to be updated at the phase end.
+- **3.1** `24fa52a`, 334 tests with 3.2. Records of 28 floats in groups by turn, written and uploaded only in their plant's turn; the shader derives age, sheath, lean, health, fade and the enclosing sheaths. Against the old pose, captured from the real shader over 23,062 leaf poses: at most 0.0009 mm apart. Screenshots differ in at most 0.002% of pixels.
+  - The design changed twice for exactness: a straight blend of sheath lengths would be off by up to 9.8 mm, so the shader follows the growth curve, and a leaf keeps up to three enclosing sheaths.
+  - Uploaded per frame with one step: 0.76 MB instead of 4.29. The worker's factor for packing plus upload is about 3 in the running world, below the 4 asked for; accepted, since the app window shows the gain.
+  - 15 deliberate breaks are caught. The leaf count of the readout includes leaves about to be born.
+- **App window, full standing glade, charger, 2100 x 2100, one run each:**
+
+  | | fps | script per frame | thread idle | GPU |
+  |---|---|---|---|---|
+  | before | 171 | 5.1 ms | 7% | 1.9 ms |
+  | with 3.2 | 167 | 5.0 ms | 10% | 1.9 ms |
+  | with 3.2 and 3.1 | 229 | 1.5 ms | 58% | 1.9 ms |
+
+  The screen shows at most 240 frames per second, so from here on the idle share says more than the frame rate. At a capped frame rate the CPU seems to lower its clock, which hides savings (inferred by the worker of 3.1).
+- To look into at the gate: the warning "dropped N ms of simulation time" appears once per run in the browser, before and after 3.1.

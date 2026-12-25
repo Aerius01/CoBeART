@@ -392,3 +392,17 @@ test('a canopy shades everything below by exp(-k * index), and its removal resto
   assert.ok(floor.every((v) => v === Math.fround(Math.exp(-3))), `${floor[0]}`);
   assert.throws(() => lib.addCanopy(empty, NaN), /index is NaN/);
 });
+
+test('shadeSum adds the shade above every point, in units of which SHADE_PER_LAI make a leaf area index of 1',
+  async () => {
+    const lib = await load();
+    const map = lib.createLightMap(ARENA, 1);
+    const blades = new Int32Array(3 * lib.BLADE_STRIDE);
+    const cells = [[1, 2, 3, 4], [5, 5, 30, 31], [60, 61, 62, 63]];
+    cells.forEach((of, slot) => blades.set(of, slot * lib.BLADE_STRIDE));
+    lib.addCanopy(map, 1);
+    assert.equal(lib.shadeSum(map, blades, [0, 2]), 8 * lib.SHADE_PER_LAI);
+    map.shade[5] += 7;
+    assert.equal(lib.shadeSum(map, blades, [1]), 4 * lib.SHADE_PER_LAI + 14);
+    assert.equal(lib.shadeSum(map, blades, []), 0);
+  });

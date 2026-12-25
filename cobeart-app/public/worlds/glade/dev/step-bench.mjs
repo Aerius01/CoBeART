@@ -1,10 +1,9 @@
 // Times the simulation step in a full standing glade: node dev/step-bench.mjs. The foot rests in the middle of a
 // 6 x 6 m arena for 30 s; the figures are of the last 3 s, and of the slowest 5 s from 10 s on, when the glade grows
 // fastest. Run it with nothing else on the machine.
-import { refreshLight } from '../engine/plant.mjs';
 import { PRESETS } from '../params.mjs';
 import { decay, deposit, diffuse, spill } from '../sim/field.mjs';
-import { engineInterval, feed, isDue, placeOf, sow, spawn } from '../sim/plants.mjs';
+import { engineInterval, feed, isDue, sow, spawn } from '../sim/plants.mjs';
 import { resetState, step } from '../sim/step.mjs';
 import { createGrass } from '../species/grass.mjs';
 
@@ -49,9 +48,11 @@ console.log(`slowest ${STRETCH_S} s from ${STRETCHES_FROM_S} s on: mean ${slowes
   `${slowest.worst.toFixed(2)} ms, at ${(slowest.start * params.dt).toFixed(1)} to ` +
   `${((slowest.start + stretch) * params.dt).toFixed(1)} s`);
 
-// The split, over further steps of the same glade. Refreshing a plant's light twice changes nothing, so doing it once
-// more before `feed` shows what it costs there.
-const split = { ground: 0, light: 0, plants: 0, sow: 0, spawn: 0 };
+// The split, over further steps of the same glade, and the share of turns that rested: a plant that decides gets new
+// prices.
+const split = { ground: 0, plants: 0, sow: 0, spawn: 0 };
+let turns = 0;
+let rested = 0;
 for (let k = 0; k < measured; k++) {
   split.ground += time(() => {
     deposit(state.grid, FOOT, params, scratch.field);
@@ -59,18 +60,16 @@ for (let k = 0; k < measured; k++) {
     spill(state.grid, params, scratch.field);
     decay(state.grid, params);
   });
-  const light = time(() => {
-    const { plant } = state.plants;
-    const next = { ...state, tick: state.tick + 1 };
-    for (let i = 0; i < state.count; i++) {
-      if (!isDue(next, i, engineInterval(params.dt)) || plant[i].dead) continue;
-      refreshLight(plant[i], { map: state.light, own: scratch.plants.own, place: placeOf(state.plants, i, params) });
-    }
-  });
-  split.light += light;
-  split.plants += time(() => feed(state, params, species, scratch.plants)) - light;
+  const next = { ...state, tick: state.tick + 1 };
+  const due = state.plants.plant.slice(0, state.count)
+    .filter((plant, i) => isDue(next, i, engineInterval(params.dt)) && !plant.dead)
+    .map((plant) => ({ plant, prices: plant.prices }));
+  split.plants += time(() => feed(state, params, species, scratch.plants));
+  turns += due.length;
+  rested += due.filter(({ plant, prices }) => plant.prices === prices).length;
   split.sow += time(() => sow(state, params, species, scratch.plants));
   split.spawn += time(() => spawn(state, params, species, scratch.plants));
 }
 console.log(`split, mean ms: ${Object.entries(split).map(([part, ms]) => `${part} ${(ms / measured).toFixed(2)}`)
   .join(', ')}`);
+console.log(`turns rested: ${((100 * rested) / turns).toFixed(1)}%`);

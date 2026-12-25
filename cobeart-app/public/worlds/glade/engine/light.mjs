@@ -12,6 +12,8 @@ const LAYERS = 24;
 const LEVELS = LAYERS + 1;
 const COLUMN_AREA_MM2 = COLUMN_MM * COLUMN_MM;
 const UNITS_PER_MM2 = 100;
+/** A leaf area index of 1 in the unit of `map.shade`, which counts half area units. */
+export const SHADE_PER_LAI = COLUMN_AREA_MM2 * UNITS_PER_MM2 * 2;
 
 /**
  * @typedef {object} LightMap
@@ -122,6 +124,21 @@ export function bladeArea(blades, at) {
   let area = 0;
   for (let i = at + BLADE_POINTS; i < at + BLADE_STRIDE; i++) area += blades[i];
   return area;
+}
+
+/**
+ * @param {LightMap} map
+ * @param {Blades} blades
+ * @param {readonly number[]} slots blade k starts at slots[k] * BLADE_STRIDE
+ * @returns {number} the summed shade above every point of those blades, in the unit of `map.shade`
+ */
+export function shadeSum({ shade }, blades, slots) {
+  let sum = 0;
+  for (let k = 0; k < slots.length; k++) {
+    const at = slots[k] * BLADE_STRIDE;
+    for (let i = at; i < at + BLADE_POINTS; i++) sum += shade[blades[i]];
+  }
+  return sum;
 }
 
 /**

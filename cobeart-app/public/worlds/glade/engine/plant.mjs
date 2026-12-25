@@ -4,12 +4,16 @@
 // A glade holds far more plants than fit in the processor's cache, and chasing the objects of a leaf costs more than
 // the arithmetic. So what a step reads of every living leaf and project lies packed in the plant's `blades` and
 // `values`, by slot (slots.mjs), and a step touches the leaf objects only where something changes.
+//
+// Most turns of a full-grown plant would change nothing. After a decision that did nothing, the plant rests at its
+// next turns, for as long as what that decision saw still holds (GM38).
 
 import { seedRng } from '../sim/rng.mjs';
-import { MATURE_AGE } from './blade.mjs';
+import { BLADE_POINTS, MATURE_AGE } from './blade.mjs';
 import { presentValues, price, yieldWorth } from './economy.mjs';
 import {
-  BLADE_STRIDE, bladeArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, placeBlade, takenFromOwn,
+  BLADE_STRIDE, SHADE_PER_LAI, bladeArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, placeBlade, shadeSum,
+  takenFromOwn,
 } from './light.mjs';
 import { refreshHealth, snapshotPose } from './pose.mjs';
 import {
@@ -27,6 +31,14 @@ import { ENGINE_KINDS, checkBuild, checkSeedling, checkSymbols } from './species
 const HEALTH_TOLERANCE = 1e-12;
 /** Seconds by which summed time steps may fall short of a duration. */
 const TIME_TOLERANCE = 1e-9;
+/** The share of its store a plant must hold to rest. */
+const REST_STORE_SHARE = 0.95;
+/** How far the mean shade above a resting plant's leaves, or above its projects, may move: leaf area index. */
+const REST_LIGHT_LAI = 0.03;
+/** The same per blade, as a sum over its points in the unit of `map.shade`. */
+const REST_SHADE_PER_BLADE = REST_LIGHT_LAI * SHADE_PER_LAI * BLADE_POINTS;
+/** The share by which a drink that gave all it was asked for may fall short, as it is summed over cells. */
+const DRINK_TOLERANCE = 1e-6;
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
@@ -53,6 +65,18 @@ const TIME_TOLERANCE = 1e-9;
  */
 
 /**
+ * What the last full decision saw, which a later turn must still find for the plant to rest (GM38).
+ * @typedef {object} RestMemo
+ * @property {Species | null} species of that decision; null if the plant may not rest after it
+ * @property {number} extinction of its light map
+ * @property {import('./slots.mjs').PlantProject | null} seed the one it held, which a release takes away
+ * @property {number} leafShade shadeSum of its leaves
+ * @property {number} projectShade shadeSum of the projects of its places
+ * @property {number} size livingSize
+ * @property {number} photoWater water per s its leaves use on average to make their upkeep again
+ */
+
+/**
  * @typedef {object} Plant
  * @property {PlantSymbol[]} symbols the string
  * @property {Shoot[]} shoots index of the string
@@ -69,7 +93,9 @@ const TIME_TOLERANCE = 1e-9;
  * @property {number} inflow water per s it took in lately, smoothed over its steps
  * @property {number} income energy per s it made in the last step
  * @property {number} need water per s its leaves asked for in the last step
- * @property {Prices | null} prices of its last step; null before the first
+ * @property {Prices | null} prices of its last full decision; null before the first. A resting turn leaves them, so a
+ *   new object shows that the plant decided
+ * @property {RestMemo} rest changed in place
  * @property {number} mmPerModelMetre the size its blades have in the light map; 0 before the first step
  * @property {Int32Array} blades BLADE_STRIDE numbers per slot: where the blade of a living leaf lies in the light map,
  *   or that of a place's project would when full grown; empty for the plant's own projects
@@ -239,6 +265,8 @@ export function createPlant(species, seed, paid = null) {
     symbols: [], shoots: [], leaves: [], index: indexPlant([]), water, energy, units: 1,
     rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, inflow: 0, income: 0, need: 0,
     prices: null, mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [],
+    rest: { species: null, extinction: 0.5, seed: null, leafShade: 0.5, projectShade: 0.5, size: 0.5,
+      photoWater: 0.5 },
     settled: false, restless: false, poseStale: true, healthStale: false, time: 0, lastDt: 0, clock: 0, lastClock: 0,
     dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
   };
@@ -404,10 +432,17 @@ function payWater(plant, { water }, dt, books) {
 }
 
 /**
+ * Whether photosynthesis is worth its extra water to the leaf in entry `k` of the scratch. Decided on the grown leaf's
+ * light, or a young leaf would not even ask for its water.
+ */
+const paysPhoto = ({ water, energy }, flows, k, extra) =>
+  energy.value * flows.income * potential[k] > water.value * extra;
+
+/**
  * Lets each leaf photosynthesize, youngest first, if that is worth its extra water, the water is there and the store
  * can still take the energy (GM4, GM5). Notes the plant's `income` and `need`.
  */
-function photosynthesize(plant, species, { water: waterPrice, energy: energyPrice }, size, dt, books) {
+function photosynthesize(plant, species, prices, size, dt, books) {
   const { flows } = species.organs.leaf;
   const { values, index: { slots, youngest } } = plant;
   // What the store can take once the upkeep of this step has left it.
@@ -416,8 +451,7 @@ function photosynthesize(plant, species, { water: waterPrice, energy: energyPric
   let need = flows.water * size;
   for (const k of youngest) {
     const extra = flows.photoWater * values[slots[k] * VALUE_STRIDE + SIZE];
-    // Decided on the grown leaf's light, or a young leaf would not even ask for its water.
-    if (energyPrice.value * flows.income * potential[k] <= waterPrice.value * extra) continue;
+    if (!paysPhoto(prices, flows, k, extra)) continue;
     const energy = flows.income * caught[k] * dt;
     if (made + energy > room) continue;
     need += extra;
@@ -580,9 +614,83 @@ function buildOrgans(plant, targets, books) {
   books.births += finished.length;
 }
 
-/** The step of a living plant, once its light is read. */
+/**
+ * Notes what a decision that did nothing saw, unless the leaves that pay for photosynthesis cannot make the upkeep
+ * again. At a full store a leaf photosynthesizes only once the upkeep has left room for all it would make, whichever
+ * leaf fits first, so the water per unit of energy is taken as the mean over those leaves, not over their energy.
+ */
+function remember(plant, species, { map }, prices) {
+  const { flows } = species.organs.leaf;
+  const { values, blades, seed, index: { slots, projectSlots } } = plant;
+  let size = 0;
+  let income = 0;
+  let waterPerEnergy = 0;
+  let paying = 0;
+  for (let k = 0; k < slots.length; k++) {
+    const area = values[slots[k] * VALUE_STRIDE + SIZE];
+    size += area;
+    const extra = flows.photoWater * area;
+    if (!paysPhoto(prices, flows, k, extra)) continue;
+    income += flows.income * caught[k];
+    waterPerEnergy += extra / (flows.income * caught[k]);
+    paying++;
+  }
+  const upkeep = upkeepOf(plant, species, size);
+  if (income < upkeep) return;
+  const memo = plant.rest;
+  memo.species = species;
+  memo.extinction = map.extinction;
+  memo.seed = seed;
+  memo.leafShade = shadeSum(map, blades, slots);
+  memo.projectShade = shadeSum(map, blades, projectSlots);
+  memo.size = size;
+  memo.photoWater = paying > 0 ? (upkeep * waterPerEnergy) / paying : 0;
+}
+
+/** Water per s the leaves of a resting plant use. */
+const restingNeed = (species, { size, photoWater }) => species.organs.leaf.flows.water * size + photoWater;
+
+/**
+ * The quick check of a turn: whether nothing calls for a decision. The store is nearly full, the plant got its water,
+ * the ground could supply its leaves in full photosynthesis, and species, size, seed and light are as its last full
+ * decision found them. Changes nothing.
+ * @param {Plant} plant
+ * @param {Species} species
+ * @param {Surroundings} around
+ * @param {number} dt s
+ * @returns {boolean}
+ */
+function rests(plant, species, { map, place, water, supply }, dt) {
+  const memo = plant.rest;
+  if (memo.species !== species || memo.seed !== plant.seed || memo.extinction !== map.extinction ||
+      place.mmPerModelMetre !== plant.mmPerModelMetre) return false;
+  const { flows } = species.organs.leaf;
+  if (plant.energy < REST_STORE_SHARE * species.energy.store_max ||
+      supply < (flows.water + flows.photoWater) * memo.size) return false;
+  // It may have asked for less than it now uses, when its reserve was full.
+  const used = restingNeed(species, memo) * dt;
+  if (water < Math.min(demand(plant, species, dt), used) * (1 - DRINK_TOLERANCE) || plant.water + water < used) {
+    return false;
+  }
+  const { blades, index: { slots, projectSlots } } = plant;
+  return Math.abs(shadeSum(map, blades, slots) - memo.leafShade) <= REST_SHADE_PER_BLADE * slots.length &&
+    Math.abs(shadeSum(map, blades, projectSlots) - memo.projectShade) <= REST_SHADE_PER_BLADE * projectSlots.length;
+}
+
+/** A turn without a decision: the leaves use their water and make the upkeep again, so that the store stays. */
+function rest(plant, species, { water }, dt, books) {
+  plant.inflow = 0.5 * (plant.inflow + water / dt);
+  plant.need = restingNeed(species, plant.rest);
+  books.waterUsed = plant.need * dt;
+  plant.water += water - books.waterUsed;
+  plant.income = upkeepOf(plant, species, plant.rest.size);
+  books.energyMade = books.energyUsed = plant.income * dt;
+}
+
+/** The full decision of a living plant, once its light is read. */
 function live(plant, species, around, dt, books) {
   const { flows } = species.organs.leaf;
+  plant.rest.species = null;
   plant.inflow = 0.5 * (plant.inflow + around.water / dt);
   const size = livingSize(plant);
   const prices = priceResources(plant, species, size, around.supply);
@@ -598,7 +706,12 @@ function live(plant, species, around, dt, books) {
   }
   dropLeaves(plant, species, around, prices, books);
   startProjects(plant, species, around);
-  if (valueProjects(plant, species, around, prices)) buildOrgans(plant, invest(plant, dt), books);
+  if (valueProjects(plant, species, around, prices)) {
+    buildOrgans(plant, invest(plant, dt), books);
+  } else if (plant.settled && !plant.restless) {
+    // Nothing built or paid, and nothing wilted or dropped, either of which would have made the plant restless.
+    remember(plant, species, around, prices);
+  }
 }
 
 const checkAmount = (value, name) => {
@@ -607,9 +720,18 @@ const checkAmount = (value, name) => {
   }
 };
 
+/** Moves the plant's clocks on by `dt`. */
+function advance(plant, species, dt) {
+  plant.time += dt;
+  plant.lastDt = dt;
+  plant.lastClock = dt / species.phyllochron_s;
+  plant.clock += plant.lastClock;
+}
+
 /**
  * Advances the plant by `dt`, changing it and the light map in place. It may be stepped with another species or size
- * at any time; what it holds stays the same.
+ * at any time; what it holds stays the same. While nothing calls for a decision the plant rests: it takes in and uses
+ * water, makes its upkeep again and ages, and neither reads its light nor changes the map (GM38).
  * @param {Plant} plant
  * @param {Species} species
  * @param {Surroundings} around
@@ -624,13 +746,15 @@ export function stepPlant(plant, species, around, dt) {
   const books = {
     waterUsed: 0, waterLost: 0, energyMade: 0, energyUsed: 0, energyLost: 0, births: 0, deaths: 0, drops: 0,
   };
+  if (rests(plant, species, around, dt)) {
+    advance(plant, species, dt);
+    rest(plant, species, around, dt, books);
+    return books;
+  }
   if (plant.restless) removeFaded(plant, species);
   // The light at the start of the step, when a leaf just built has no blade yet.
   if (!plant.dead) refreshLight(plant, around);
-  plant.time += dt;
-  plant.lastDt = dt;
-  plant.lastClock = dt / species.phyllochron_s;
-  plant.clock += plant.lastClock;
+  advance(plant, species, dt);
   if (plant.restless) ageLeaves(plant, dt);
   if (plant.dead) {
     books.waterLost = around.water;

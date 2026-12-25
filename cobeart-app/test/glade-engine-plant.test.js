@@ -14,6 +14,9 @@ const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 const APEX = { kind: 'A', rank: 2 };
 const BUD = { kind: 'B', rank: -2, azimuth: 0 };
 
+/** Makes the next turn a full decision, for the tests of what a decision does that a resting plant would skip. */
+const forgetRest = (plant) => { plant.rest.species = null; };
+
 /** A plant of `species` on its own bed. */
 function sow(engine, species, seed = 1) {
   return { plant: engine.createPlant(species, seed), bed: createBed(engine, species) };
@@ -128,6 +131,7 @@ test('a full store makes no energy and saves the water of photosynthesis', async
   const { flows } = species.organs.leaf;
   const size = engine.livingSize(plant);
   plant.energy = species.energy.store_max;
+  forgetRest(plant);
   const full = feed(engine, plant, species, bed);
   assert.equal(full.energyMade, 0);
   close(full.waterUsed, flows.water * size * DT, 'only the water a leaf always needs');
@@ -528,9 +532,11 @@ test('the room in the store counts the upkeep that leaves it in the same step', 
   assert.ok(made > upkeep && upkeep > 0);
   const store = species.energy.store_max;
   plant.energy = store - made + upkeep / 2;
+  forgetRest(plant);
   assert.equal(feed(engine, plant, species, bed).energyMade, made);
   close(plant.energy, store - upkeep / 2, 'store');
   plant.energy = store - made + 1.5 * upkeep;
+  forgetRest(plant);
   assert.equal(feed(engine, plant, species, bed).energyMade, 0);
 });
 
@@ -1001,4 +1007,198 @@ test('stepPlant rejects amounts it cannot use', async () => {
   for (const dt of [0, -1, NaN]) assert.throws(() => step(engine, plant, species, bed, { dt }), /dt is .*above 0/);
   assert.throws(() => step(engine, plant, species, bed, { water: NaN }), /water is NaN; give a finite amount/);
   assert.throws(() => step(engine, plant, species, bed, { supply: -1 }), /supply is -1; give a finite amount/);
+});
+
+/** One turn with all the plant asks for; returns whether it took a full decision, and the step's result. */
+function turn(engine, plant, species, bed, share = 1) {
+  const { prices } = plant;
+  const result = feed(engine, plant, species, bed, share);
+  return { decided: plant.prices !== prices, result };
+}
+
+/** A lone plant of makeSpecies, or of `values`, that has stopped growing and rests, under a light canopy. */
+async function resting(values = {}, seed = 1) {
+  const engine = await loadEngine();
+  const species = makeSpecies({ seedWater: 0.1, ...values });
+  const { plant, bed } = sow(engine, species, seed);
+  engine.addCanopy(bed.map, 0.2);
+  run(engine, plant, species, bed, 60);
+  // A turn that decided leaves the next to rest.
+  turn(engine, plant, species, bed);
+  assert.equal(turn(engine, plant, species, bed).decided, false, 'the plant rests');
+  return { engine, species, plant, bed };
+}
+
+test('a resting turn books the water and upkeep, keeps the store and moves the clock and pose on as a decision does',
+  async () => {
+    const rested = await resting();
+    const twin = await resting();
+    const { engine, species, plant, bed } = rested;
+    const { flows } = species.organs.leaf;
+    for (let k = 0; k < 12; k++) {
+      const before = { ...held(engine, plant), store: plant.energy, clock: plant.clock, time: plant.time };
+      const shade = bed.map.shade.slice();
+      const { decided, result } = turn(engine, plant, species, bed);
+      assert.equal(decided, false);
+      forgetRest(twin.plant);
+      assert.equal(turn(twin.engine, twin.plant, twin.species, twin.bed).decided, true);
+      checkBooks(engine, plant, before, result, result.water, `turn ${k}`);
+      const size = engine.livingSize(plant);
+      close(result.energyUsed, (flows.upkeep * size + species.roots.upkeep * plant.units) * DT, 'upkeep');
+      assert.equal(result.energyMade, result.energyUsed);
+      assert.equal(plant.energy, before.store);
+      close(result.waterUsed, plant.need * DT, 'the water it asks for is what it uses');
+      // What its leaves always need, and some of what photosynthesis would cost all of them.
+      assert.ok(plant.need > flows.water * size && plant.need < (flows.water + flows.photoWater) * size,
+        `need ${plant.need}`);
+      close(plant.income, result.energyUsed / DT, 'income');
+      close(plant.clock, before.clock + DT / species.phyllochron_s, 'clock');
+      close(plant.time, before.time + DT, 'time');
+      assert.deepEqual([plant.lastDt, plant.lastClock], [DT, DT / species.phyllochron_s]);
+      assert.deepEqual(bed.map.shade, shade);
+      assert.equal(plant.clock, twin.plant.clock);
+      assert.equal(engine.plantString(plant), engine.plantString(twin.plant));
+      assert.deepEqual(records(engine, plant, species), records(twin.engine, twin.plant, twin.species), 'pose');
+    }
+  });
+
+test('the water a plant uses while resting stays near what full decisions use', async () => {
+  for (const seed of SEEDS.slice(0, 4)) {
+    const used = [];
+    for (const forced of [false, true]) {
+      const { engine, species, plant, bed } = await resting({}, seed);
+      let water = 0;
+      for (let k = 0; k < 600; k++) {
+        if (forced) forgetRest(plant);
+        water += turn(engine, plant, species, bed).result.waterUsed;
+      }
+      used.push(water);
+    }
+    assert.ok(Math.abs(used[0] / used[1] - 1) < 0.05, `seed ${seed}: ${used}`);
+  }
+});
+
+test('a resting plant decides on the very next turn when its water, supply or store falls short', async () => {
+  const cases = {
+    'water stops': ({ engine, plant, species, bed }) =>
+      engine.stepPlant(plant, species, { ...bed, water: 0, supply: 1, supplyOneMore: 1 }, DT),
+    'ground cannot supply full photosynthesis': ({ engine, plant, species, bed }) => {
+      const { flows } = species.organs.leaf;
+      const supply = 0.99 * (flows.water + flows.photoWater) * engine.livingSize(plant);
+      engine.stepPlant(plant, species, { ...bed, water: engine.demand(plant, species, DT), supply,
+        supplyOneMore: supply }, DT);
+    },
+    'store below 95%': ({ engine, plant, species, bed }) => {
+      plant.energy = 0.94 * species.energy.store_max;
+      feed(engine, plant, species, bed);
+    },
+    'a new species object': ({ engine, plant, species, bed }) => feed(engine, plant, { ...species }, bed),
+    'a larger plant': ({ engine, plant, species, bed }) =>
+      feed(engine, plant, species, { ...bed, place: { ...bed.place, mmPerModelMetre: 1001 } }),
+    'another extinction': ({ engine, plant, species, bed }) => {
+      bed.map.extinction *= 1.01;
+      feed(engine, plant, species, bed);
+    },
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const set = await resting();
+    const { prices } = set.plant;
+    change(set);
+    assert.notEqual(set.plant.prices, prices, name);
+  }
+});
+
+test('a resting plant decides when the shade moves beyond the tolerance either way, or back again', async () => {
+  const { engine, species, plant, bed } = await resting();
+  const after = (index) => {
+    engine.addCanopy(bed.map, index);
+    return turn(engine, plant, species, bed).decided;
+  };
+  // Darker light may make it drop a leaf, which takes some turns to fade.
+  const settle = () => {
+    for (let k = 0; turn(engine, plant, species, bed).decided; k++) assert.ok(k < 100, 'it does not rest again');
+  };
+  assert.equal(after(0.02), false, 'within, darker');
+  assert.equal(after(-0.04), false, 'within, lighter');
+  assert.equal(after(0.06), true, 'darker');
+  settle();
+  assert.equal(after(-0.04), true, 'back to the old light, against the new reference');
+  settle();
+  assert.equal(after(-0.04), true, 'lighter');
+});
+
+test('slow drift of the shade adds up against the last full decision', async () => {
+  for (const sign of [1, -1]) {
+    const { engine, species, plant, bed } = await resting();
+    const decided = [];
+    for (let k = 0; k < 3; k++) {
+      engine.addCanopy(bed.map, sign * 0.012);
+      decided.push(turn(engine, plant, species, bed).decided);
+    }
+    assert.deepEqual(decided, [false, false, true], `sign ${sign}`);
+  }
+});
+
+test('the shade above the projects and above the leaves each count on their own', async () => {
+  for (const [own, other] of [['slots', 'projectSlots'], ['projectSlots', 'slots']]) {
+    const { engine, species, plant, bed } = await resting();
+    const cells = (slots) => slots.flatMap((slot) => [0, 1, 2, 3].map((i) => plant.blades[slot * 8 + i]));
+    const shared = new Set(cells(plant.index[other]));
+    const alone = new Set(cells(plant.index[own]).filter((cell) => !shared.has(cell)));
+    assert.ok(alone.size > 0, `no cell of its ${own} alone`);
+    // 0.5 leaf area index on those cells, far above the tolerance on the mean.
+    for (const cell of alone) bed.map.shade[cell] += 0.5 * engine.SHADE_PER_LAI;
+    assert.equal(turn(engine, plant, species, bed).decided, true, own);
+  }
+});
+
+test('a plant whose leaves wilt or fade does not rest, however well it is supplied again', async () => {
+  const { engine, species, plant, bed } = await resting();
+  const supply = 1;
+  const dry = () => engine.stepPlant(plant, species, { ...bed, water: 0, supply, supplyOneMore: supply }, DT);
+  dry();
+  plant.water = 0;
+  dry();
+  assert.ok(plant.restless, 'a leaf wilts');
+  // Water again: the turn after a wilting one still decides.
+  assert.equal(turn(engine, plant, species, bed).decided, true, 'after wilting');
+  const fading = () => plant.leaves.some((leaf) => leaf.death !== null);
+  for (let k = 0; !fading(); k++) {
+    plant.water = 0;
+    dry();
+    assert.ok(k < 200 && !plant.dead, 'no leaf died');
+  }
+  for (let k = 0; fading(); k++) {
+    assert.equal(turn(engine, plant, species, bed).decided, true, `turn ${k} of the fading`);
+    assert.ok(k < 200, 'the dead leaf is never removed');
+  }
+});
+
+test('a plant does not rest before its blades are grown in the light map', async () => {
+  const engine = await loadEngine();
+  const species = fixedSpecies([MAIN, L()], { seedWater: 0.1, seedEnergy: 20, extinction: 0 });
+  const [one, twin] = [sow(engine, species), sow(engine, species)];
+  let rested = 0;
+  for (let k = 0; k < 30; k++) {
+    one.plant.energy = species.energy.store_max;
+    twin.plant.energy = species.energy.store_max;
+    forgetRest(twin.plant);
+    feed(engine, twin.plant, species, twin.bed);
+    if (turn(engine, one.plant, species, one.bed).decided) continue;
+    rested++;
+    assert.deepEqual(one.bed.map.shade, twin.bed.map.shade, `turn ${k}`);
+  }
+  assert.ok(rested > 5, `${rested} turns rested`);
+});
+
+test('a plant whose leaves cannot make their upkeep again does not rest', async () => {
+  const engine = await loadEngine();
+  // One leaf, which is never dropped, under a roof, so that nothing else makes a turn decide.
+  const species = fixedSpecies([MAIN, L()], { seedWater: 0.1, seedEnergy: 20 });
+  const { plant, bed } = sow(engine, species);
+  setRoof(engine, bed, true);
+  for (let k = 0; k < 24; k++) {
+    plant.energy = species.energy.store_max;
+    assert.equal(turn(engine, plant, species, bed).decided, true, `turn ${k} in the dark`);
+  }
 });

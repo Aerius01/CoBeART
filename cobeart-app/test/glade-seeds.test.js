@@ -47,6 +47,8 @@ test('a seed costs all its seedling holds, returns its worth, is paid over a phy
   let full = 0;
   for (let k = 0; k < 200; k++) {
     const { energy } = plant;
+    // Every turn a full decision: a resting turn makes its upkeep again even at a full store.
+    plant.rest.species = null;
     const result = feed(engine, plant, species, bed);
     close(plant.energy, energy + result.energyMade - result.energyUsed, 'nothing is paid', 1e-11);
     assert.deepEqual(seedsOf(engine, plant), [{ action: 'seed', cost: PRICE, paid: PRICE, ratio: 0, light: null }]);
@@ -493,4 +495,21 @@ test('under changing values every seedling holds what its own parent paid, and b
   console.log(`changing glade: ${seen.sown} sown, ${seen.otherStore} paid at another price, ${seen.lost} lost with ` +
     `their plant, worst relative imbalance ${books.worst().toExponential(1)}`);
   assert.ok(seen.sown > 30 && seen.otherStore > 10 && seen.lost > 10 && seen.prices.size > 4, JSON.stringify(seen));
+});
+
+test('a plant with a ripe seed rests, and takes a full decision at the turn after the seed left', async () => {
+  const engine = await loadEngine();
+  const { species, plant, bed } = seeder(engine);
+  plant.energy = 15;
+  for (let k = 0; k < 200; k++) feed(engine, plant, species, bed);
+  const decides = () => {
+    const { prices } = plant;
+    feed(engine, plant, species, bed);
+    return plant.prices !== prices;
+  };
+  assert.ok(engine.hasRipeSeed(plant));
+  assert.equal(decides(), false, 'ripe and well supplied, it rests');
+  engine.releaseSeed(plant);
+  assert.equal(decides(), true, 'the next turn decides');
+  assert.ok(seedOf(engine, plant).paid > 0, 'and starts the next seed');
 });

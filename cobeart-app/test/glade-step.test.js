@@ -161,3 +161,33 @@ test('h = 25 and h = 50 give matching ground water and plant count (G20)', async
   assert.ok(groundGap < 0.05, `ground water differs by ${(groundGap * 100).toFixed(2)}%: ${JSON.stringify(totals)}`);
   assert.ok(plantGap < 0.1, `plant count differs by ${(plantGap * 100).toFixed(2)}%: ${JSON.stringify(totals)}`);
 });
+
+test('resting plants keep both books through live changes of values and presets', async () => {
+  const sim = await loadSim();
+  const params = await presetWith('standing', {});
+  const { createGrass } = await import('../public/worlds/glade/species/grass.mjs');
+  const { state, scratch } = sim.resetState(params, PATCH);
+  const book = follow(sim, state);
+  let now = params;
+  let species = createGrass(now.grass);
+  let turns = 0;
+  let rested = 0;
+  const changes = {
+    1500: { plant_scale: 1.2 * params.plant_scale }, 1800: { size_jitter: 0 }, 2100: { dt: 1 / 30 },
+    2250: { grass: { ...params.grass, extinction: 0.7 } }, 2400: {},
+  };
+  for (let k = 0; k < 2700; k++) {
+    if (Object.hasOwn(changes, k)) {
+      now = { ...params, ...changes[k] };
+      species = createGrass(now.grass);
+    }
+    const before = state.plants.plant.slice(0, state.count).map((plant) => [plant, plant.prices, plant.time]);
+    book.check(sim.step(state, { x: 0, y: 0, z: FOOT_Z }, now, species, scratch), `step ${k}`);
+    for (const [plant, prices, time] of before) {
+      if (plant.time === time || plant.dead) continue;
+      turns++;
+      if (plant.prices === prices) rested++;
+    }
+  }
+  assert.ok(rested > 0.05 * turns, `${rested} of ${turns} turns rested`);
+});

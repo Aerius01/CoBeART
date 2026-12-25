@@ -4,10 +4,10 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. Ends when the user has tuned both presets with the new model. Decisions are numbered `GM1`, `GM2` and so on.
 
-**Status (2026-12-24):** Phase 1 done and merged to `main`. Phase 2 under way on `gm-2-roots-seeds`.
+**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 built and reviewed on `gm-2-roots-seeds`, waiting for the user's look and go-ahead to merge.
 
 **Sources:**
-- `BRIEF.md` in this folder is the source of truth for behaviour. It describes the model as of Phase 1.
+- `BRIEF.md` in this folder is the source of truth for behaviour. It describes the model as of Phase 2.
 - **Reference model:** `/home/david-james/Desktop/CoBeART/implementation/glade/economy_simulation/` (local, gitignored, so read it by absolute path from a worktree). A throwaway simulation of this model. `PREVIOUS_RESULTS.md` holds the formulas ("The model as built"), `SEEDING.md` the cap and seeding. `plant.mjs`, `light.mjs`, `roots.mjs` and `seeding.mjs` hold the rules; `final.mjs` and `phase1.mjs` print the reference numbers below; `today/` holds the engine as it was before GM. Port the rules, not the code: it is unoptimized and full of counters and switches for comparisons.
 - Completed roadmaps are archived in `implementation/glade/archive/` (local too): `ENGINE_ROADMAP.md` (`GE`), `GRASS_ROADMAP.md` (`GG`), `PLANTS_ROADMAP.md` (`GP`), `GLADE_ROADMAP.md` (`GL`). Quote what a brief needs.
 
@@ -77,7 +77,7 @@ A plant's goal is to proliferate. Water comes from the foot and keeps leaves ali
 - **GM27 Crowded plants stop when their size is steady** (the user, after 1.4): the mean area changes by less than 5% over the last quarter. Single late leaves are fine. Lone plants bear none.
 
 **Phase 2 grill (2026-12-24)**
-- **GM28 Frame rate after the model is complete.** Measure and profile once roots and seeds are in, then improve what is slow.
+- **GM28 Frame rate after the model is complete.** Measure and profile once roots and seeds are in, then improve what is slow. Since 2026-12-25 that has a phase of its own (GM34).
 - **GM29 A drop's gain is what the store can take:** `min(recover_share * size, room in the store)` times the value of energy. With a full store it is zero. Over 3 seeds crowded plants end about 2% larger; the reference model does not have this rule.
 - **GM30 Six new sliders:** `root_uptake`, `root_upkeep`, `root_reach_mm`, `root_cost_power` (group water), `seed_worth`, `seed_range_mm` (group decisions). The least root build time (3 phyllochrons) and the worth of the first root (1) are constants. `absorb_max` goes, which makes 31 grass values.
 - **GM31 Root reach is in mm of ground,** the same for every plant: neither `plant_scale` nor the size draw changes it.
@@ -85,6 +85,7 @@ A plant's goal is to proliferate. Water comes from the foot and keeps leaves ali
 - **GM33 Settled by the orchestrator:** the engine knows no ground cells; the simulation tells a plant what the ground can supply to its present root units and to one more. A plant's supply is what lies in the cells its roots reach (GM25 said the four cells it draws from). A seed lands uniformly in a disc of radius `seed_range_mm` around its parent, one try per decision; outside the arena, on dry ground or too close to a plant it fails and is kept. Plants' seeds are sown before the automatic ones of the same step.
 
 **Superseded:** GE7, GE9 and GE29 (weighted draw and saving up), GE33 (paid at the start), GE34 (cost by length), GE35, GE36 and GE41 (shoot weights), GE13 and GE37 (a dying leaf's share now goes to the plant's store), and the drawing order's cap `absorb_max` in GE48 once roots exist; for a dropped leaf also today's rule that every fading leaf counts toward the lean. There is no switch back to the old rules.
+- **GM34 A phase for the foundations and speed, before tuning** (the user, 2026-12-25). What is laid here carries every later species, so each part of the model is discussed openly with the user, for better algorithms and not only faster code. It comes before tuning because such changes can alter how the grass grows.
 
 ## Values and reference numbers
 
@@ -243,7 +244,29 @@ At the end of this phase the model is complete.
 - **Scope:** root units, reach, the seed's progress and the number of seeds released on the single-plant page, where a finished seed always lands and leaves the scene.
 - **Must pass:** browser check without console errors; the readout's numbers equal the plant's state.
 
-## Phase 3: Tuning with the user
+## Phase 3: Foundations and speed
+
+The reviews of Phases 1 and 2 made the code faster but had to keep its results. This phase may change how the model works where the user agrees. It runs in three parts; WPs are written after the second.
+
+**1. Measure.** Nothing is discussed on guesses.
+- The visible Electron window on the RTX 4070, with the user's screen unlocked: the user saw about 45 fps, while headless Chromium draws the same meadow at about 265 fps (Phase 2 Outcomes). Find what makes the difference.
+- What a step and a frame cost by part, and how each grows with the number of plants, leaves and species, also at the slowest stretch (20 to 25 s) and with wide roots.
+
+**2. Discuss each part with the user** (`grill-me`). First what to design for: plants, species at once, frame rate, and the machine of the show. Then, part by part, what it does, what it costs, how it scales and what else could do the job. Starting points, none of them measured:
+- **Decisions of the plants:** every living plant decides about 6 times a second. Settled plants could decide less often than growing ones, or when something around them changes.
+- **Light and shade:** how fine the light map must be, and whether every leaf must be read at every decision.
+- **Ground water:** whether water must spread at every step and at this resolution; `spill` scans the whole grid in every substep.
+- **Roots:** the cells in reach per plant. `root_reach_mm` 400 with `root_cost_power` 1 took 13.5 ms per step against 4.8 ms at the defaults in the same loaded run.
+- **Where it runs:** whether the simulation can run beside the drawing (a worker) instead of within a frame, and how plants are kept in memory.
+- **Drawing:** whether dense grass needs every leaf.
+- **Room for other species:** which choices would stand in the way of several organ types and rules with several offers (see Deferred). Do not build for them on guesses.
+- The reserves listed in the Outcomes of Phases 1 and 2.
+
+**3. Build** what the user picks, as WPs with waves, and hold it against the reference numbers. Where growth changes on purpose, new numbers replace them, with the user's agreement.
+
+- **Carried over from Phase 2:** splitting `sim/plants.mjs` (`sim/seeding.mjs`) once its shape is settled; a seed already paid into while both `seed_store` and `seed_worth` were raised may stay too dear for good once they return (derived, not run).
+
+## Phase 4: Tuning with the user
 
 The orchestrator and the user tune both presets live. No WPs are planned; code changes that come up go to fresh agents.
 
@@ -269,7 +292,7 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **1.4 against the targets, means of 3 seeds:** standing 3247 plants, r90 2923 mm, lone 15.4, crowded 12.3; walking 677 plants, r90 1304 mm, lone 15.4, crowded 11.9.
 - **Speed:** after 1.4 a step took 4.93 to 5.14 ms on average (7 bench runs, limit 5). After the optimization review: 4.04 to 4.20 ms (4 runs), worst 6.4 to 8.1 ms (limit 10). About 0.8 ms is left for Phase 2.
 - **Late births:** lone plants stop completely. In a crowd 1 to 6 of about 90 plants still build leaves in the last quarter of 50 s while the mean area stays within 4%; the simulation does the same. The suite checks the area.
-- **Stems:** plants now have 12 to 18 thin stems (6 to 9 before), and two thirds of them stand within 5 mm of another. `crown_spacing_mm` 12 brings that to 16%. For the user's look and Phase 3.
+- **Stems:** plants now have 12 to 18 thin stems (6 to 9 before), and two thirds of them stand within 5 mm of another. `crown_spacing_mm` 12 brings that to 16%. For the user's look and Phase 4.
 - **1.5, light view:** 600 columns match `groundLight` within 0.56 grey levels, and a mirrored or transposed map would be off by 242. Blade points outside the arena count in its edge columns, so grass at the edge darkens the outermost columns.
 - **Gate, stage A (correctness), one round:** no defect. 382 random runs with live slider and preset changes kept both books and the light map exact. Hardening accepted: 18 deliberate breaks passed the suite unnoticed; new tests now catch each of them. Fixer: orchestrator's choice Opus, `jev_fix_model.py` Opus (substance 0.47, reach 0.81, hidden 0.13); first attempt accepted.
 - **Gate, stage B (structure), one pass:** no bug. Taken: `plant.mjs` (829 lines) split into `slots.mjs`, `projects.mjs` and `plant.mjs` (613), knowledge kept twice merged, four names clarified. A fingerprint of four runs (stocks, prices, projects, poses, light map, plant page) is identical before and after. Step mean 4.94 against 4.90 ms, 6 alternating runs each. Two items went to 2.1, one to 2.2. Fixer: orchestrator's choice Sonnet, `jev_fix_model.py` Opus (substance 0.14, reach 0.98, hidden 0.56); Sonnet used, first attempt accepted.
@@ -281,7 +304,7 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **Reserve if Phase 2 needs time** (the user decides): 4 engine steps per plant and second instead of 6 saves 0.64 ms, with 1% fewer leaves, slower reactions and probably a slower die-off; plants with nothing worth paying valuing their projects every second step saves 0.18 ms; a larger young generation of the garbage collector (`--max-semi-space-size=64`, in Electron through `js-flags`, untested there) saved about 0.3 ms in 2 pairs of runs. `spill` in `sim/field.mjs` scans the whole grid in every substep, an estimated 0.27 ms.
 - **Limits known (`absorb_max` is `root_uptake` times the units since Phase 2):** `extinction` 0, `absorb_max` 3 and `leaf_water` 0.001 together let plants grow to about 290 full-size leaves and a step take 223 ms; there is no maximum size by design. `bladePoints` gives 25 to 54% too little area for shoots splayed above 0.8 rad; grass splays at most 0.28.
 
-### Phase 2 (under way)
+### Phase 2 (built, not merged)
 
 - **2.1** `becc303`, 295 tests. Means of 3 seeds: standing 1248 / 2395 / 3228 plants, lone 17.1, crowded 11.6; walking 590 / 713 plants, lone 15.1, crowded 11.5, a tenth after 8 s. All within 7% of the corrected targets. Mean step 4.07 ms, worst 6.2 ms; with `root_reach_mm` at its maximum of 400 the mean is 5.7 ms.
   - The worker reported the standing crowd as 11% too small. The cause was the target, taken without the blade geometry of 1.1.
@@ -300,3 +323,6 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
   - Fixer: orchestrator's choice Sonnet, `jev_fix_model.py` Opus (substance 0.05, reach 0.94, hidden 0.25); Sonnet used, first attempt accepted.
   - Accepted: no test covers the flag `index.appended`. It keeps the order in which a plant pays its projects, which only moves the last digits of sums.
   - In reserve, bit-identical: one pass instead of two in `relax` of `sim/field.mjs` (0.04 ms), naming instead of spreading `supplyOf` in `stepDue` (unproven). Largest remaining parts: reading the light map (`fillOwn`, 0.6 ms), the ground (0.4 ms), garbage collection (0.3 ms). Tried without gain or not worth it: keeping the spacing index across steps, mirroring ripe seeds, fewer divisions in `litPoint`.
+- **Gate, stage D (final correctness), one pass:** no defect in the running code. 73 random glades with live changes of values and presets (up to 37,870 plants) and 360 single lives kept both books, all derived data, slots, light map and cells exact; 13 of 14 deliberate breaks were caught, the last changes nothing. Taken: two tests that checked less than they said (`efc4806`, `2fcc3e4`). Fixer: orchestrator's choice Sonnet, `jev_fix_model.py` undecided (substance 0.01, reach 0.64, hidden 0.17); Sonnet used, first attempt accepted.
+- **Phase gate:** 323 tests, 243 pytest tests, 16 fitness rule tests and flake8 pass, fitness 0 violations.
+- **Browser, RTX 4070, headless Chromium without a frame limit:** 261 to 274 fps by the readout with 3,840 to 4,120 plants (71,600 to 76,300 leaves), at 1053 x 1050 up to 2112 x 2100 pixels; script 3.7 ms per frame on average, 7 ms in frames with a step, GPU 1.3 to 2.0 ms. World and plant page run without console errors.

@@ -2,7 +2,7 @@
 // (BRIEF.md section 4). Operators change the state they are handed in place.
 import { createPlant } from '../engine/plant.mjs';
 import { hasRipeSeed, releaseSeed } from '../engine/seeds.mjs';
-import { engineInterval, isDue } from './plants.mjs';
+import { dueGroup, engineInterval } from './plants.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
 import { cellArea, cellOf, ensureCapacity } from './state.mjs';
 
@@ -36,27 +36,32 @@ export function plantPlacement(seed) {
 }
 
 /**
- * Per-module scratch (G13). The index chains the pool slots of each cell, by their stored Float32 positions. It holds
- * only within one call of sow or spawn, which build it at their first seed that needs it and extend it with every
- * plant they add.
+ * Per-module scratch (G13). The index chains the pool slots of each cell, by their stored Float32 positions. Plants
+ * never move and slots shift only when one is removed, so it is kept from call to call: a search first enters the
+ * plants appended since the last one, or all of them after a removal. The scratch therefore belongs to one state for
+ * its whole life.
  * @typedef {object} SeedScratch
- * @property {number} nx grid shape the scratch was built for
+ * @property {import('./state.mjs').GladeState} state whose plants the index holds
+ * @property {number} nx grid shape of that state
  * @property {number} ny
- * @property {boolean} indexed whether the index is built
+ * @property {number} indexed slots [0, indexed) are in the index
+ * @property {number} removed plants the state had lost when the index was started; -1 before the first time
  * @property {Int32Array} first per cell: a pool slot in it, or -1
- * @property {Int32Array} next per pool slot: another slot in its cell, or -1; at least as long as the pool holds plants
+ * @property {Int32Array} next per pool slot: another slot in its cell, or -1; at least `indexed` long
  */
 
 /**
- * @param {import('./state.mjs').GladeState} state whose grid and capacity it is built for; the index grows later with
- *   the pool
+ * @param {import('./state.mjs').GladeState} state the one it serves; the index grows later with the pool
  * @returns {SeedScratch}
  */
-export function createSeedScratch({ grid, capacity }) {
+export function createSeedScratch(state) {
+  const { grid, capacity } = state;
   return {
+    state,
     nx: grid.nx,
     ny: grid.ny,
-    indexed: false,
+    indexed: 0,
+    removed: -1,
     first: new Int32Array(grid.nx * grid.ny),
     next: new Int32Array(capacity),
   };
@@ -74,13 +79,26 @@ function enterIndex({ grid, plants, capacity }, scratch, i) {
   scratch.first[c] = i;
 }
 
-/** Leaves the index to be built by the first seed that needs it. Throws if the scratch is for another grid. */
-function forgetIndex({ grid: { nx, ny } }, scratch) {
-  if (scratch.nx !== nx || scratch.ny !== ny) {
-    throw new Error(`the seed scratch was built for a ${scratch.nx}x${scratch.ny} grid but the grid is ${nx}x${ny}; ` +
-      'build it with createSeedScratch(state) after a structural change');
+/** Brings the index up to the plants of the pool. */
+function updateIndex(state, scratch) {
+  // Every append raises nextId and count alike, so the difference changes exactly when plants are removed.
+  const removed = state.nextId - state.count;
+  if (scratch.removed !== removed) {
+    scratch.first.fill(-1);
+    scratch.indexed = 0;
+    scratch.removed = removed;
   }
-  scratch.indexed = false;
+  for (; scratch.indexed < state.count; scratch.indexed++) enterIndex(state, scratch, scratch.indexed);
+}
+
+/** Throws if the scratch was built for another state. */
+function checkScratch(state, scratch) {
+  if (scratch.state === state) return;
+  const { grid: { nx, ny } } = state;
+  const why = scratch.nx !== nx || scratch.ny !== ny
+    ? `for a ${scratch.nx}x${scratch.ny} grid but the grid is ${nx}x${ny}`
+    : 'for another state';
+  throw new Error(`the seed scratch was built ${why}; build one with createSeedScratch(state) for the state it serves`);
 }
 
 /**
@@ -95,11 +113,7 @@ function forgetIndex({ grid: { nx, ny } }, scratch) {
  * @returns {boolean}
  */
 function tooClose(state, scratch, cell, px, py, spacing) {
-  if (!scratch.indexed) {
-    scratch.first.fill(-1);
-    for (let i = 0; i < state.count; i++) enterIndex(state, scratch, i);
-    scratch.indexed = true;
-  }
+  updateIndex(state, scratch);
   const { grid: { nx, ny, h }, plants: { x, y } } = state;
   const { first, next } = scratch;
   const limit = spacing * spacing;
@@ -164,9 +178,9 @@ function hasRoom(state, params, species, scratch, cell, px, py) {
  * Roots a seed where hasRoom found room: the cell pays its water, and its plant is appended with nextId and a seed
  * drawn from the state's stream. `paid` as for createPlant.
  */
-function takeRoot(state, species, scratch, cell, px, py, paid) {
+function takeRoot(state, species, cell, px, py, paid) {
   state.grid.density[cell] -= species.seedling.water / cellArea(state.grid);
-  enterIndex(state, scratch, appendPlant(state, species, px, py, nextU32(state.rng, state.rng), paid));
+  appendPlant(state, species, px, py, nextU32(state.rng, state.rng), paid);
 }
 
 /**
@@ -181,14 +195,15 @@ function takeRoot(state, species, scratch, cell, px, py, paid) {
  * @returns {number} plants sown
  */
 export function sow(state, params, species, scratch) {
-  forgetIndex(state, scratch);
+  checkScratch(state, scratch);
   if (species.seeds.worth === 0) return 0;
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0 } = grid;
   const n = engineInterval(params.dt);
+  const due = dueGroup(state.tick, n);
   const parents = state.count;
   for (let i = 0; i < parents; i++) {
-    if (!isDue(state, i, n)) continue;
+    if (state.plants.id[i] % n !== due) continue;
     const parent = state.plants.plant[i];
     if (!hasRipeSeed(parent)) continue;
     // The root makes the places uniform over the area.
@@ -200,7 +215,7 @@ export function sow(state, params, species, scratch) {
     if (px < x0 || py < y0 || px >= x0 + nx * h || py >= y0 + ny * h) continue;
     const cell = cellOf(grid, px, py);
     if (hasRoom(state, params, species, scratch, cell, px, py)) {
-      takeRoot(state, species, scratch, cell, px, py, releaseSeed(parent));
+      takeRoot(state, species, cell, px, py, releaseSeed(parent));
     }
   }
   return state.count - parents;
@@ -217,7 +232,7 @@ export function sow(state, params, species, scratch) {
  * @returns {number} plants spawned
  */
 export function spawn(state, params, species, scratch) {
-  forgetIndex(state, scratch);
+  checkScratch(state, scratch);
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0, density } = grid;
   const cells = nx * ny;
@@ -238,7 +253,7 @@ export function spawn(state, params, species, scratch) {
     const py = Math.fround(y0 + (iy + nextFloat(rng, rng)) * h);
     // Float32 rounding can push a position onto the next cell's edge; the stored value must stay in this cell.
     if (cellOf(grid, px, py) !== c) continue;
-    if (hasRoom(state, params, species, scratch, c, px, py)) takeRoot(state, species, scratch, c, px, py, null);
+    if (hasRoom(state, params, species, scratch, c, px, py)) takeRoot(state, species, c, px, py, null);
   }
   return state.count - before;
 }

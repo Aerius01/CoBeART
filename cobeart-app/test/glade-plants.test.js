@@ -651,9 +651,11 @@ test('pool growth past INITIAL_CAPACITY during spawn keeps every plant and the s
   assert.equal(state.plants.plant.length, spawned);
   assert.ok(state.capacity >= state.count);
   for (let i = 0; i < state.count; i++) assert.equal(state.plants.id[i], i);
-  // The next call builds the index anew, extends it, and must have every plant once in its cell.
+  // The next call extends the index across the growth of the pool.
   sim.spawn(state, params, species, seeds);
   assert.ok(state.count > spawned);
+  // A search that roots nothing enters the last plants: every plant must then be once in its cell.
+  assert.equal(sim.spawn(state, { ...params, min_spacing_mm: 1e4 }, species, seeds), 0);
   const seen = new Uint8Array(state.count);
   for (let c = 0; c < state.grid.density.length; c++) {
     for (let i = seeds.first[c]; i >= 0; i = seeds.next[i]) {
@@ -674,6 +676,133 @@ test('spawn throws when the scratch was built for another grid', async () => {
   assert.equal(wide.state.grid.density.length, state.grid.density.length);
   assert.throws(() => sim.spawn(state, params, species, sim.createSeedScratch(wide.state)),
     /20x5 grid but the grid is 10x10/);
+});
+
+/** Every plant of the pool once in the index, in the chain of its cell. */
+const assertIndexed = (sim, state, seeds) => {
+  const seen = new Uint8Array(state.count);
+  for (let c = 0; c < state.grid.density.length; c++) {
+    for (let i = seeds.first[c]; i >= 0; i = seeds.next[i]) {
+      assert.ok(i < state.count, `slot ${i} of ${state.count} in the index`);
+      assert.equal(sim.cellOf(state.grid, state.plants.x[i], state.plants.y[i]), c, `cell of slot ${i}`);
+      // Also ends the walk of a chain that runs in a circle.
+      assert.equal(++seen[i], 1, `slot ${i} is in the index twice`);
+    }
+  }
+  assert.deepEqual([...seen], new Array(state.count).fill(1));
+};
+
+/** A state of wet ground where `search` enters the plants into the index and roots nothing. */
+const indexed = async () => {
+  const t = await setup({ lambda_max: 5000, min_spacing_mm: 0 });
+  const { sim, params, state, species, seeds } = t;
+  state.grid.density.fill(1e6);
+  const search = (scratch = seeds) => {
+    assert.equal(sim.spawn(state, { ...params, min_spacing_mm: 1e4 }, species, scratch), 0);
+  };
+  return { ...t, search };
+};
+
+/** Takes the plants in `slots` out at a feed in which no other plant changes its place in the index. */
+const remove = ({ sim, state, species, params }, ...slots) => {
+  for (const i of slots) state.plants.plant[i].gone = true;
+  sim.feed(state, params, species, sim.createPlantScratch(state));
+};
+
+test('the index follows a removal and a birth between two calls that leave the count as it was', async () => {
+  const t = await indexed();
+  const { sim, state, species, seeds, add, search } = t;
+  for (let k = 0; k < 4; k++) add(100 * k + 25, 25);
+  search();
+  assertIndexed(sim, state, seeds);
+  remove(t, 1);
+  sim.appendPlant(state, species, 425, 425, 9);
+  assert.equal(state.count, 4);
+  search();
+  assertIndexed(sim, state, seeds);
+});
+
+test('the index follows several removals between two calls, and more births than removals', async () => {
+  const t = await indexed();
+  const { sim, state, seeds, add, search } = t;
+  for (let k = 0; k < 6; k++) add(75 * k + 25, 25);
+  search();
+  remove(t, 0, 2);
+  remove(t, 1);
+  for (let k = 0; k < 5; k++) add(75 * k + 25, 425);
+  search();
+  assertIndexed(sim, state, seeds);
+});
+
+test('a call enters only the plants appended since the last one', async () => {
+  const { sim, state, seeds, add, search } = await indexed();
+  add(25, 25);
+  search();
+  // Were slot 0 entered again from here, it would move to this cell.
+  state.plants.x[0] = 425;
+  add(225, 25);
+  search();
+  assert.equal(seeds.first[0], 0);
+  assert.equal(seeds.first[sim.cellOf(state.grid, 225, 25)], 1);
+});
+
+test('the index keeps what it holds when a pool that grows between two calls lengthens it', async () => {
+  const { sim, state, seeds, add, search } = await indexed();
+  for (let k = 0; k < sim.INITIAL_CAPACITY; k++) add(25 + 50 * (k % 10), 25 + 50 * (Math.floor(k / 10) % 10));
+  search();
+  assert.equal(seeds.next.length, sim.INITIAL_CAPACITY);
+  add(25, 25);
+  search();
+  assert.ok(seeds.next.length > sim.INITIAL_CAPACITY);
+  assertIndexed(sim, state, seeds);
+});
+
+test('spawn sees a plant that sow rooted in the same step, also in an index already built', async () => {
+  const { sim, params, state, species, seeds, add, search } = await indexed();
+  add(25, 25);
+  search();
+  // One seed for the first plant, which may land anywhere but on its parent.
+  const spacing = { ...params, min_spacing_mm: 60, dt: 1 / 6 };
+  const sowing = sim.createGrass({ ...params.grass, seed_range_mm: 200 });
+  const { startSeed } = await import('../public/worlds/glade/engine/seeds.mjs');
+  const { PAID, SIZE, VALUE_STRIDE } = await import('../public/worlds/glade/engine/slots.mjs');
+  const parent = state.plants.plant[0];
+  startSeed(parent, sowing);
+  parent.values[parent.seed.slot * VALUE_STRIDE + PAID] = parent.values[parent.seed.slot * VALUE_STRIDE + SIZE];
+  state.tick = 0;
+  let sown = 0;
+  for (let k = 0; k < 100 && sown === 0; k++) sown = sim.sow(state, spacing, sowing, seeds);
+  assert.equal(sown, 1);
+  assert.equal(seeds.indexed, 1, 'the seedling is entered at the next search');
+  const [x, y] = [state.plants.x[1], state.plants.y[1]];
+  const before = state.count;
+  assert.ok(sim.spawn(state, spacing, species, seeds) > 0);
+  for (let i = before; i < state.count; i++) {
+    assert.ok(Math.hypot(state.plants.x[i] - x, state.plants.y[i] - y) >= 60, `plant ${i} beside the seedling`);
+  }
+});
+
+test('a min_spacing_mm changed between calls is applied to the plants already indexed', async () => {
+  const { sim, params, state, species, seeds, add, search } = await indexed();
+  add(25, 25);
+  search();
+  const wide = { ...params, min_spacing_mm: 300 };
+  for (let k = 0; k < 50; k++) sim.spawn(state, wide, species, seeds);
+  assert.ok(state.count > 1);
+  for (let i = 1; i < state.count; i++) {
+    for (let j = 0; j < i; j++) {
+      const d = Math.hypot(state.plants.x[i] - state.plants.x[j], state.plants.y[i] - state.plants.y[j]);
+      assert.ok(d >= 300, `plants ${i} and ${j} are ${d} mm apart`);
+    }
+  }
+});
+
+test('a seed scratch built for another state of the same grid is refused', async () => {
+  const { sim, params, state, species } = await setup();
+  const other = await setup();
+  for (const call of [sim.sow, sim.spawn]) {
+    assert.throws(() => call(state, params, species, other.seeds), /for another state; build one with createSeedScratch/);
+  }
 });
 
 /** Placement and main-shoot azimuth of the plants of seeds 0 to n - 1, as appendPlant and the engine make them. */

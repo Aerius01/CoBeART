@@ -37,6 +37,10 @@ const REST_STORE_SHARE = 0.95;
 const REST_LIGHT_LAI = 0.03;
 /** The same per blade, as a sum over its points in the unit of `map.shade`. */
 const REST_SHADE_PER_BLADE = REST_LIGHT_LAI * SHADE_PER_LAI * BLADE_POINTS;
+/** The share by which the water price may leave that of a resting plant's last full decision, either way. */
+const REST_PRICE_SHARE = 0.02;
+/** How far what one more root unit would bring may move for a resting plant, as a share of one unit's uptake. */
+const REST_ROOT_SHARE = 0.02;
 /** The share by which a drink that gave all it was asked for may fall short, as it is summed over cells. */
 const DRINK_TOLERANCE = 1e-6;
 
@@ -74,6 +78,8 @@ const DRINK_TOLERANCE = 1e-6;
  * @property {number} projectShade shadeSum of the projects of its places
  * @property {number} size livingSize
  * @property {number} photoWater water per s its leaves use on average to make their upkeep again
+ * @property {number} waterValue what water was worth to it
+ * @property {number} rootGain water per s one more root unit would have brought
  */
 
 /**
@@ -314,7 +320,7 @@ export function createPlant(species, seed, paid = null) {
     rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, inflow: 0, income: 0, need: 0,
     prices: null, mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [],
     rest: { species: null, extinction: 0.5, seed: null, leafShade: 0.5, projectShade: 0.5, size: 0.5,
-      photoWater: 0.5 },
+      photoWater: 0.5, waterValue: 0.5, rootGain: 0.5 },
     settled: false, restless: false, poseStale: true, healthStale: false, time: 0, lastDt: 0, clock: 0, lastClock: 0,
     dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
   };
@@ -446,18 +452,39 @@ export function refreshLight(plant, around) {
 /** Energy per s the leaves, `size` full-size ones, and the roots use to stay alive. */
 const upkeepOf = (plant, species, size) => species.organs.leaf.flows.upkeep * size + species.roots.upkeep * plant.units;
 
+/** The smoothed water per s a plant took in, once a turn that drank `water` is averaged in. */
+const inflowAfter = (plant, water, dt) => 0.5 * (plant.inflow + water / dt);
+
+/**
+ * What water is worth to a plant of `size` that holds `held` and has lately taken in `inflow` per s, while the ground
+ * can give it `supply` per s (GM11).
+ * @param {Species} species
+ * @param {number} size living leaf area in full-size leaves
+ * @param {number} supply
+ * @param {number} held
+ * @param {number} inflow
+ * @returns {import('./economy.mjs').Price}
+ */
+function waterPrice(species, size, supply, held, inflow) {
+  const { decisions: { rates, horizon_s: horizon, value_min: floor, scarcity } } = species;
+  const { flows } = species.organs.leaf;
+  const leafWater = flows.water + flows.photoWater;
+  const water = price((held + Math.max(inflow, supply) * horizon) / (leafWater * size * horizon), scarcity.water,
+    floor.water, rates);
+  water.value *= flows.income / leafWater;
+  return water;
+}
+
 /** What water and energy are worth to the plant, from its stores and inflows against what it needs (GM11). */
 function priceResources(plant, species, size, supply) {
   const { decisions: { rates, horizon_s: horizon, value_min: floor, scarcity }, phyllochron_s: phyllochron } = species;
-  const { flows } = species.organs.leaf;
-  const leafWater = flows.water + flows.photoWater;
-  const waterRatio = (plant.water + Math.max(plant.inflow, supply) * horizon) / (leafWater * size * horizon);
   // Energy is wanted for upkeep and for one full-size leaf per phyllochron.
   const energyRatio = (plant.energy + plant.income * horizon) /
     ((upkeepOf(plant, species, size) + 1 / phyllochron) * horizon);
-  const water = price(waterRatio, scarcity.water, floor.water, rates);
-  water.value *= flows.income / leafWater;
-  return { water, energy: price(energyRatio, scarcity.energy, floor.energy, rates) };
+  return {
+    water: waterPrice(species, size, supply, plant.water, plant.inflow),
+    energy: price(energyRatio, scarcity.energy, floor.energy, rates),
+  };
 }
 
 /**
@@ -667,7 +694,7 @@ function buildOrgans(plant, targets, books) {
  * again. At a full store a leaf photosynthesizes only once the upkeep has left room for all it would make, whichever
  * leaf fits first, so the water per unit of energy is taken as the mean over those leaves, not over their energy.
  */
-function remember(plant, species, { map }, prices) {
+function remember(plant, species, { map, supply, supplyOneMore }, prices) {
   const { flows } = species.organs.leaf;
   const { values, blades, seed, index: { slots, projectSlots } } = plant;
   let size = 0;
@@ -693,22 +720,36 @@ function remember(plant, species, { map }, prices) {
   memo.projectShade = shadeSum(map, blades, projectSlots);
   memo.size = size;
   memo.photoWater = paying > 0 ? (upkeep * waterPerEnergy) / paying : 0;
+  memo.waterValue = prices.water.value;
+  memo.rootGain = supplyOneMore - supply;
 }
 
 /** Water per s the leaves of a resting plant use. */
 const restingNeed = (species, { size, photoWater }) => species.organs.leaf.flows.water * size + photoWater;
 
 /**
+ * Whether a decision of this turn would see another worth of water, or of one more root unit, than the last full one.
+ * Changes nothing.
+ */
+function waterWorthMoved(plant, species, { water, supply, supplyOneMore }, dt) {
+  const { size, waterValue, rootGain } = plant.rest;
+  if (Math.abs(supplyOneMore - supply - rootGain) > REST_ROOT_SHARE * species.roots.uptake) return true;
+  const { value } = waterPrice(species, size, supply, plant.water + water, inflowAfter(plant, water, dt));
+  return Math.abs(value - waterValue) > REST_PRICE_SHARE * waterValue;
+}
+
+/**
  * The quick check of a turn: whether nothing calls for a decision. The store is nearly full, the plant got its water,
- * the ground could supply its leaves in full photosynthesis, and species, size, seed and light are as its last full
- * decision found them. Changes nothing.
+ * the ground could supply its leaves in full photosynthesis, and species, size, seed, light, water price and root
+ * gain are as its last full decision found them. Changes nothing.
  * @param {Plant} plant
  * @param {Species} species
  * @param {Surroundings} around
  * @param {number} dt s
  * @returns {boolean}
  */
-function rests(plant, species, { map, place, water, supply }, dt) {
+function rests(plant, species, around, dt) {
+  const { map, place, water, supply } = around;
   const memo = plant.rest;
   if (memo.species !== species || memo.seed !== plant.seed || memo.extinction !== map.extinction ||
       place.mmPerModelMetre !== plant.mmPerModelMetre) return false;
@@ -720,6 +761,7 @@ function rests(plant, species, { map, place, water, supply }, dt) {
   if (water < Math.min(demand(plant, species, dt), used) * (1 - DRINK_TOLERANCE) || plant.water + water < used) {
     return false;
   }
+  if (waterWorthMoved(plant, species, around, dt)) return false;
   const { blades, index: { slots, projectSlots } } = plant;
   return Math.abs(shadeSum(map, blades, slots) - memo.leafShade) <= REST_SHADE_PER_BLADE * slots.length &&
     Math.abs(shadeSum(map, blades, projectSlots) - memo.projectShade) <= REST_SHADE_PER_BLADE * projectSlots.length;
@@ -727,7 +769,7 @@ function rests(plant, species, { map, place, water, supply }, dt) {
 
 /** A turn without a decision: the leaves use their water and make the upkeep again, so that the store stays. */
 function rest(plant, species, { water }, dt, books) {
-  plant.inflow = 0.5 * (plant.inflow + water / dt);
+  plant.inflow = inflowAfter(plant, water, dt);
   plant.need = restingNeed(species, plant.rest);
   books.waterUsed = plant.need * dt;
   plant.water += water - books.waterUsed;
@@ -739,7 +781,7 @@ function rest(plant, species, { water }, dt, books) {
 function live(plant, species, around, dt, books) {
   const { flows } = species.organs.leaf;
   plant.rest.species = null;
-  plant.inflow = 0.5 * (plant.inflow + around.water / dt);
+  plant.inflow = inflowAfter(plant, around.water, dt);
   const size = livingSize(plant);
   const prices = priceResources(plant, species, size, around.supply);
   plant.prices = prices;

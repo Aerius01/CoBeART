@@ -1240,3 +1240,96 @@ test('a plant whose leaves cannot make their upkeep again does not rest', async 
     assert.equal(turn(engine, plant, species, bed).decided, true, `turn ${k} in the dark`);
   }
 });
+
+/** One turn with all the plant asks for from ground that can give `supply`, and `supplyOneMore` with one more unit. */
+function turnOn(engine, plant, species, bed, supply, supplyOneMore = supply) {
+  const { prices } = plant;
+  const water = Math.min(engine.demand(plant, species, DT), supply * DT);
+  step(engine, plant, species, bed, { water, supply, supplyOneMore });
+  return { decided: plant.prices !== prices, water };
+}
+
+test('a plant that settled on a low supply grows on once the ground is wet again', async () => {
+  const engine = await loadEngine();
+  const { createGrass } = await import('../public/worlds/glade/species/grass.mjs');
+  const { PRESETS } = await import('../public/worlds/glade/params.mjs');
+  const species = createGrass({ ...PRESETS.standing.grass, seed_worth: 0 });
+  const [gated, twin] = [sow(engine, species), sow(engine, species)];
+  const turnBoth = (cap) => [gated, twin].map(({ plant, bed }, i) => {
+    if (i === 1) forgetRest(plant);
+    const supply = Math.min(engine.uptakeOf(species, plant.units), cap);
+    const supplyOneMore = Math.min(engine.uptakeOf(species, plant.units + 1), cap);
+    return { ...turnOn(engine, plant, species, bed, supply, supplyOneMore), supply };
+  })[0];
+  for (let k = 0; k < 540; k++) turnBoth(0.5 * species.roots.uptake);
+  const settled = engine.livingSize(gated.plant);
+  assert.ok(gated.plant.rest.species, 'its last decision did nothing');
+  assert.equal(turnBoth(Infinity).decided, true, 'the supply rose');
+  for (let k = 0; k < 360; k++) {
+    const { plant } = gated;
+    const before = { ...plant };
+    const size = engine.livingSize(plant);
+    const { decided, water, supply } = turnBoth(Infinity);
+    if (decided) continue;
+    // What its reserve and inflow make water worth is what its last decision saw.
+    const held = { ...before, water: before.water + water, inflow: 0.5 * (before.inflow + water / DT) };
+    const { value } = expectedPrices(engine, species, held, size, supply).water;
+    assert.ok(Math.abs(value / plant.prices.water.value - 1) <= 0.02, `turn ${k}: ${value}`);
+  }
+  const [size, always] = [engine.livingSize(gated.plant), engine.livingSize(twin.plant)];
+  assert.ok(always > 2 * settled, `the twin grows from ${settled} to ${always}`);
+  assert.ok(Math.abs(size / always - 1) < 0.25, `${size} against ${always}`);
+});
+
+test('a resting plant decides when water turns dearer or cheaper to it', async () => {
+  const uptake = (set) => set.engine.uptakeOf(set.species, set.plant.units);
+  const full = ({ engine, plant, species }) => {
+    const { flows } = species.organs.leaf;
+    return (flows.water + flows.photoWater) * engine.livingSize(plant);
+  };
+  const cases = {
+    'the supply falls, though it still covers the leaves': [(set) => 1.01 * full(set), () => {}],
+    'the reserve has run low': [uptake, (set) => { set.plant.water = 0; }],
+    'the inflow was far above the supply': [uptake, (set) => { set.plant.inflow = 3 * uptake(set); }],
+  };
+  for (const [name, [supply, change]] of Object.entries(cases)) {
+    const set = await resting();
+    change(set);
+    assert.equal(turnOn(set.engine, set.plant, set.species, set.bed, supply(set)).decided, true, name);
+  }
+});
+
+test('a resting plant rests on through a small change of the water price, and decides beyond it', async () => {
+  for (const [share, decides] of [[0.998, false], [1.002, false], [0.98, true], [1.02, true]]) {
+    const { engine, species, plant, bed } = await resting();
+    const supply = share * engine.uptakeOf(species, plant.units);
+    const size = engine.livingSize(plant);
+    const water = Math.min(engine.demand(plant, species, DT), supply * DT);
+    const held = { ...plant, water: plant.water + water, inflow: 0.5 * (plant.inflow + water / DT) };
+    const moved = Math.abs(expectedPrices(engine, species, held, size, supply).water.value /
+      plant.prices.water.value - 1);
+    assert.ok(decides ? moved > 0.03 && moved < 0.2 : moved < 0.015, `the price moves by ${moved} at ${share}`);
+    assert.equal(turnOn(engine, plant, species, bed, supply).decided, decides, `supply x${share}`);
+  }
+});
+
+test('the water price of a resting turn counts the inflow with this turn averaged in', async () => {
+  const { engine, species, plant, bed } = await resting();
+  const supply = engine.uptakeOf(species, plant.units);
+  // Above the supply before this turn's water is averaged in, below it after.
+  plant.inflow = 1.2 * supply;
+  assert.equal(turnOn(engine, plant, species, bed, supply).decided, false);
+});
+
+test('a resting plant decides when one more root unit would bring more, or less, than at its last decision',
+  async () => {
+    for (const [before, within, beyond] of [[0, 0.01, 0.03], [1, 0.99, 0.97]]) {
+      // A unit so dear that none is ever bought.
+      const { engine, species, plant, bed } = await resting({ costPower: 30 });
+      const supply = engine.uptakeOf(species, plant.units);
+      const gain = (share) => turnOn(engine, plant, species, bed, supply, supply + share * species.roots.uptake);
+      for (let k = 0; gain(before).decided; k++) assert.ok(k < 100, 'it does not rest again');
+      assert.equal(gain(within).decided, false, `from ${before} to ${within}`);
+      assert.equal(gain(beyond).decided, true, `from ${before} to ${beyond}`);
+    }
+  });

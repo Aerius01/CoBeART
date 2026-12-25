@@ -94,7 +94,7 @@ Each plant grows live, organ by organ, from the rules of its species (GE1 to GE5
 - **Light** falls evenly from straight above and is not stored. A leaf gets what the leaves above it let through, `exp(-extinction * leaf area above)`.
 - **Energy** is made by leaves from light (photosynthesis) and pays for new leaves, roots and seeds, and for a little upkeep of leaves and roots. It is counted in full-size leaves: 1 is what one costs. A seedling starts with a store of 2 (`seed_store`), which its parent has paid, or which comes from nowhere if it was sown automatically.
 
-**Light map** (`engine/light.mjs`): columns of 25 x 25 mm with 24 layers of 30 mm. Each blade counts as 4 points with the area it shows from above, where the renderer draws it (`engine/blade.mjs`; wind and wilting left out). Areas are whole numbers, so a leaf that goes takes its shade with it exactly.
+**Light map** (`engine/light.mjs`): columns of 25 x 25 mm with 24 layers of 30 mm. Each blade counts as 4 points with the area it shows from above, where the renderer draws it (`engine/blade.mjs`; wind and wilting left out). Areas are whole numbers, so a leaf that goes takes its shade with it exactly. The map notes its changes per tile of 200 mm, so that a resting plant reads its light only when something changed near it.
 
 **One decision** (about 6 per second and plant, staggered by `id`), in this order:
 1. **Prices:** the plant compares each store and its inflow with what it needs over `horizon_s`. The scarcer a resource, the more it is worth and the less the plant cares for later yields.
@@ -146,7 +146,7 @@ Both run after the plant exchange, so a new plant first drinks on the next step.
 
 **Pipeline:**
 - WebGL2, instanced draws of a single baked leaf (`assets/organs/grass_leaf.vat.glb`, a vertex animation over the leaf's age; format in `dev/vat/vat_format.md`), one instance per leaf.
-- A leaf is one record of 28 floats: shoot base and axis, azimuth, birth, size, health before and after the last decision, start of its fading, the older sheaths that enclose it, texture variant. It is written and uploaded only when its plant has its turn (GM36). The leaves lie in one buffer per group of plants that have their turns together (10 at 60 steps per s), with one draw each. A small table, uploaded each frame, holds each plant's position, rotation, size, lean, wind and clock, from which the vertex shader ages and moves the leaves between decisions.
+- A leaf is one record of 28 floats: shoot base and axis, azimuth, birth, size, health before and after the last decision, start of its fading, the older sheaths that enclose it, texture variant. It is written only when its plant decides in full (GM36); a resting plant keeps its records, whose births count from its last full decision. A group is uploaded when its plants have their turn. The leaves lie in one buffer per group of plants that have their turns together (10 at 60 steps per s), with one draw each. A small table, of which the used rows are uploaded each frame, holds each plant's position, rotation, size, lean, wind and clock (with the time since its last full decision), from which the vertex shader ages and moves the leaves between decisions.
 - The vertex shader blends two stages of the bake by age, applies wilting by health (the leaf dries, droops and shrivels) and the wind. A shoot leans outward as its leaves lose health. The fragment shader blends the variant's healthy and withered image; transparency cuts the outline. A depth buffer orders the leaves; antialiasing is on.
 - Black background, since an unlit floor is black under projection.
 
@@ -159,7 +159,7 @@ Both run after the plant exchange, so a new plant first drinks on the next step.
 - rotation: 0 to 360 degrees
 - sway frequency
 
-**Wind** (GG9): a global wind with travelling gusts bends each clump through a damped spring; lean and lean velocity belong to the plant, not to its pool slot. `wind_speed_mps`, `wind_direction_deg` and `gust_mps` are parameters shared by both presets (GG13); the other values are constants. `W` switches the wind on and off, faded over 1 s, because the leaves follow the current wind directly and would otherwise snap; off means zero wind, so clumps settle upright. It is off at start (GG14). The wind blows on through a reset.
+**Wind** (GG9): a global wind with travelling gusts bends each clump through a damped spring; lean and lean velocity belong to the plant, not to its pool slot. `wind_speed_mps`, `wind_direction_deg` and `gust_mps` are parameters shared by both presets (GG13); the other values are constants. `W` switches the wind on and off, faded over 1 s, because the leaves follow the current wind directly and would otherwise snap; off means zero wind, so clumps settle upright and are then left out of the wind step. It is off at start (GG14). The wind blows on through a reset.
 
 **Ground views:** `E` steps through off, water and light. The water view draws the cell grid under the plants, on a colour ramp from 0 to `water_cap` with a separate tint for the overshoot of the soft cap. The light view draws, without the plants (GM20), the share of light that reaches the floor per column of the light map, black for none and near-white for all of it.
 

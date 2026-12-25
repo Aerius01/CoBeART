@@ -212,8 +212,11 @@ export function createLeafRenderer(gl, vat, textures) {
           throw new Error(`leaf renderer: leaf count ${leafCount} of group ${g} does not fit ${records.length} ` +
             'floats; pass the number of records written');
         }
-        gl.bindBuffer(gl.ARRAY_BUFFER, upload.buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, records, gl.DYNAMIC_DRAW, 0, leafCount * LEAF_FLOATS);
+        // To bufferData a length of 0 means up to the end of the array.
+        if (leafCount > 0) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, upload.buffer);
+          gl.bufferData(gl.ARRAY_BUFFER, records, gl.DYNAMIC_DRAW, 0, leafCount * LEAF_FLOATS);
+        }
         upload.leafCount = leafCount;
         upload.version = version;
       }

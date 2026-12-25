@@ -19,6 +19,24 @@ function sow(engine, species, seed = 1) {
   return { plant: engine.createPlant(species, seed), bed: createBed(engine, species) };
 }
 
+/** A seeded generator of numbers in [0, 1). */
+function seededRandom(seed) {
+  let a = seed;
+  return () => {
+    a = (Math.imul(a, 1664525) + 1013904223) >>> 0;
+    return a / 2 ** 32;
+  };
+}
+
+/** A full-grown blade of a neighbour up to 250 mm from (x, y), outside the arena too. */
+function neighbourBlade(engine, map, x, y, random) {
+  const blade = new Int32Array(engine.BLADE_STRIDE);
+  const at = (centre) => centre + 500 * (random() - 0.5);
+  engine.placeBlade(map, { x: at(x), y: at(y), rotation: 7 * random(), mmPerModelMetre: 1000 }, MAIN,
+    { azimuth: 0, angle_offset: 0, scale: 0.5 + 0.6 * random(), sheath_m: 0.08 }, 4, 0, blade, 0);
+  return blade;
+}
+
 function records(engine, plant, species) {
   const out = new Float32Array(16 * engine.leafCount(plant));
   const end = posedLeaves(engine, plant, species, 1, 0, out, 0);
@@ -1196,6 +1214,40 @@ test('slow drift of the shade adds up against the last full decision', async () 
   }
 });
 
+test('a resting plant that skips the sums of its shade decides on the same turns as one that always takes them',
+  async () => {
+    const engine = await loadEngine();
+    const species = makeSpecies({ seedWater: 0.1 });
+    // In the middle of a tile's edge, and at the edge of the arena, so that blades stand in its last columns.
+    for (const [x, y] of [[100, 0], [495, -495]]) {
+      const [one, twin] = [sow(engine, species), sow(engine, species)];
+      for (const { bed } of [one, twin]) Object.assign(bed.place, { x, y });
+      const random = seededRandom(7);
+      const neighbours = [];
+      const seen = { skipped: 0, summed: 0, decided: 0 };
+      for (let k = 0; k < 2500; k++) {
+        // Blades come and go around it, some within reach of its own, at times after its turn and at times before.
+        for (let n = k < 200 || random() < 0.7 ? 0 : 1 + Math.floor(3 * random()); n > 0; n--) {
+          const sign = neighbours.length > 0 && random() < 0.5 ? -1 : 1;
+          if (sign > 0) neighbours.push(neighbourBlade(engine, one.bed.map, x, y, random));
+          const [blade] = sign > 0 ? neighbours.slice(-1)
+            : neighbours.splice(Math.floor(random() * neighbours.length), 1);
+          for (const { bed } of [one, twin]) engine.enterBlade(bed.map, blade, 0, sign);
+        }
+        const before = one.plant.rest.lightSeen;
+        const moved = one.bed.map.changes > before;
+        twin.plant.rest.lightSeen = -1;
+        const decided = [one, twin].map(({ plant, bed }) => turn(engine, plant, species, bed).decided);
+        assert.equal(decided[0], decided[1], `turn ${k} at ${x}, ${y}`);
+        if (decided[0]) seen.decided += k > 200;
+        else if (one.plant.rest.lightSeen > before) seen.summed++;
+        else if (moved) seen.skipped++;
+      }
+      assert.ok(Object.values(seen).every((n) => n > 20), JSON.stringify(seen));
+      assert.deepEqual(one.bed.map.shade, twin.bed.map.shade);
+    }
+  });
+
 test('the shade above the projects and above the leaves each count on their own', async () => {
   for (const [own, other] of [['slots', 'projectSlots'], ['projectSlots', 'slots']]) {
     const { engine, species, plant, bed } = await resting();
@@ -1205,6 +1257,8 @@ test('the shade above the projects and above the leaves each count on their own'
     assert.ok(alone.size > 0, `no cell of its ${own} alone`);
     // 0.5 leaf area index on those cells, far above the tolerance on the mean.
     for (const cell of alone) bed.map.shade[cell] += 0.5 * engine.SHADE_PER_LAI;
+    // Written past enterBlade, so the map must be told: a canopy of nothing notes a change everywhere.
+    engine.addCanopy(bed.map, 0);
     assert.equal(turn(engine, plant, species, bed).decided, true, own);
   }
 });

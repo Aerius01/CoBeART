@@ -393,6 +393,69 @@ test('a canopy shades everything below by exp(-k * index), and its removal resto
   assert.throws(() => lib.addCanopy(empty, NaN), /index is NaN/);
 });
 
+test('a change of the map is noted in the tiles it touches and in no other, also at and past the arena edge', async () => {
+  const lib = await load();
+  // 11 x 6 columns: two tiles along x, the second one cut short, and one along y.
+  const map = lib.createLightMap({ x: [0, 275], y: [0, 150] }, 1);
+  const draw = lib.mulberry32(11);
+  const tileOf = (column) => Math.floor((column % 11) / 8);
+  const tilesOf = (blade) => new Set([...cellsOf(blade)].map((cell) => tileOf(columnOf(cell))));
+  const place = () => {
+    const blade = new Int32Array(lib.BLADE_STRIDE);
+    lib.placeBlade(map, { x: -60 + 395 * draw(), y: -60 + 270 * draw(), rotation: 7 * draw(), mmPerModelMetre: 1000 },
+      { base: [0, 0, 0], azimuth: 0, splay: 0.2 }, { azimuth: 0, angle_offset: 0, scale: 0.8, sheath_m: 0.06 }, 4, 0,
+      blade, 0);
+    return blade;
+  };
+  const box = { x0: 0, x1: 0, y0: 0, y1: 0 };
+  const seen = { near: 0, far: 0, both: 0 };
+  for (let k = 0; k < 400; k++) {
+    const [own, other] = [place(), place()];
+    lib.boundTiles(map, own, [[0], []], box);
+    const [mine, theirs] = [tilesOf(own), tilesOf(other)];
+    assert.deepEqual(box, { x0: Math.min(...mine), x1: Math.max(...mine), y0: 0, y1: 0 });
+    for (const sign of [1, -1]) {
+      const since = map.changes;
+      assert.equal(lib.changedSince(map, box, since), false);
+      const before = lib.shadeSum(map, own, [0]);
+      lib.enterBlade(map, other, 0, sign);
+      const near = [...theirs].some((tile) => mine.has(tile));
+      assert.equal(lib.changedSince(map, box, since), near, `blade ${k}`);
+      if (!near) assert.equal(lib.shadeSum(map, own, [0]), before);
+      seen[near ? 'near' : 'far']++;
+    }
+    seen.both += mine.size > 1;
+  }
+  assert.ok(Object.values(seen).every((n) => n > 20), JSON.stringify(seen));
+
+  const since = map.changes;
+  lib.addCanopy(map, 0.1);
+  assert.equal(lib.changedSince(map, box, since), true, 'a canopy');
+  lib.boundTiles(map, place(), [[], []], box);
+  assert.equal(lib.changedSince(map, box, 0), false, 'no blade, no tile');
+});
+
+test('a tile box holds the tiles of every listed blade, along both axes', async () => {
+  const lib = await load();
+  const map = lib.createLightMap(ARENA, 1);
+  const at = (x, y) => handBlade(lib, Array.from({ length: 4 }, () => [y * map.nx + x, 3, 10]));
+  const blades = new Int32Array(4 * lib.BLADE_STRIDE);
+  [at(17, 40), at(3, 90), at(239, 239), at(100, 7)].forEach((blade, slot) =>
+    blades.set(blade, slot * lib.BLADE_STRIDE));
+  const box = { x0: 0, x1: 0, y0: 0, y1: 0 };
+  lib.boundTiles(map, blades, [[0, 1], [3]], box);
+  assert.deepEqual(box, { x0: 0, x1: 12, y0: 0, y1: 11 });
+  lib.boundTiles(map, blades, [[2], []], box);
+  assert.deepEqual(box, { x0: 29, x1: 29, y0: 29, y1: 29 });
+  // One tile above, below, left and right of a box, then in it.
+  lib.boundTiles(map, blades, [[0]], box);
+  for (const [x, y, noted] of [[17, 39, false], [17, 48, false], [15, 40, false], [24, 40, false], [23, 47, true]]) {
+    const since = map.changes;
+    lib.enterBlade(map, at(x, y), 0, 1);
+    assert.equal(lib.changedSince(map, box, since), noted, `column ${x}, ${y}`);
+  }
+});
+
 test('shadeSum adds the shade above every point, in units of which SHADE_PER_LAI make a leaf area index of 1',
   async () => {
     const lib = await load();

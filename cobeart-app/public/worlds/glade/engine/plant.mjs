@@ -12,8 +12,8 @@ import { seedRng } from '../sim/rng.mjs';
 import { BLADE_POINTS, MATURE_AGE } from './blade.mjs';
 import { presentValues, price, yieldWorth } from './economy.mjs';
 import {
-  BLADE_STRIDE, SHADE_PER_LAI, bladeArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, placeBlade, shadeSum,
-  takenFromOwn,
+  BLADE_STRIDE, SHADE_PER_LAI, bladeArea, boundTiles, caughtByOwn, changedSince, enterBlade, fillOwn, fullLeafArea,
+  placeBlade, shadeSum, takenFromOwn,
 } from './light.mjs';
 import { createIndex, indexLeaves, indexPlant } from './plant-index.mjs';
 import { refreshHealth, snapshotPose } from './pose.mjs';
@@ -61,6 +61,8 @@ const DRINK_TOLERANCE = 1e-6;
  * @property {import('./slots.mjs').PlantProject | null} seed the one it held, which a release takes away
  * @property {number} leafShade shadeSum of its leaves
  * @property {number} projectShade shadeSum of the projects of its places
+ * @property {import('./light.mjs').TileBox} tiles where those leaves and projects lie in the light map
+ * @property {number} lightSeen `changes` of the light map when the two sums were last found to hold
  * @property {number} size livingSize
  * @property {number} photoWater water per s its leaves use on average to make their upkeep again
  * @property {number} waterValue what water was worth to it
@@ -239,7 +241,7 @@ export function createPlant(species, seed, paid = null) {
     rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, inflow: 0, income: 0, need: 0,
     prices: null, mmPerModelMetre: 0, blades: new Int32Array(0), values: new Float64Array(0), freeSlots: [],
     rest: { species: null, extinction: 0.5, seed: null, leafShade: 0.5, projectShade: 0.5, size: 0.5,
-      photoWater: 0.5, waterValue: 0.5, rootGain: 0.5 },
+      photoWater: 0.5, waterValue: 0.5, rootGain: 0.5, tiles: { x0: 0, x1: -1, y0: 0, y1: -1 }, lightSeen: 0 },
     settled: false, restless: false, poseStale: true, healthStale: false, time: 0, lastDt: 0, clock: 0, lastClock: 0,
     dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
   };
@@ -637,6 +639,8 @@ function remember(plant, species, { map, supply, supplyOneMore }, prices) {
   memo.seed = seed;
   memo.leafShade = shadeSum(map, blades, slots);
   memo.projectShade = shadeSum(map, blades, projectSlots);
+  boundTiles(map, blades, [slots, projectSlots], memo.tiles);
+  memo.lightSeen = map.changes;
   memo.size = size;
   memo.photoWater = paying > 0 ? (upkeep * waterPerEnergy) / paying : 0;
   memo.waterValue = prices.water.value;
@@ -658,9 +662,23 @@ function waterWorthMoved(plant, species, { water, supply, supplyOneMore }, dt) {
 }
 
 /**
+ * Whether the shade above the plant's leaves, and that above its projects, is about what its last full decision found.
+ * Most turns answer without a sum, as nothing changed around the plant. Notes in the memo when the sums held.
+ */
+function shadeHolds({ blades, rest: memo, index: { slots, projectSlots } }, map) {
+  if (!changedSince(map, memo.tiles, memo.lightSeen)) return true;
+  if (Math.abs(shadeSum(map, blades, slots) - memo.leafShade) > REST_SHADE_PER_BLADE * slots.length ||
+      Math.abs(shadeSum(map, blades, projectSlots) - memo.projectShade) > REST_SHADE_PER_BLADE * projectSlots.length) {
+    return false;
+  }
+  memo.lightSeen = map.changes;
+  return true;
+}
+
+/**
  * The quick check of a turn: whether nothing calls for a decision. The store is nearly full, the plant got its water,
  * the ground could supply its leaves in full photosynthesis, and species, size, seed, light, water price and root
- * gain are as its last full decision found them. Changes nothing.
+ * gain are as its last full decision found them. Changes nothing but what the memo notes of the light.
  * @param {Plant} plant
  * @param {Species} species
  * @param {Surroundings} around
@@ -680,10 +698,7 @@ function rests(plant, species, around, dt) {
   if (water < Math.min(demand(plant, species, dt), used) * (1 - DRINK_TOLERANCE) || plant.water + water < used) {
     return false;
   }
-  if (waterWorthMoved(plant, species, around, dt)) return false;
-  const { blades, index: { slots, projectSlots } } = plant;
-  return Math.abs(shadeSum(map, blades, slots) - memo.leafShade) <= REST_SHADE_PER_BLADE * slots.length &&
-    Math.abs(shadeSum(map, blades, projectSlots) - memo.projectShade) <= REST_SHADE_PER_BLADE * projectSlots.length;
+  return !waterWorthMoved(plant, species, around, dt) && shadeHolds(plant, map);
 }
 
 /** A turn without a decision: the leaves use their water and make the upkeep again, so that the store stays. */

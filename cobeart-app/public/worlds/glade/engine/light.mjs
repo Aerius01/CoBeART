@@ -6,6 +6,8 @@ import { BLADE_POINTS, REFERENCE_AREA_MM2, bladePoints } from './blade.mjs';
 
 /** The side of a column, mm. */
 export const COLUMN_MM = 25;
+/** Columns along the side of a tile, the squares over which the map notes its changes. */
+const TILE_COLUMNS = 8;
 const LAYER_MM = 30;
 const LAYERS = 24;
 /** Levels of a column: the floor, then the layers from the lowest up. */
@@ -25,7 +27,20 @@ export const SHADE_PER_LAI = COLUMN_AREA_MM2 * UNITS_PER_MM2 * 2;
  * @property {Int32Array} shade leaf area above the middle of each cell, that of all higher layers and half of its own,
  *   in 0.005 mm² (half an area unit, so that the half stays whole). Index column * 25 + level, with column =
  *   iy * nx + ix; level 0 is the floor, level n the nth layer from below. Light is read about ten times as often as
- *   blades change, so the map holds these sums and not the area per cell.
+ *   blades change, so the map holds these sums and not the area per cell. Only enterBlade and addCanopy write it, as
+ *   they note the change.
+ * @property {number} changes how often `shade` has changed
+ * @property {number} tilesX tiles along x
+ * @property {Float64Array} changedAt per tile (index ty * tilesX + tx) the number of its last change, 0 for none
+ */
+
+/**
+ * A rectangle of tiles, its ends included.
+ * @typedef {object} TileBox
+ * @property {number} x0
+ * @property {number} x1 below x0 if the box is empty
+ * @property {number} y0
+ * @property {number} y1
  */
 
 /**
@@ -72,9 +87,11 @@ export function createLightMap(arena, extinction) {
   if (!(extinction >= 0 && Number.isFinite(extinction))) {
     throw new Error(`createLightMap: extinction is ${extinction}; give a finite number of at least 0`);
   }
+  const tilesX = Math.ceil(nx / TILE_COLUMNS);
   return {
     nx, ny, x0: arena.x[0], y0: arena.y[0], extinction,
     shade: new Int32Array(nx * ny * LEVELS),
+    changes: 0, tilesX, changedAt: new Float64Array(tilesX * Math.ceil(ny / TILE_COLUMNS)),
   };
 }
 
@@ -141,18 +158,63 @@ export function shadeSum({ shade }, blades, slots) {
   return sum;
 }
 
+/** The tile that column `i` of a row, or row `i` of the map, lies in along its axis. */
+const tileOf = (i) => (i / TILE_COLUMNS) | 0;
+
+/**
+ * Makes `box` the smallest one that holds every point of the blades in those slots.
+ * @param {LightMap} map
+ * @param {Blades} blades
+ * @param {readonly (readonly number[])[]} slotLists
+ * @param {TileBox} box changed in place
+ */
+export function boundTiles({ nx }, blades, slotLists, box) {
+  box.x0 = box.y0 = Infinity;
+  box.x1 = box.y1 = -1;
+  for (const slots of slotLists) {
+    for (const slot of slots) {
+      for (let i = slot * BLADE_STRIDE; i < slot * BLADE_STRIDE + BLADE_POINTS; i++) {
+        const column = (blades[i] / LEVELS) | 0;
+        const x = tileOf(column % nx);
+        const y = tileOf((column / nx) | 0);
+        box.x0 = Math.min(box.x0, x);
+        box.x1 = Math.max(box.x1, x);
+        box.y0 = Math.min(box.y0, y);
+        box.y1 = Math.max(box.y1, y);
+      }
+    }
+  }
+}
+
+/**
+ * @param {LightMap} map
+ * @param {TileBox} box
+ * @param {number} since a former `map.changes`
+ * @returns {boolean} whether the shade in the box may have changed after that; false only if it did not
+ */
+export function changedSince({ tilesX, changedAt }, { x0, x1, y0, y1 }, since) {
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) if (changedAt[y * tilesX + x] > since) return true;
+  }
+  return false;
+}
+
 /**
  * @param {LightMap} map
  * @param {Blades} blades
  * @param {number} at
  * @param {1 | -1} sign 1 adds the blade, -1 takes it out again, unchanged since it was added
  */
-export function enterBlade({ shade }, blades, at, sign) {
+export function enterBlade(map, blades, at, sign) {
+  const { shade, nx, tilesX, changedAt } = map;
+  map.changes++;
   for (let i = at; i < at + BLADE_POINTS; i++) {
     const cell = blades[i];
     const units = sign * blades[i + BLADE_POINTS];
     for (let below = cell - (cell % LEVELS); below < cell; below++) shade[below] += 2 * units;
     shade[cell] += units;
+    const column = (cell / LEVELS) | 0;
+    changedAt[tileOf((column / nx) | 0) * tilesX + tileOf(column % nx)] = map.changes;
   }
 }
 
@@ -339,6 +401,8 @@ export function addCanopy(map, index) {
   const units = Math.sign(index) * Math.round(Math.abs(index) * COLUMN_AREA_MM2 * UNITS_PER_MM2);
   // Its own layer, the top one, counts by half.
   for (let i = 0; i < map.shade.length; i++) map.shade[i] += i % LEVELS === LAYERS ? units : 2 * units;
+  map.changes++;
+  map.changedAt.fill(map.changes);
 }
 
 /**

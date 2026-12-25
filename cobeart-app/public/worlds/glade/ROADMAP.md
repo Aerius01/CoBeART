@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. Ends when the user has tuned both presets with the new model. Decisions are numbered `GM1`, `GM2` and so on.
 
-**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 done and merged; the user looked at it in the app and found nothing off. Phase 3 built on `gm-3-foundations`, in gate review.
+**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 done and merged; the user looked at it in the app and found nothing off. Phase 3 done and merged. Next: Phase 4, tuning with the user.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It describes the model as of Phase 2.
@@ -329,6 +329,8 @@ The reviews of Phases 1 and 2 made the code faster but had to keep its results. 
 
 ## Phase 4: Tuning with the user
 
+**Base:** `main` after the merge of Phase 3; its last change to code is `f493efa`. In the app window a full standing glade runs at about 228 fps on the NVIDIA card, with the main thread idle 73% of the time.
+
 **From the gate of Phase 3, about resting plants (GM38):** they grow like plants that always decide, checked over 30,000 random slider settings. Their water for photosynthesis is an estimate: within 1% at the presets, but in up to 2% of random settings 10 to 25% too high, and more with `photo_share` near 1 and very low `leaf_water`. If the ground dries oddly fast after such a change, look there (`remember` in `engine/plant.mjs`). About 0.35% of the plants of a full standing glade never rest, which only costs time.
 
 The orchestrator and the user tune both presets live. No WPs are planned; code changes that come up go to fresh agents.
@@ -396,7 +398,7 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **Phase gate:** 323 tests, 243 pytest tests, 16 fitness rule tests and flake8 pass, fitness 0 violations.
 - **Browser, RTX 4070, headless Chromium without a frame limit:** 261 to 274 fps by the readout with 3,840 to 4,120 plants (71,600 to 76,300 leaves), at 1053 x 1050 up to 2112 x 2100 pixels; script 3.7 ms per frame on average, 7 ms in frames with a step, GPU 1.3 to 2.0 ms. World and plant page run without console errors.
 
-### Phase 3 (in progress, started 2026-12-25)
+### Phase 3 (done, 2026-12-25)
 
 **Measured, standing preset, foot still.** Check `/sys/class/power_supply/AC0/online` before quoting speed: on battery the same bench is slower.
 - Step in Node (`step-bench.mjs`, 27 to 30 s): 4.47 and 4.66 ms on mains, 5.05 to 5.57 ms on battery. At 60 steps per s that is about 28% of the one thread that also draws.
@@ -453,3 +455,8 @@ App window, full standing glade: 171 to 229 fps (screen limit 240), script per f
 - **D** runs in rounds until clean instead of once (the user, as C became so large): first on the diff of C alone, then on the whole phase.
 - **D, round 1** (diff of C alone): no defect in 21 random runs of old against new.
 - **D, round 2** (whole phase): two defects in 3.3, neither visible at the presets. A plant could settle on the energy price of a store still filling and stay too small (standing with `energy_value_min` 0.01: 7.8 against 11.5 leaves); the resting plant now also compares its energy price. One deeply shaded leaf could make a resting plant use too much water; now capped. The fixer of round A1 had listed the energy price as unwatched and the orchestrator had not followed it up: every "not watched" in a report needs a decision. Fixer: own choice Opus, script `judge`, Opus used, right at the first try, with a list of every input of the decision.
+- **D, round 3** (whole phase): no defect; the gate ends here. Two notes, accepted: the mean over the leaves can hide one leaf that a full decision would drop (2.4% of resting turns, no effect on totals), and between two decisions the drawn lean and sheath height can be off by up to 1.3 degrees and 4 mm for part of a sixth of a second.
+- **Growth against the start of the phase:** standing within 1% (8 seeds). A walking glade dies off about 0.1 s later (half gone 6.4 against 6.3 s after the lift), from drinking per turn (GM37).
+- **Final gate:** 379 npm tests, 243 Python tests, 16 fitness tests, flake8 and fitness clean. The user waived the look in the app.
+
+**Lessons:** a shortcut must be compared with the full way over random settings, not only at the presets; both defects of round D2 were invisible there. The rest gate missed an input twice, until every input of the decision was listed. Large changes from the optimization stage need correctness rounds of their own.

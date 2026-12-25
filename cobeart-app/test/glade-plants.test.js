@@ -1,4 +1,5 @@
-// Glade plants (public/worlds/glade/sim/plants.mjs, an ES module): drinks, engine steps, removal and spawning.
+// Glade plants (public/worlds/glade/sim/plants.mjs and seeding.mjs, ES modules): drinks, engine steps, removal and
+// spawning.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadSim, addPlant, follow } = require('./helpers/glade-sim');
@@ -21,6 +22,7 @@ const setup = async ({ grass = {}, ...overrides } = {}, arena = SMALL) => {
   const state = sim.createState(params, arena);
   const species = sim.createGrass(params.grass);
   const scratch = sim.createPlantScratch(state);
+  const seeds = sim.createSeedScratch(state);
   const add = (x, y, options) => addPlant(sim, state, species, x, y, options);
   const feed = () => sim.feed(state, params, species, scratch);
   /** Water plant `i`'s leaves are expected to need over one engine interval. */
@@ -37,7 +39,7 @@ const setup = async ({ grass = {}, ...overrides } = {}, arena = SMALL) => {
     feed();
     return before - sim.totalWater(state.grid);
   };
-  return { sim, params, state, species, scratch, add, feed, needOf, turn };
+  return { sim, params, state, species, scratch, seeds, add, feed, needOf, turn };
 };
 
 /** Water one root unit, a plant's at the start, can take over one engine interval. */
@@ -552,13 +554,13 @@ test('every plant steps at least every engine interval, spread over the ticks, a
 
 /** Spawns over `steps` steps with every cell refilled to `rho` and the pool emptied each step. */
 const spawnCount = async (rho, steps, overrides) => {
-  const { sim, params, state, species, scratch } = await setup({ min_spacing_mm: 0, ...overrides }, ARENA);
+  const { sim, params, state, species, seeds } = await setup({ min_spacing_mm: 0, ...overrides }, ARENA);
   let total = 0;
   for (let k = 0; k < steps; k++) {
     state.grid.density.fill(rho);
     state.count = 0;
     state.plants.plant.length = 0;
-    total += sim.spawn(state, params, species, scratch);
+    total += sim.spawn(state, params, species, seeds);
   }
   return { total, params, cells: state.grid.density.length };
 };
@@ -579,20 +581,20 @@ test('spawn rate matches lambda_max at and above water_cap, and the linear ramp 
 });
 
 test('cells at or below water_spawn_min neither spawn nor draw from the RNG', async () => {
-  const { sim, params, state, species, scratch } = await setup();
+  const { sim, params, state, species, seeds } = await setup();
   state.grid.density.fill(params.water_spawn_min);
   const rng = Array.from(state.rng);
-  assert.equal(sim.spawn(state, params, species, scratch), 0);
+  assert.equal(sim.spawn(state, params, species, seeds), 0);
   assert.deepEqual(Array.from(state.rng), rng);
 });
 
 test('a new plant is paid for by its cell with grass.seed_water and starts with nothing owed', async () => {
-  const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000, grass: { seed_water: 0.03 } });
+  const { sim, params, state, species, seeds } = await setup({ lambda_max: 5000, grass: { seed_water: 0.03 } });
   state.grid.density.fill(1e6);
   // A used slot must not hand on its values.
   state.plants.owed.fill(9);
   const before = sim.totalWater(state.grid);
-  assert.ok(sim.spawn(state, params, species, scratch) > 3);
+  assert.ok(sim.spawn(state, params, species, seeds) > 3);
   near(before - sim.totalWater(state.grid), 0.03 * state.count, 'ground paid', 1e-9);
   near(sim.totalPlantWater(state), 0.03 * state.count, 'plants hold it', 1e-12);
   const firstLeaf = sim.livingSize(state.plants.plant[0]);
@@ -603,11 +605,11 @@ test('a new plant is paid for by its cell with grass.seed_water and starts with 
 });
 
 test('a cell that cannot pay seed_water does not spawn and keeps its water', async () => {
-  const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000 });
+  const { sim, params, state, species, seeds } = await setup({ lambda_max: 5000 });
   // Beyond validation on purpose: the cell is above water_spawn_min but holds less than one seedling's water.
   species.seedling.water = 1;
   state.grid.density.fill(300); // 0.75 water per cell
-  for (let k = 0; k < 30; k++) assert.equal(sim.spawn(state, params, species, scratch), 0);
+  for (let k = 0; k < 30; k++) assert.equal(sim.spawn(state, params, species, seeds), 0);
   assert.ok(state.grid.density.every((d) => d === 300));
 });
 
@@ -626,13 +628,13 @@ test('spacing is never violated, including between plants spawned in the same st
     const t = await setup({ lambda_max: 5000, min_spacing_mm: spacing }, arena);
     t.state.grid.density.fill(1e6);
     t.params.lambda_max = 1e6; // past validation: every cell hits in one step, so only same-step spawns can clash
-    assert.ok(t.sim.spawn(t.state, t.params, t.species, t.scratch) > min);
+    assert.ok(t.sim.spawn(t.state, t.params, t.species, t.seeds) > min);
     assertSpacing(t.state, spacing);
   }
 
-  const { sim, params, state, species, scratch } = await setup({ lambda_max: 5000, min_spacing_mm: 15 });
+  const { sim, params, state, species, seeds } = await setup({ lambda_max: 5000, min_spacing_mm: 15 });
   state.grid.density.fill(1e6);
-  for (let k = 0; k < 300; k++) sim.spawn(state, params, species, scratch);
+  for (let k = 0; k < 300; k++) sim.spawn(state, params, species, seeds);
   assert.ok(state.count > 300, `only ${state.count} plants`);
   assertSpacing(state, params.min_spacing_mm);
   for (let i = 0; i < state.count; i++) assert.equal(state.plants.id[i], i);
@@ -640,21 +642,21 @@ test('spacing is never violated, including between plants spawned in the same st
 
 test('pool growth past INITIAL_CAPACITY during spawn keeps every plant and the scratch in sync', async () => {
   const t = await setup({ lambda_max: 5000, min_spacing_mm: 0 }, ARENA);
-  const { sim, params, state, species, scratch } = t;
+  const { sim, params, state, species, seeds } = t;
   state.grid.density.fill(1e6);
   let spawned = 0;
-  for (let k = 0; k < 3; k++) spawned += sim.spawn(state, params, species, scratch);
+  for (let k = 0; k < 3; k++) spawned += sim.spawn(state, params, species, seeds);
   assert.ok(state.count > sim.INITIAL_CAPACITY, `count ${state.count}`);
   assert.equal(state.count, spawned);
   assert.equal(state.plants.plant.length, spawned);
   assert.ok(state.capacity >= state.count);
   for (let i = 0; i < state.count; i++) assert.equal(state.plants.id[i], i);
   // The next call builds the index anew, extends it, and must have every plant once in its cell.
-  sim.spawn(state, params, species, scratch);
+  sim.spawn(state, params, species, seeds);
   assert.ok(state.count > spawned);
   const seen = new Uint8Array(state.count);
   for (let c = 0; c < state.grid.density.length; c++) {
-    for (let i = scratch.first[c]; i >= 0; i = scratch.next[i]) {
+    for (let i = seeds.first[c]; i >= 0; i = seeds.next[i]) {
       assert.equal(sim.cellOf(state.grid, state.plants.x[i], state.plants.y[i]), c);
       seen[i]++;
     }
@@ -665,12 +667,12 @@ test('pool growth past INITIAL_CAPACITY during spawn keeps every plant and the s
 test('spawn throws when the scratch was built for another grid', async () => {
   const { sim, params, state, species } = await setup();
   const other = await setup({}, ARENA);
-  assert.throws(() => sim.spawn(state, params, species, sim.createPlantScratch(other.state)),
-    /createPlantScratch/);
+  assert.throws(() => sim.spawn(state, params, species, sim.createSeedScratch(other.state)),
+    /createSeedScratch/);
   // Same cell count (100), different shape.
   const wide = await setup({}, { x: [0, 1000], y: [0, 250], z: [0, 2500] });
   assert.equal(wide.state.grid.density.length, state.grid.density.length);
-  assert.throws(() => sim.spawn(state, params, species, sim.createPlantScratch(wide.state)),
+  assert.throws(() => sim.spawn(state, params, species, sim.createSeedScratch(wide.state)),
     /20x5 grid but the grid is 10x10/);
 });
 

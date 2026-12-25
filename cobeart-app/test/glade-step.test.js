@@ -26,7 +26,7 @@ test('resetState gives an empty state and a scratch for its grid', async () => {
   assert.deepEqual([state.count, state.nextId, state.tick], [0, 0, 0]);
   assert.ok(state.grid.density.every((d) => d === 0));
   assert.equal(scratch.field.nx, state.grid.nx);
-  assert.equal(scratch.plants.ny, state.grid.ny);
+  assert.equal(scratch.seeds.ny, state.grid.ny);
 });
 
 /** A foot that rests, then walks a circle, then is lifted long enough for plants to die, then returns. */

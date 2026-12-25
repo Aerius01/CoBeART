@@ -220,7 +220,7 @@ async function setUp(places, { grass = {}, arena = square(1000), dt = 1 / 60, ..
     const o = plant.seed.slot * VALUE_STRIDE;
     plant.values[o + PAID] = plant.values[o + SIZE];
   };
-  const sow = (of = species, by = params) => sim.sow(state, by, of, scratch.plants);
+  const sow = (of = species, by = params) => sim.sow(state, by, of, scratch.seeds);
   return { sim, params, species, state, scratch, ripen, sow };
 }
 
@@ -358,7 +358,7 @@ test('seeds and automatic seedlings of one step keep the spacing, also where sev
     for (let i = 0; i < 60; i++) if (!sim.hasRipeSeed(state.plants.plant[i])) t.ripen(i);
     state.grid.density.fill(4000);
     const sown = t.sow();
-    const spawned = sim.spawn(state, params, species, scratch.plants);
+    const spawned = sim.spawn(state, params, species, scratch.seeds);
     const { x, y } = state.plants;
     const cells = new Map();
     for (let i = 60; i < state.count; i++) {
@@ -477,7 +477,7 @@ test('under changing values every seedling holds what its own parent paid, and b
     const paid = ripe.map((plant) => sim.openProjects(plant).find(({ action }) => action === 'seed').paid);
     const holdings = ripe.map((plant) => sim.plantEnergy(plant));
     const count = state.count;
-    const sown = sim.sow(state, params, species, scratch.plants);
+    const sown = sim.sow(state, params, species, scratch.seeds);
     const children = state.plants.plant.slice(count);
     const parents = ripe.map((_, i) => i).filter((i) => ripe[i].seed === null);
     assert.deepEqual([children.length, parents.length], [sown, sown]);
@@ -486,7 +486,7 @@ test('under changing values every seedling holds what its own parent paid, and b
       close(sim.plantEnergy(children[j]), paid[i], `step ${k}, seedling ${j}`, 1e-11);
       seen.prices.add(paid[i].toFixed(6));
     });
-    sim.spawn(state, params, species, scratch.plants);
+    sim.spawn(state, params, species, scratch.seeds);
     const energySeeded = state.plants.plant.slice(count + sown).reduce((sum, plant) => sum + sim.plantEnergy(plant), 0);
     books.check({ waterDeposited, waterDecayed, ...fed, energySeeded }, `step ${k}`);
     seen.sown += sown;

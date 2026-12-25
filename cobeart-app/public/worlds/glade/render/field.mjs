@@ -2,7 +2,7 @@
 // WebGL, so node --test can import it. The functions that take a field mutate only that field.
 import { leafCount } from '../engine/plant.mjs';
 import { poseLeaves, writePoseClock } from '../engine/pose.mjs';
-import { engineInterval } from '../sim/plants.mjs';
+import { dueGroup, engineInterval } from '../sim/plants.mjs';
 import {
   LEAF_FLOATS, PLANT_CLOCK, PLANT_FLOATS, createPlantTable, leafTop, writePlacement,
 } from './organ/leaf-layout.mjs';
@@ -222,8 +222,7 @@ function openGroups(field, tick, species, interval) {
   const steps = all ? interval : Math.min(interval, tick - field.packedTick);
   field.version++;
   for (let k = 0; k < steps; k++) {
-    // A plant steps at the ticks where id + tick is a multiple of the interval (isDue of sim/plants.mjs).
-    const group = field.groups[(interval - ((tick - k) % interval)) % interval];
+    const group = field.groups[dueGroup(tick - k, interval)];
     group.leafCount = 0;
     group.version = field.version;
   }

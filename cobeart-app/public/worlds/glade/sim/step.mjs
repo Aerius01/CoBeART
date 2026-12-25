@@ -2,7 +2,8 @@
 // Pure module: no DOM, window or WebGL, so node --test can import it.
 import { createFieldScratch, decay, deposit, diffuse, spill } from './field.mjs';
 import { plantEnergy } from '../engine/plant.mjs';
-import { createPlantScratch, feed, sow, spawn } from './plants.mjs';
+import { createPlantScratch, feed } from './plants.mjs';
+import { createSeedScratch, sow, spawn } from './seeding.mjs';
 import { createState } from './state.mjs';
 
 /**
@@ -10,6 +11,7 @@ import { createState } from './state.mjs';
  * @typedef {object} StepScratch
  * @property {import('./field.mjs').FieldScratch} field
  * @property {import('./plants.mjs').PlantScratch} plants
+ * @property {import('./seeding.mjs').SeedScratch} seeds
  */
 
 /**
@@ -44,7 +46,7 @@ import { createState } from './state.mjs';
  * @returns {StepScratch}
  */
 export function createStepScratch(state) {
-  return { field: createFieldScratch(state.grid), plants: createPlantScratch(state) };
+  return { field: createFieldScratch(state.grid), plants: createPlantScratch(state), seeds: createSeedScratch(state) };
 }
 
 /**
@@ -62,8 +64,8 @@ export function step(state, foot, params, species, scratch) {
   spill(state.grid, params, scratch.field);
   const waterDecayed = decay(state.grid, params);
   const books = feed(state, params, species, scratch.plants);
-  const sown = sow(state, params, species, scratch.plants);
-  const automatic = spawn(state, params, species, scratch.plants);
+  const sown = sow(state, params, species, scratch.seeds);
+  const automatic = spawn(state, params, species, scratch.seeds);
   let energySeeded = 0;
   for (let i = state.count - automatic; i < state.count; i++) energySeeded += plantEnergy(state.plants.plant[i]);
   return { waterDeposited, waterDecayed, ...books, energySeeded, spawned: sown + automatic, sown };

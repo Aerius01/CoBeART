@@ -3,7 +3,8 @@
 // fastest. Run it with nothing else on the machine.
 import { PRESETS } from '../params.mjs';
 import { decay, deposit, diffuse, spill } from '../sim/field.mjs';
-import { engineInterval, feed, isDue, sow, spawn } from '../sim/plants.mjs';
+import { engineInterval, feed, isDue } from '../sim/plants.mjs';
+import { sow, spawn } from '../sim/seeding.mjs';
 import { resetState, step } from '../sim/step.mjs';
 import { createGrass } from '../species/grass.mjs';
 
@@ -67,8 +68,8 @@ for (let k = 0; k < measured; k++) {
   split.plants += time(() => feed(state, params, species, scratch.plants));
   turns += due.length;
   rested += due.filter(({ plant, prices }) => plant.prices === prices).length;
-  split.sow += time(() => sow(state, params, species, scratch.plants));
-  split.spawn += time(() => spawn(state, params, species, scratch.plants));
+  split.sow += time(() => sow(state, params, species, scratch.seeds));
+  split.spawn += time(() => spawn(state, params, species, scratch.seeds));
 }
 console.log(`split, mean ms: ${Object.entries(split).map(([part, ms]) => `${part} ${(ms / measured).toFixed(2)}`)
   .join(', ')}`);

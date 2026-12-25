@@ -138,6 +138,9 @@ export function cellOf(grid, x, y) {
   return iy * grid.nx + ix;
 }
 
+/** @param {Grid} grid @returns {number} cell area in m² */
+export const cellArea = (grid) => (grid.h * grid.h) / 1e6;
+
 /** @returns {Bilinear} scratch for bilinear() */
 export function createBilinear() {
   return { index: new Int32Array(4), weight: new Float64Array(4) };

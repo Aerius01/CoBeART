@@ -124,7 +124,7 @@ test('walking, foot still for 20 s: about 700 plants out to 1.3 m, a tenth of th
 });
 
 /**
- * One plant sown on ground that is kept wet, with no automatic seeds. `each(state, params, species, scratch)` follows
+ * One plant sown on ground that is kept wet, with no automatic seeds. `each(state, params, species, seeds)` follows
  * every feed. Returns over `seeds` the mean living area of the plants within 500 mm at the end, how many there are in
  * all, and the most root units of the first.
  */
@@ -142,7 +142,7 @@ async function sownAlone(preset, seconds, { grass = {}, seeds = 3, arena = PATCH
     for (let k = 0; k < Math.round(seconds / params.dt); k++) {
       state.grid.density.fill(params.water_cap);
       sim.feed(state, params, species, scratch.plants);
-      each(state, params, species, scratch.plants);
+      each(state, params, species, scratch.seeds);
     }
     size += meanSize(sim, state, 500) / seeds;
     count += state.count / seeds;

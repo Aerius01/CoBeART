@@ -79,7 +79,8 @@ const isSound = (leaf) =>
   leaf.dropped === 0 && leaf.fadeStart === Infinity && leaf.health === 1 && leaf.prevHealth === 1;
 
 /**
- * Rebuilds `plant.pose` from the plant's shoots and leaves. Whatever adds or removes leaves calls this before the next pose.
+ * Rebuilds `plant.pose` from the plant's shoots and leaves. Whatever adds or removes leaves calls this before the
+ * next pose.
  * @param {import('./plant.mjs').Plant} plant
  */
 export function snapshotPose(plant) {

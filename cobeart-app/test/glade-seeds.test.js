@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   L, DT, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves, close, held,
-  checkBooks,
+  checkBooks, forgetRest, decidedIn,
 } = require('./helpers/glade-engine-species.js');
 const { loadSim, presetWith, follow } = require('./helpers/glade-sim');
 
@@ -48,7 +48,7 @@ test('a seed costs all its seedling holds, returns its worth, is paid over a phy
   for (let k = 0; k < 200; k++) {
     const { energy } = plant;
     // Every turn a full decision: a resting turn makes its upkeep again even at a full store.
-    plant.rest.species = null;
+    forgetRest(plant);
     const result = feed(engine, plant, species, bed);
     close(plant.energy, energy + result.energyMade - result.energyUsed, 'nothing is paid', 1e-11);
     assert.deepEqual(seedsOf(engine, plant), [{ action: 'seed', cost: PRICE, paid: PRICE, ratio: 0, light: null }]);
@@ -502,11 +502,7 @@ test('a plant with a ripe seed rests, and takes a full decision at the turn afte
   const { species, plant, bed } = seeder(engine);
   plant.energy = 15;
   for (let k = 0; k < 200; k++) feed(engine, plant, species, bed);
-  const decides = () => {
-    const { prices } = plant;
-    feed(engine, plant, species, bed);
-    return plant.prices !== prices;
-  };
+  const decides = () => decidedIn(plant, () => feed(engine, plant, species, bed));
   assert.ok(engine.hasRipeSeed(plant));
   assert.equal(decides(), false, 'ripe and well supplied, it rests');
   engine.releaseSeed(plant);

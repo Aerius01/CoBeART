@@ -92,6 +92,16 @@ function makeSpecies(values = {}) {
   };
 }
 
+/** Makes the next turn a full decision, for the tests of what a decision does that a resting plant would skip. */
+const forgetRest = (plant) => { plant.rest.species = null; };
+
+/** Runs `work`, a turn of `plant` or several, and returns whether it took a full decision. */
+function decidedIn(plant, work) {
+  const { prices } = plant;
+  work();
+  return plant.prices !== prices;
+}
+
 /** A leaf of a fixedSpecies. */
 const L = (size = 1) => ({ kind: 'L', size });
 
@@ -241,5 +251,5 @@ const livingLeaves = (plant) => allLeaves(plant).filter((leaf) => leaf.death ===
 
 module.exports = {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep,
+  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep, forgetRest, decidedIn,
 };

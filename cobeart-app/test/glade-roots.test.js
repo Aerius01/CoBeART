@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  L, loadEngine, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves, close, held, checkBooks,
+  L, loadEngine, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves, close, held, checkBooks, forgetRest,
 } = require('./helpers/glade-engine-species.js');
 const { loadSim, addPlant, presetWith, follow } = require('./helpers/glade-sim');
 
@@ -142,7 +142,7 @@ test('the upkeep of the roots is paid, priced and leaves its room in the store',
   // Room for what it makes only if the roots' upkeep, which leaves the store in the same step, counts.
   plant.energy = species.energy.store_max - result.energyMade + upkeep / 2;
   // A full decision, not the resting turn that a nearly full store would get.
-  plant.rest.species = null;
+  forgetRest(plant);
   assert.equal(feed(engine, plant, species, set.bed).energyMade, result.energyMade);
 });
 

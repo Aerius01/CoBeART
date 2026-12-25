@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep,
+  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep, forgetRest, decidedIn,
 } = require('./helpers/glade-engine-species.js');
 const { posedLeaves } = require('./helpers/glade-leaf-records.js');
 
@@ -13,9 +13,6 @@ const placeProjects = (engine, plant) => engine.openProjects(plant).filter((proj
 const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 const APEX = { kind: 'A', rank: 2 };
 const BUD = { kind: 'B', rank: -2, azimuth: 0 };
-
-/** Makes the next turn a full decision, for the tests of what a decision does that a resting plant would skip. */
-const forgetRest = (plant) => { plant.rest.species = null; };
 
 /** A plant of `species` on its own bed. */
 function sow(engine, species, seed = 1) {
@@ -1073,9 +1070,9 @@ test('stepPlant rejects amounts it cannot use', async () => {
 
 /** One turn with all the plant asks for; returns whether it took a full decision, and the step's result. */
 function turn(engine, plant, species, bed, share = 1) {
-  const { prices } = plant;
-  const result = feed(engine, plant, species, bed, share);
-  return { decided: plant.prices !== prices, result };
+  let result;
+  const decided = decidedIn(plant, () => { result = feed(engine, plant, species, bed, share); });
+  return { decided, result };
 }
 
 /** A lone plant of makeSpecies, or of `values`, that has stopped growing and rests, under a light canopy. */
@@ -1164,9 +1161,7 @@ test('a resting plant decides on the very next turn when its water, supply or st
   };
   for (const [name, change] of Object.entries(cases)) {
     const set = await resting();
-    const { prices } = set.plant;
-    change(set);
-    assert.notEqual(set.plant.prices, prices, name);
+    assert.equal(decidedIn(set.plant, () => change(set)), true, name);
   }
 });
 
@@ -1267,10 +1262,9 @@ test('a plant whose leaves cannot make their upkeep again does not rest', async 
 
 /** One turn with all the plant asks for from ground that can give `supply`, and `supplyOneMore` with one more unit. */
 function turnOn(engine, plant, species, bed, supply, supplyOneMore = supply) {
-  const { prices } = plant;
   const water = Math.min(engine.demand(plant, species, DT), supply * DT);
-  step(engine, plant, species, bed, { water, supply, supplyOneMore });
-  return { decided: plant.prices !== prices, water };
+  const decided = decidedIn(plant, () => step(engine, plant, species, bed, { water, supply, supplyOneMore }));
+  return { decided, water };
 }
 
 test('a plant that settled on a low supply grows on once the ground is wet again', async () => {

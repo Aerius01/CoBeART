@@ -7,6 +7,7 @@ import { nextFloat } from '../sim/rng.mjs';
 import { MATURE_AGE } from './blade.mjs';
 import { payProjects, presentValues, projectReturn, yieldWorth } from './economy.mjs';
 import { BLADE_STRIDE, caughtArea, fullLeafArea, placeBlade, takenFromOwn } from './light.mjs';
+import { addPlace } from './plant-index.mjs';
 import { ROOT_PHYLLOCHRONS, rootWorth, startRoot } from './roots.mjs';
 import { hasRipeSeed, startSeed } from './seeds.mjs';
 import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, closeProject, takeSlot } from './slots.mjs';
@@ -145,9 +146,7 @@ export function startProjects(plant, species, around) {
       continue;
     }
     symbol.project = plan(plant, species, around, shoot, build, `rules.${symbol.kind}`);
-    index.places.push(symbol);
-    index.appended = true;
-    index.projectSlots.push(symbol.project.slot);
+    addPlace(index, symbol);
   }
   idle.length = waiting;
   index.refusedBy = species;

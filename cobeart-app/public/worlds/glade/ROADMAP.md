@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. Ends when the user has tuned both presets with the new model. Decisions are numbered `GM1`, `GM2` and so on.
 
-**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 done and merged; the user has not seen it in the app yet. Next: Phase 3.
+**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 done and merged; the user looked at it in the app and found nothing off. Phase 3 in progress (measured, in discussion with the user).
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It describes the model as of Phase 2.
@@ -86,6 +86,12 @@ A plant's goal is to proliferate. Water comes from the foot and keeps leaves ali
 
 **Superseded:** GE7, GE9 and GE29 (weighted draw and saving up), GE33 (paid at the start), GE34 (cost by length), GE35, GE36 and GE41 (shoot weights), GE13 and GE37 (a dying leaf's share now goes to the plant's store), and the drawing order's cap `absorb_max` in GE48 once roots exist; for a dropped leaf also today's rule that every fading leaf counts toward the lean. There is no switch back to the old rules.
 - **GM34 A phase for the foundations and speed, before tuning** (the user, 2026-12-25). What is laid here carries every later species, so each part of the model is discussed openly with the user, for better algorithms and not only faster code. It comes before tuning because such changes can alter how the grass grows.
+
+**Phase 3 discussion (2026-12-25)**
+- **GM35 No target figure** (the user). Phase 3 goes as far as avoiding needless work goes, in the spirit of GM8. Fewer polygons or simpler computation are a later resort.
+- **GM36 The graphics card does the motion between decisions.** The CPU writes a leaf only when its plant decides. Growth is unchanged.
+- **GM37 A plant drinks once per decision,** on its own turn, for the time it is owed. Until now needs came before reserves and older plants before younger in every step (GE48); on scarce ground the order of turns now decides.
+- **GM38 A settled plant is checked at every turn, not less often** (the user's idea). Waiting longer between decisions would make settled plants slower than growing ones to notice worse conditions. A quick check skips the full decision only while the plant is settled and well supplied; it must also notice better light, such as after a neighbour's death.
 
 ## Values and reference numbers
 
@@ -248,7 +254,7 @@ At the end of this phase the model is complete.
 
 The reviews of Phases 1 and 2 made the code faster but had to keep its results. This phase may change how the model works where the user agrees. It runs in three parts; WPs are written after the second.
 
-**1. Measure.** Nothing is discussed on guesses. Ask first whether the user's own test of Phase 2 turned anything up.
+**1. Measure.** Nothing is discussed on guesses. The user's own test of Phase 2 turned nothing up (2026-12-25): about 85 fps in a full standing glade, tuning stays in Phase 4. First results are under Outcomes, Phase 3.
 - Tools, local and gitignored, in `/home/david-james/Desktop/CoBeART/implementation/glade/phase2_tools/`: `appbench.cjs` (`node appbench.cjs headless|electron <port>`: grows a standing glade for 32 s, then prints fps, script and GPU time; `electron` opens the app window), `g_ref2.mjs`, `g_ref_roots.mjs` and `g_long.mjs` (the reference model with the app's blade geometry, which gave the corrected targets), `optional.patch` (the small reserves of gate stage C, against `44f484a` with its recommended patch). In the repo: `dev/step-bench.mjs`.
 - The visible Electron window on the RTX 4070, with the user's screen unlocked: the user saw about 45 fps, while headless Chromium draws the same meadow at about 265 fps (Phase 2 Outcomes). Find what makes the difference.
 - What a step and a frame cost by part, and how each grows with the number of plants, leaves and species, also at the slowest stretch (20 to 25 s) and with wide roots.
@@ -264,6 +270,33 @@ The reviews of Phases 1 and 2 made the code faster but had to keep its results. 
 - The reserves listed in the Outcomes of Phases 1 and 2.
 
 **3. Build** what the user picks, as WPs with waves, and hold it against the reference numbers. Where growth changes on purpose, new numbers replace them, with the user's agreement.
+
+**Work packages** (discussed with the user on 2026-12-25; built one by one, the time each saves is measured on its own and recorded in the Outcomes)
+
+### 3.1 Leaves are written when their plant decides (Opus, wave 1)
+
+- **Owns:** `engine/pose.mjs`, `engine/blade.mjs`, `render/field.mjs`, `render/glsl.mjs`, `render/renderer.mjs`, `render/organ/leaf-layout.mjs`, `render/organ/leaf-shader.mjs`, `render/organ/leaf-renderer.mjs`, `main.mjs`, `dev/plant.html`, `dev/plant-row.mjs`, `dev/organ-bench.html`, `dev/organ-check.html`, `cobeart-app/test/glade-engine-pose.test.js`, `glade-grass-field.test.js`, `glade-organ-layout.test.js`, `glade-species-page.test.js`
+- **Why Opus:** two states per leaf, births and deaths between them, and buffers that must stay in step with the simulation.
+- **Scope:** GM36. Today `packLeaves` rewrites and uploads every record in every frame, about half of the thread.
+  - A record holds what stays constant plus both ends of what moves between the plant's last two engine steps (shoot axis, health, fade, enclosed length, sheath offset), and the leaf's birth in place of its age. The plant table, still written per frame, carries the posed clock and the share `alpha` of the interval; the shader derives the age and blends the ends.
+  - Records lie by turn group, the plants that decide in the same step (`isDue` in `sim/plants.mjs`: `(id + tick) % engineInterval(dt)`). A frame rewrites and uploads only the groups whose turn came since the last one. Groups are packed without holes; the draw is one instanced call per group or better.
+  - A plant keeps its row in the plant table for life, since pool slots shift when plants go.
+  - Everything is rewritten after a reset, a change of `dt` that changes the interval, and a new species. `plant_scale` and `size_jitter` stay live. A leaf born within the interval stays hidden until its birth. A new plant shows no later than its first engine step.
+- **Must pass:** `npm test`; fitness; for random plants of both presets over whole lives (growth, wilting, drops, death), what the shader's arithmetic gives from the new records, computed in the test at alpha 0, 0.25, 0.5, 0.75 and 1, equals the old `poseLeaves` at the base commit: exact to float32 at 0 and 1, and in between base heights within 1 mm, health and fade within 0.03, axis within 0.01; after every frame of a random run with 0 to 5 steps per frame, resets, `dt` and species changes, the buffers equal a full rewrite; a leaf not yet born is not drawn; only the due groups are uploaded (count the bytes); same screenshots of world and plant page before and after within 1% of pixels, wind off, without console errors; `packLeaves` plus upload in Node or the browser at least 4 times faster at 67,000 leaves.
+
+### 3.2 Plants drink on their own turn (Sonnet, wave 1)
+
+- **Owns:** `sim/plants.mjs`, `sim/state.mjs`, `sim/step.mjs`, `dev/step-bench.mjs`, `cobeart-app/test/glade-plants.test.js`, `glade-roots.test.js`, `glade-seeds.test.js`, `glade-state.test.js`, `glade-step.test.js`, `glade-scenarios.test.js`, `cobeart-app/test/helpers/glade-sim.js`
+- **Scope:** GM37. In `stepDue`, just before its engine step, a plant draws once for the time it is owed: at most `demand(plant, species, owed)` of `engine/plant.mjs`, through `drawRoots`. The per-step passes of `draw` go, and with them `held` and every pool field nothing reads any more. `supplyOf` still reads the ground after the draw. Water in the plants' hands is then only their store. `owed` stays, as rendering reads it.
+- **Must pass:** `npm test`; fitness; both books exact after every step; equal seeds give equal glades; a plant alone on wet ground takes the same water over 10 s as at the base commit (1%); for seeds 1 to 3 in both presets, plants, leaf area and the time to a tenth of the area after the lift within 10% of the base commit, listed as a table; the mean step with `root_reach_mm` 400 and `root_cost_power` 1 at least 25% faster than the base commit, in alternating runs.
+
+### 3.3 A gate for settled plants (wave 2, details after 3.2)
+
+GM38. At each of its turns a plant first takes a quick check. If its last full decision changed nothing and its water, energy and light are as good as they were, it skips the decision and books only its upkeep. Measure first which share of decisions such a gate would skip, and at what tolerance.
+
+### 3.4 Less garbage and fewer passes over the ground (wave 3, details after 3.3)
+
+Reuse the objects each decision makes, extend a plant's lists instead of rebuilding them, and merge passes in `spill`, `diffuse` and `decay`. Growth must stay the same. Measure what allocates first; drop what brings no measurable gain.
 
 - **Carried over from Phase 2:** splitting `sim/plants.mjs` (`sim/seeding.mjs`) once its shape is settled; a seed already paid into while both `seed_store` and `seed_worth` were raised may stay too dear for good once they return (derived, not run).
 
@@ -330,3 +363,16 @@ One subsection per phase: commit ids, test results, decisions, lessons, and the 
 - **Gate, stage D (final correctness), one pass:** no defect in the running code. 73 random glades with live changes of values and presets (up to 37,870 plants) and 360 single lives kept both books, all derived data, slots, light map and cells exact; 13 of 14 deliberate breaks were caught, the last changes nothing. Taken: two tests that checked less than they said (`efc4806`, `2fcc3e4`). Fixer: orchestrator's choice Sonnet, `jev_fix_model.py` undecided (substance 0.01, reach 0.64, hidden 0.17); Sonnet used, first attempt accepted.
 - **Phase gate:** 323 tests, 243 pytest tests, 16 fitness rule tests and flake8 pass, fitness 0 violations.
 - **Browser, RTX 4070, headless Chromium without a frame limit:** 261 to 274 fps by the readout with 3,840 to 4,120 plants (71,600 to 76,300 leaves), at 1053 x 1050 up to 2112 x 2100 pixels; script 3.7 ms per frame on average, 7 ms in frames with a step, GPU 1.3 to 2.0 ms. World and plant page run without console errors.
+
+### Phase 3 (in progress, started 2026-12-25)
+
+**Measured, standing preset, foot still.** Check `/sys/class/power_supply/AC0/online` before quoting speed: on battery the same bench is slower.
+- Step in Node (`step-bench.mjs`, 27 to 30 s): 4.47 and 4.66 ms on mains, 5.05 to 5.57 ms on battery. At 60 steps per s that is about 28% of the one thread that also draws.
+- Growth with size (battery and mains mixed, so only the trend counts): 1.6 to 2.7 us per plant and step from 10 s on, so cost is about linear in plants. Packing the leaves for one frame: 2.1 ms at 67,000 leaves, 4.3 MB uploaded.
+- Largest parts by self time, 20 to 30 s, under the profiler: reading light 0.8 ms, garbage collection 0.7, `spill` 0.4, valuing projects 0.3, updating blades 0.3, `bladePoints` 0.3.
+- **Decisions that change nothing** (no organ built or lost, nothing paid): 0.6% at 5 to 10 s, 7% at 10 to 15 s, 46% at 20 to 25 s, 69% at 27 to 30 s.
+- Variants, ms per step at 27 to 30 s against 4.8 to 4.9 for the defaults in the same run: `h` 100: 3.9; `candidates` 1: 3.8; `root_reach_mm` 400: 6.4, with `root_cost_power` 1: 10.6; `dt` 1/30: 9.7 per step, so the same per second.
+- **App window, 2100 x 2100, about 3,800 plants:** 171 fps on mains (script 5.1 ms per frame, GPU 1.9 ms), 59 to 60 fps on battery (13 ms, GPU 6 ms). The user saw about 85 fps, power state unknown.
+- **The largest cost is preparing the drawing, not the simulation:** in the app window on mains `poseLeaves` takes 41% of the thread, `packLeaves` 7%, `bufferData` 6%. Every leaf record is rewritten and uploaded in every frame.
+- **How much repeats:** leaves in shoots where only the age moves: 14% at 5 to 10 s, 53% at 20 to 25 s, 71% at 27 to 30 s (standing), 13 to 14% walking. Decisions that find exactly the light of the last one on their own leaves: 0 / 10 / 34% in the same stretches, 4 to 7% walking, so skipping only exact repeats saves little.
+- The user (2026-12-25): no target figure. Optimize as far as it goes by avoiding needless work, as the local light map does (GM8). Fewer polygons or simpler computation stay a later resort.

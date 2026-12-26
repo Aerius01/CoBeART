@@ -330,7 +330,7 @@ function checkSlots(engine, plant, what) {
 }
 
 module.exports = {
-  SEEDS, DT, L, FLOWER, STEM, loadEngine, makeSpecies, makeFlowering, fixedSpecies, flowerSymbol, shootSymbol,
-  createBed, setRoof, isBare, step, feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, expectedPrices, close,
-  held, checkBooks, liveThrough, checkEveryStep, forgetRest, decidedIn, seededRandom,
+  SEEDS, DT, L, FLOWER, STEM, loadEngine, makeSpecies, makeFlowering, fixedSpecies, leafSymbol, flowerSymbol,
+  shootSymbol, createBed, setRoof, isBare, step, feed, run, allLeaves, livingLeaves, optionsOf, checkSlots,
+  expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep, forgetRest, decidedIn, seededRandom,
 };

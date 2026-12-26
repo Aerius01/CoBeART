@@ -696,9 +696,10 @@ function dropOrgans(plant, species, around, prices, books) {
       continue;
     }
     const oldest = starts[s];
-    // readRisen skips a young blade whose areas still round to 0, so on stems it looks worthless. This can last
-    // more than the step it is born in.
-    if (plant.stemmed && !leaves[oldest].settled && bladeArea(blades, slots[oldest] * BLADE_STRIDE) === 0) continue;
+    // While a young blade is still inside an older sheath, or so small that its areas round to 0, readLight finds no
+    // light for it, and it looks worthless. The grass drops such a leaf, as its growth must stay as it is.
+    if ((plant.flowering || plant.stemmed) && !leaves[oldest].settled &&
+        bladeArea(blades, slots[oldest] * BLADE_STRIDE) === 0) continue;
     const size = values[slots[oldest] * VALUE_STRIDE + SIZE];
     const light = potential[oldest] - takenFromOwn(own, map, blades, slots[oldest] * BLADE_STRIDE, oldest) / full;
     const back = Math.min(species.decisions.recover_share * size, room);

@@ -2,9 +2,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  DT, L, FLOWER, loadEngine, makeSpecies, makeFlowering, fixedSpecies, flowerSymbol, shootSymbol, createBed, setRoof,
-  isBare, step, feed, run, optionsOf, checkSlots, close, held, checkBooks, liveThrough, forgetRest, decidedIn,
-  seededRandom,
+  DT, L, FLOWER, loadEngine, makeSpecies, makeFlowering, fixedSpecies, leafSymbol, flowerSymbol, shootSymbol,
+  createBed, setRoof, isBare, step, feed, run, optionsOf, checkSlots, close, held, checkBooks, liveThrough, forgetRest,
+  decidedIn, seededRandom,
 } = require('./helpers/glade-engine-species.js');
 const { compareRest, randomSettings } = require('./helpers/glade-engine-lives.js');
 
@@ -264,6 +264,40 @@ test('a flower is dropped once it is worth less than what comes back, but not as
   assert.equal(result.drops, 1);
   assert.equal(other.plant.flowers[0].dropped, 1);
   close(result.energyLost, 0.5 * 2, 'half of its cost is lost');
+});
+
+test('a lit new leaf still inside a sheath is kept when it becomes the oldest of a shoot with flowers', async () => {
+  const engine = await loadEngine();
+  for (const phyllochron of [0.33, 2]) {
+    const species = fixedSpecies([MAIN, L(), { kind: 'X' }, { kind: 'X' }], { phyllochron, seedWater: 0.1 });
+    delete species.organs.stem;
+    species.organs.flower = { ...FLOWER, worth: 50 };
+    species.rules.X = () => null;
+    const plant = engine.createPlant(species, 1);
+    const bed = createBed(engine, species);
+    run(engine, plant, species, bed, 10);
+    const put = (symbol, cost) => engine.buildAt(plant,
+      [{ place: plant.symbols.findLast(({ kind }) => kind === 'X'), symbols: [symbol], cost }]);
+    const [old] = plant.leaves;
+    put({ ...leafSymbol(() => 0.5, 2, 1), sheath_m: 0.03 }, 1);
+    feed(engine, plant, species, bed);
+    const young = plant.leaves[1];
+    // A younger flower, so that the leaf is not the last of its shoot.
+    put(flowerSymbol(() => 0, 3, 0.3), 0.3 * FLOWER.cost);
+    Object.assign(plant, { water: 0, energy: 10 });
+    old.health = 0.01;
+    const areaOfYoung = () => engine.bladeArea(plant.blades, young.slot * engine.BLADE_STRIDE);
+    // The ground could give more, so that water has its usual price.
+    assert.equal(step(engine, plant, species, bed, { supply: 0.15 }).deaths, 1);
+    assert.equal(areaOfYoung(), 0, 'it is still inside the sheath as the oldest');
+    for (let k = 0; !young.settled; k++) {
+      assert.ok(k < 100, 'the leaf does not grow up');
+      assert.equal(young.death, null, `${phyllochron} s: dropped ${plant.clock - young.birth} phyllochrons old`);
+      feed(engine, plant, species, bed);
+    }
+    assert.ok(young.death === null && areaOfYoung() > 0);
+    assert.equal(plant.flowers[0].death, null);
+  }
 });
 
 test('a plant with flowers and unpaid options rests only where a full decision would do nothing', async () => {

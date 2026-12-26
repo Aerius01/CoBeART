@@ -197,7 +197,7 @@ At the end of this phase the flowering species lives in the simulation and on th
 - In a meadow of flowers alone 97 to 99% of the blind seeds were lost, and a step took 23 ms standing (3670 plants) and 37 ms walking (2632), with hardly any turn at rest, as seeds are paid for all the time. WP 2.6 answers this.
 
 **Facts:**
-- `flowerWorth` in `engine/economy.mjs` is where a flower's worth enters; `organs.flower.worth`, a constant, is the stand-in to remove. No shipped species has a flower or a stem, only the test species do.
+- A flower's worth is `flowerWorth` in `engine/reproduction.mjs` (2.3). No shipped species has a flower or a stem, only the test species do.
 - `price()` gives energy a value that falls to `value_min.energy` with plenty. The need to reproduce leaves it as it is, by dividing all worths by what energy buys at most in reproduction (GF5): a flower at an unmet need is then worth its whole cost for ever, `cost + (upkeep + seed_rate * seed cost) / interest`, in energy at price 1.
 - Many flower options share one return and cross 1 together, so a plant without a further rule begins several at once.
 - `waterPrice` divides by what leaves and flowers could use, so a plant without any gets Infinity or NaN.
@@ -290,7 +290,8 @@ Interfaces settled by the orchestrator:
 - **Scope:**
   - The rules (GF13, GF29, GF31 to GF33). Tuft: the next leaf at the tip, a stem from the axil of each leaf that has at least `tuft_leaves` younger ones. Stem: a piece whose end offers a leaf, with its bud and the next tip, or a flower. Bud: a side stem once something younger stands above. Angles and sizes as in the prototype's `species/stock.mjs`, with leaves narrow and small.
   - Values with units, ranges and descriptions as in `species/grass.mjs`, in groups, and rates for `walking` and `standing`. Starting values: those of the prototype, adjusted to the targets where the real engine differs.
-  - On the page: the species in the list; its need to reproduce and what a flower is worth now, usual prices, and the reason why a seed waits.
+  - Stem pieces use water (GF27); the prototype had none. Start near 0.0002 per s standing and 0.002 walking for a full piece.
+  - On the page: a seed of such a species has no return, so its state comes from `seedWaitsFor`; the state of the plant counts flowers and stem pieces, not leaves alone; stand-in petals wide enough to touch each other; the species in the list; its need to reproduce and what a flower is worth now, usual prices, and the reason why a seed waits.
 - **Must pass:** tests, over 10 seeds and both modes: every lone watered plant blooms, none with fewer than 6 leaves; leaves, flowers and mean height within 25% of the targets; no stem carries more than one flower at its end; in a drought the share of flowers left falls below the share of leaves left; the sweep of prices above with at least 4 leaves; two plants of one seed are equal. The report names each target missed, with numbers. Screenshots of 6 plants per mode, from the side and above.
 
 ### 2.6 Speed (Opus, wave 5)
@@ -298,6 +299,7 @@ Interfaces settled by the orchestrator:
 - **Owns:** `engine/`, `sim/`, `dev/step-bench.mjs`, their tests
 - **Uses:** all before
 - **Scope:** `dev/step-bench.mjs` gains the species as an option. Then avoid needless work in a meadow of flowers alone (the user: tricks that skip work, no cut in quality), first among plants that do nothing but pay for seeds, which should rest, and blades placed again while a piece grows. Aim: 8 ms or less per step in the full standing meadow of flowers.
+- **From 2.3:** a plant holds one seed at a time and pays once per turn, so a walking plant makes about 3 seeds per s where its flowers allow 5, though they are valued at the full pace. Whatever pays for seeds in a resting plant should carry the unused pace over to the next seed.
 - **Must pass:** growth fingerprint equal and the grass no slower; the rest comparison; lone flowering plants grow the same, and what a saving changes is named with numbers; profile before and after in the report. An aim missed is reported, not forced.
 
 **For the user at the gate:** single plants on the plant page, in both modes. Structure and number of flowers are the question, not looks.

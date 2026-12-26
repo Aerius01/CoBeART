@@ -14,6 +14,7 @@ import { reachOf, uptakeOf } from '../engine/roots.mjs';
 import { hasRipeSeed, releaseSeed, seedWaitsFor } from '../engine/seeds.mjs';
 import { flowerOf } from '../engine/species.mjs';
 import { isAlive, isLivingShoot } from '../engine/string.mjs';
+import { PAID, VALUE_STRIDE } from '../engine/slots.mjs';
 import { PLANT_STEPS_PER_S } from '../sim/plants.mjs';
 import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
 import { STOCK_RATES, STOCK_VALUES, createStock, stockDefaults } from '../species/stock.mjs';
@@ -78,6 +79,7 @@ export const hasParts = ({ organs }) => organs.stem !== undefined || organs.flow
  * @property {number} energyMade in the last step
  * @property {number} energyLost in the last step, released seeds not included
  * @property {boolean} released whether the last step finished a seed, which left
+ * @property {number} seedPaid energy the last step paid into its seed
  * @property {number} seedsReleased since it was sown
  * @property {number} energyReleased with those seeds
  */
@@ -95,8 +97,9 @@ export const hasParts = ({ organs }) => organs.stem !== undefined || organs.flow
  * An open project as the readout shows it.
  * @typedef {object} ShownProject
  * @property {string} action
- * @property {number | null} ratio return; above 1 it is being paid. Null for the seed of a species with `reproduction`,
- *   which has none: seedWaits of the readout tells whether it is paid
+ * @property {number | null} ratio return; projects above 1 are paid, best first, but of a place's options only the
+ *   best, and of the flowers not begun yet only the best. Null for the seed of a species with `reproduction`, which
+ *   has none: seedWaits of the readout tells why it is not paid
  * @property {number} paidShare 0 to 1
  * @property {number} cost energy, full-size leaves
  * @property {number | null} light full-size leaves; null for a project that serves no leaf or flower
@@ -110,7 +113,7 @@ function sow(species, seed, start, offset, shade) {
   return {
     plant: createPlant(species, seed >>> 0), map, own: createOwnIndex(map), seed: seed >>> 0, start, offset, steps: 0,
     organDeaths: 0, organDrops: 0, deaths: 0, taken: 0,
-    waterUsed: 0, energyUsed: 0, energyMade: 0, energyLost: 0, released: false,
+    waterUsed: 0, energyUsed: 0, energyMade: 0, energyLost: 0, released: false, seedPaid: 0,
     seedsReleased: 0, energyReleased: 0,
   };
 }
@@ -151,6 +154,9 @@ export function setShade(row, index) {
   row.shade = index;
 }
 
+/** @returns {number} energy paid into the plant's seed, 0 without one */
+const paidForSeed = ({ seed, values }) => (seed === null ? 0 : values[seed.slot * VALUE_STRIDE + PAID]);
+
 /**
  * One engine step of an entry, with `supply` of the water it asks for and, per root unit, of what one takes. A seed
  * this finishes is released in the same step, as the world's `sow` does.
@@ -163,6 +169,7 @@ function stepEntry(entry, species, supply) {
     map, own, place: PLACE, water, supply: supply * uptakeOf(species, plant.units),
     supplyOneMore: supply * uptakeOf(species, plant.units + 1),
   };
+  const paidBefore = paidForSeed(plant);
   const { deaths, drops, waterUsed, energyUsed, energyMade, energyLost } = stepPlant(plant, species, around, STEP_S);
   entry.steps++;
   entry.deaths = deaths;
@@ -173,6 +180,8 @@ function stepEntry(entry, species, supply) {
   entry.energyUsed = energyUsed;
   entry.energyMade = energyMade;
   entry.energyLost = energyLost;
+  // A seed opened in this step started at 0. Read before a ripe one leaves.
+  entry.seedPaid = paidForSeed(plant) - paidBefore;
   entry.released = hasRipeSeed(plant);
   if (!entry.released) return;
   entry.energyReleased += releaseSeed(plant);
@@ -251,19 +260,22 @@ const losesHealth = (organ) => isAlive(organ) && organ.health < organ.prevHealth
 /**
  * Sets apart what one plant is doing: dead (or gone), starving (a leaf, flower or stem piece lost health or died of
  * shortage in its last step), growing (some project is worth its price, or the last step finished a seed of a species
- * without `reproduction`), making seeds (all it pays for, of a species with `reproduction`), else waiting.
+ * without `reproduction`), making seeds (all it pays for, of a species with `reproduction`: its last step paid for a
+ * seed, or nothing keeps it from paying), else waiting.
  * @param {RowPlant} entry
  * @param {Species} species
  * @returns {'gone' | 'dead' | 'starving' | 'growing' | 'making seeds' | 'waiting'}
  */
-export function statusOf({ plant, deaths, released }, species) {
+export function statusOf({ plant, deaths, released, seedPaid }, species) {
   if (plant.gone) return 'gone';
   if (plant.dead) return 'dead';
   if (deaths > 0 || [plant.leaves, plant.flowers, plant.pieces].some((organs) => organs.some(losesHealth))) {
     return 'starving';
   }
   if (openProjects(plant).some(({ ratio }) => ratio > 1)) return 'growing';
-  if (species.reproduction !== undefined) return seedWaitsFor(plant, species) === null ? 'making seeds' : 'waiting';
+  if (species.reproduction !== undefined) {
+    return seedPaid > 0 || seedWaitsFor(plant, species) === null ? 'making seeds' : 'waiting';
+  }
   return released ? 'growing' : 'waiting';
 }
 
@@ -377,7 +389,8 @@ export function readout(row, species, index) {
     bloom: shownBloom(plant, species),
     projects,
     seedPaidShare: seedProject?.paidShare ?? null,
-    seedWaits: species.reproduction === undefined || plant.dead || plant.prices === null ? null :
+    // Paying may have used up what was spare.
+    seedWaits: species.reproduction === undefined || plant.dead || plant.prices === null || entry.seedPaid > 0 ? null :
       seedWaitsFor(plant, species),
     seedsReleased: entry.seedsReleased,
     shade: row.shade,

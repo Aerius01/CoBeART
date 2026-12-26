@@ -10,6 +10,7 @@ const load = async () => ({
   ...await import('../public/worlds/glade/engine/projects.mjs'),
   ...await import('../public/worlds/glade/engine/roots.mjs'),
   ...await import('../public/worlds/glade/engine/seeds.mjs'),
+  ...await import('../public/worlds/glade/engine/slots.mjs'),
   ...await import('../public/worlds/glade/engine/string.mjs'),
   ...await import('../public/worlds/glade/engine/light.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
@@ -387,10 +388,10 @@ test('the readout counts flowers and stem pieces only where a species has them',
 });
 
 /** A row of one plant of the stock, and `run` for so many engine steps with a share of its water. */
-async function stockRow(seed = 1) {
+async function stockRow(seed = 1, overrides = {}) {
   const m = await load();
   const entry = m.speciesNamed('stock');
-  const species = entry.create(entry.defaults());
+  const species = entry.create({ ...entry.defaults(), ...overrides });
   const row = m.createRow(species, { seed, count: 1 });
   const run = (steps, supply = 1) => {
     for (let i = 0; i < steps; i++) m.advanceRow(row, species, m.STEP_S, { supply, autoRestart: false });
@@ -467,4 +468,31 @@ test('the state of a plant counts its flowers and stem pieces', async () => {
   for (let i = 0; i < 1200 && !plant.gone; i++) run(1, 0);
   const gone = read();
   assert.deepEqual([gone.status, gone.bloom, gone.usual, gone.seedWaits], ['gone', null, null, null]);
+});
+
+test('a turn that paid for a seed shows no wait, also when it spent all that was spare', async () => {
+  // A dear seed, so that the spare energy of a turn limits what is paid for it.
+  const { m, species, row, run, read } = await stockRow(1, { seed_store: 4 });
+  const [entry] = row.plants;
+  const { plant } = entry;
+  const paid = () => (plant.seed === null ? 0 : plant.values[plant.seed.slot * m.VALUE_STRIDE + m.PAID]);
+  const seen = { paid: 0, spentAll: 0, waited: 0 };
+  for (let turn = 0; turn < 600; turn++) {
+    const before = paid();
+    const releasedBefore = entry.energyReleased;
+    run(1);
+    const { status, seedWaits } = read();
+    // A seed that left in this turn holds what was paid for it.
+    const gained = entry.energyReleased - releasedBefore + paid() - before;
+    const waits = m.seedWaitsFor(plant, species);
+    if (gained > 0) {
+      assert.deepEqual([seedWaits, status === 'waiting'], [null, false], `turn ${turn}: paid ${gained}`);
+      seen.paid++;
+      seen.spentAll += waits === 'no spare energy';
+    } else {
+      assert.equal(seedWaits, waits, `turn ${turn}`);
+      seen.waited += status === 'waiting';
+    }
+  }
+  assert.ok(seen.paid > 0 && seen.spentAll > 0 && seen.waited > 0, JSON.stringify(seen));
 });

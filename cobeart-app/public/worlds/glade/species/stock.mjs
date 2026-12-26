@@ -72,7 +72,7 @@ export const STOCK_VALUES = Object.freeze([
     ['stem_cost', 19.2, 1, 100, 0.1, 'leaf', 'energy to build a stem piece of full size, which only one at place ' +
       'carry_ref has; more keeps stems short'],
     ['stem_start', 0.16, 0, 5, 0.01, 'leaf', 'extra energy to start a stem from the axil of a tuft leaf; more gives ' +
-      'fewer stems'],
+      'fewer stems; the piece also uses more water and upkeep'],
     ['spike_share', 0.3, 0.05, 1, 0.01, 'fraction', 'size of a short piece between flowers, as a share of that of a ' +
       'long one at its place; less gives more flowers per stem'],
     ['stem_upkeep', 0.048, 0, 1, 0.001, 'leaf/s', 'energy a stem piece of full size uses to stay alive'],
@@ -319,8 +319,8 @@ function tuftOffers({ rank, azimuth }, values) {
 }
 
 /**
- * Throws unless `values` holds exactly the STOCK_VALUES keys, each finite, in range and whole where it must be, and a
- * new plant's energy fits its store.
+ * Throws unless `values` holds exactly the STOCK_VALUES keys, each finite, in range and whole where it must be, a
+ * new plant's energy fits its store and the extra cost of a stem's start is at most that of a full piece.
  */
 function checkValues(values) {
   const fail = (field, problem) => {
@@ -348,6 +348,12 @@ function checkValues(values) {
   if (seed > cap) {
     fail('seed_store', `is ${seed}, above energy_cap ${cap}; lower seed_store to ${cap} or raise energy_cap to ` +
       `${seed}`);
+  }
+  // The size of a piece is at most 1, so more would be cut off.
+  const { stem_start: start, stem_cost: cost } = values;
+  if (start > cost) {
+    fail('stem_start', `is ${start}, above stem_cost ${cost}; lower stem_start to ${cost} or raise stem_cost to ` +
+      `${start}`);
   }
 }
 

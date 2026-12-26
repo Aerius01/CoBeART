@@ -140,7 +140,7 @@ test('the records of shoots that also hold flowers have their leaves only, leani
   const engine = await loadEngine();
   const seen = { onlyFlowersLive: 0, flowersWilt: 0, flowersFade: 0 };
   for (const seed of SEEDS) {
-    const species = makeFlowering({}, { worth: seed % 2 ? 2.5 : 6 });
+    const species = makeFlowering({}, { cost: seed % 2 ? 1 : 4 });
     const plant = engine.createPlant(species, seed);
     let k = 0;
     for (const _ of liveThrough(engine, plant, species, createBed(engine, species))) {

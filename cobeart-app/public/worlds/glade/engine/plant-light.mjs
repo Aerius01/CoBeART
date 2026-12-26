@@ -4,8 +4,8 @@
 
 import { MATURE_AGE } from './blade.mjs';
 import {
-  BLADE_STRIDE, bladeArea, caughtArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, placeBlade, placeFlower,
-  takenFromOwn,
+  BLADE_STRIDE, bladeArea, caughtArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, litShare, placeBlade,
+  placeFlower, takenFromOwn,
 } from './light.mjs';
 import { GROWN, VALUE_STRIDE } from './slots.mjs';
 import { anyGrows, createStand, isRising, standOn } from './stems.mjs';
@@ -31,7 +31,7 @@ export let potential = new Float64Array(64);
 
 // Scratch, which carries nothing from one call to the next.
 const stand = createStand();
-/** A leaf's blade where it will lie full grown. */
+/** The blade of a leaf or flower where it will lie full grown. */
 const grownBlade = new Int32Array(BLADE_STRIDE);
 
 function reserveScratch(count) {
@@ -44,7 +44,8 @@ function reserveScratch(count) {
  * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around its `own` filled with the plant's blades
  * @param {Blades} blades
  * @param {number} at
- * @returns {number} light in full-size leaves that a blade not yet in the map would add to the plant
+ * @returns {number} light in full-size leaves that a blade not yet in the map would add to the plant: what it catches,
+ *   which for a flower is not income but what is seen of it, less what it takes from the plant's own leaves
  */
 export const addedLight = ({ map, own, place }, blades, at) =>
   (caughtArea(map, blades, at, false) - takenFromOwn(own, map, blades, at)) / fullLeafArea(place.mmPerModelMetre);
@@ -170,6 +171,27 @@ function readRisen(plant, species, around) {
       enterBlade(map, blades, at, 1);
     }
   }
+}
+
+/**
+ * The share of a living flower that is lit (GF30), its own shade left out: of its disc as it will lie full grown, among
+ * the other blades as they are, or a plant would drop the flower of a stem that still rises out of the shade.
+ * @param {Plant} plant its flowers in the light map
+ * @param {Species} species
+ * @param {Pick<Surroundings, 'map' | 'place'>} around the map is left as it was
+ * @param {ShootSymbol} shoot the flower's
+ * @param {import('./species.mjs').Flower} flower
+ * @returns {number} from 0 to 1
+ */
+export function litOnceGrown({ blades }, species, around, shoot, flower) {
+  const { map } = around;
+  const at = flower.slot * BLADE_STRIDE;
+  if (flower.settled) return litShare(map, blades, at, true);
+  placeGrown(species, around, shoot, flower.below, flower, 0, grownBlade, 0);
+  enterBlade(map, blades, at, -1);
+  const lit = litShare(map, grownBlade, 0, false);
+  enterBlade(map, blades, at, 1);
+  return lit;
 }
 
 /**

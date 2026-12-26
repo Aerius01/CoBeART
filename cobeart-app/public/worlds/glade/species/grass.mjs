@@ -258,6 +258,7 @@ export function createGrass(values) {
       scarcity: { water: v.water_scarcity, energy: v.energy_scarcity },
       recover_share: v.recover_share,
       candidates: v.candidates,
+      leaf_size: 1,
     },
     organs: {
       leaf: {

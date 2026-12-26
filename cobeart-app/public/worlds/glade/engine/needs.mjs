@@ -80,10 +80,11 @@ export function waterPrice(species, wanted, supply, held, inflow) {
  * @returns {import('./economy.mjs').Price}
  */
 export function energyPrice(species, upkeep, held, income) {
-  const { decisions: { rates, horizon_s: horizon, value_min: floor, scarcity }, phyllochron_s: phyllochron } = species;
-  // Energy is wanted for upkeep and for one full-size leaf per phyllochron.
-  return price((held + income * horizon) / ((upkeep + 1 / phyllochron) * horizon), scarcity.energy, floor.energy,
-    rates);
+  const { decisions, phyllochron_s: phyllochron } = species;
+  const { rates, horizon_s: horizon, value_min: floor, scarcity, leaf_size: leafSize } = decisions;
+  // Energy is wanted for upkeep and for one leaf per phyllochron.
+  return price((held + income * horizon) / ((upkeep + leafSize / phyllochron) * horizon), scarcity.energy,
+    floor.energy, rates);
 }
 
 /** What water and energy are worth to the plant, from its stores and inflows against what it needs (GM11). */

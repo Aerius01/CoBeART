@@ -9,6 +9,7 @@ const loadEngine = async () => ({
   ...await import('../../public/worlds/glade/engine/options.mjs'),
   ...await import('../../public/worlds/glade/engine/plant-light.mjs'),
   ...await import('../../public/worlds/glade/engine/projects.mjs'),
+  ...await import('../../public/worlds/glade/engine/reproduction.mjs'),
   ...await import('../../public/worlds/glade/engine/roots.mjs'),
   ...await import('../../public/worlds/glade/engine/seeds.mjs'),
   ...await import('../../public/worlds/glade/engine/slots.mjs'),
@@ -56,7 +57,7 @@ function makeSpecies(values = {}) {
     uptake = 0.15, water = 0.0075, photoShare = 0.6, reserve = 0.1, wiltWater = 1, income = 1.225, upkeep = 0.07,
     store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3, extinction = 1,
     phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3, rootUpkeep = 0, reach = 56,
-    costPower = 3, seedWorth = 0, seedRange = 1200, energyFloor = 0.3,
+    costPower = 3, seedWorth = 0, seedRange = 1200, energyFloor = 0.3, leafSize = 1,
   } = values;
   return {
     name: 'test grass', phyllochron_s: phyllochron, shoot_lean_deg: lean, extinction,
@@ -67,7 +68,7 @@ function makeSpecies(values = {}) {
     seeds: { worth: seedWorth, range_mm: seedRange },
     decisions: {
       rates: { base, hunger }, horizon_s: horizon, value_min: { water: 0.02, energy: energyFloor },
-      scarcity: { water: 0.5, energy: 0 }, recover_share: recover, candidates,
+      scarcity: { water: 0.5, energy: 0 }, recover_share: recover, candidates, leaf_size: leafSize,
     },
     organs: {
       leaf: {
@@ -108,8 +109,11 @@ function makeSpecies(values = {}) {
 
 /** What the test species say of flowers and stem pieces. */
 const FLOWER = {
-  cost: 4, flows: { water: 0.004, upkeep: 0.15 }, worth: 6, fade_s: 0.7, radius_m: 0.02, opening_age: 1.5,
+  cost: 4, flows: { water: 0.004, upkeep: 0.15 }, fade_s: 0.7, radius_m: 0.02, opening_age: 1.5,
 };
+const REPRODUCTION = { wish: 0.06, steepness: 8, offset: 5, least: 0, seed_rate: 0.1, memory_s: 15 };
+/** Flowers that make next to no seeds, so that none is paid for and the need for more of them stays 1. */
+const SEEDLESS = { seed_rate: 1e-15 };
 const STEM = { cost: 0.5, flows: { water: 0.001, upkeep: 0.01 }, fade_s: 0.5, elongation_age: 2 };
 
 /** An upright flower without a stalk. */
@@ -117,15 +121,23 @@ const flowerSymbol = (draw, rank, size) => ({
   kind: 'F', rank, size, azimuth: 0, splay: 0, turn: 2 * Math.PI * draw(), stalk_m: 0, phase: draw(),
 });
 
+/** Gives the species flowers and the need to reproduce, `flower` and `reproduction` replace usual values. */
+function addFlower(species, flower = {}, reproduction = {}) {
+  species.organs.flower = { ...FLOWER, ...flower };
+  species.reproduction = { ...REPRODUCTION, ...reproduction };
+  delete species.seeds.worth;
+  return species;
+}
+
 /**
  * makeSpecies with a flower as the second option of each place: an apex builds a leaf or a flower and goes on either
- * way, a bud a side shoot that begins with one or the other. `flower` replaces values of the organ, `bloomSize` is the
- * size of a flower on the main shoot, those of side shoots have 0.8 of it.
+ * way, a bud a side shoot that begins with one or the other. `flower` and `reproduction` replace values of these,
+ * `bloomSize` is the size of a flower on the main shoot, those of side shoots have 0.8 of it.
  */
-function makeFlowering(values = {}, flower = {}, bloomSize = 1) {
+function makeFlowering(values = {}, flower = {}, reproduction = {}, bloomSize = 1) {
   const species = makeSpecies(values);
   species.name = 'test flower';
-  species.organs.flower = { ...FLOWER, ...flower };
+  addFlower(species, flower, reproduction);
   const { A: leafOf, B: sideShootOf } = species.rules;
   species.rules = {
     A: (apex, ctx) => [leafOf(apex, ctx), {
@@ -193,6 +205,17 @@ const ROOF_INDEX = 160;
 /** Shuts the light out with a layer of leaf above everything (`on` false takes it away). */
 const setRoof = (engine, { map }, on) => engine.addCanopy(map, on ? ROOF_INDEX : -ROOF_INDEX);
 
+/** Shades the columns of a placed leaf or flower of the plant with a leaf area index right above it. */
+function coverOrgan(engine, { map }, { blades }, { slot }, index = ROOF_INDEX) {
+  const cover = blades.slice(slot * engine.BLADE_STRIDE, (slot + 1) * engine.BLADE_STRIDE);
+  const columns = [...cover.subarray(0, 4)].map((cell) => Math.floor(cell / 25));
+  for (let i = 0; i < 4; i++) {
+    cover[i]++;
+    cover[4 + i] = Math.round((index * engine.SHADE_PER_LAI) / 2 / columns.filter((c) => c === columns[i]).length);
+  }
+  engine.enterBlade(map, cover, 0, 1);
+}
+
 const isBare = ({ map }) => map.shade.every((a) => a === 0);
 
 /**
@@ -223,7 +246,8 @@ function expectedPrices(engine, species, { water, energy, income, inflow, units 
   const leafWater = flows.water + flows.photoWater;
   const waterPrice = engine.price((water + Math.max(inflow, supply) * horizon) / (leafWater * size * horizon),
     scarcity.water, floor.water, rates);
-  const wanted = (flows.upkeep * size + species.roots.upkeep * units + 1 / species.phyllochron_s) * horizon;
+  const wanted = (flows.upkeep * size + species.roots.upkeep * units +
+    species.decisions.leaf_size / species.phyllochron_s) * horizon;
   return {
     water: { ...waterPrice, value: (waterPrice.value * flows.income) / leafWater },
     energy: engine.price((energy + income * horizon) / wanted, scarcity.energy, floor.energy, rates),
@@ -367,7 +391,8 @@ function checkSlots(engine, plant, what) {
 }
 
 module.exports = {
-  SEEDS, DT, L, FLOWER, STEM, loadEngine, makeSpecies, makeFlowering, fixedSpecies, leafSymbol, flowerSymbol,
-  shootSymbol, createBed, setRoof, isBare, step, feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, checkSizes,
-  expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep, forgetRest, decidedIn, seededRandom,
+  SEEDS, DT, L, FLOWER, STEM, REPRODUCTION, SEEDLESS, loadEngine, makeSpecies, addFlower, makeFlowering, fixedSpecies,
+  leafSymbol, flowerSymbol, shootSymbol, createBed, setRoof, coverOrgan, isBare, step, feed, run, allLeaves,
+  livingLeaves, optionsOf, checkSlots, checkSizes, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep,
+  forgetRest, decidedIn, seededRandom,
 };

@@ -85,7 +85,7 @@ test('every value reaches the species and its offers', async () => {
   assert.deepEqual(species.seeds, { worth: 2, range_mm: 700 });
   assert.deepEqual(species.decisions, {
     rates: { base: 0.3, hunger: 0.2 }, horizon_s: 2, value_min: { water: 0.05, energy: 0.4 },
-    scarcity: { water: 1.5, energy: 0.6 }, recover_share: 0.45, candidates: 5,
+    scarcity: { water: 1.5, energy: 0.6 }, recover_share: 0.45, candidates: 5, leaf_size: 1,
   });
   const { flows, fade_s } = species.organs.leaf;
   assert.deepEqual([flows.income, flows.upkeep, fade_s], [3, 0.2, 3]);

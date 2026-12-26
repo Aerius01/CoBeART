@@ -26,16 +26,18 @@ const FAULTS = [
   ['energy.store_max', REMOVE, 'energy.store_max'], ['energy.wilt_s', 0, 'energy.wilt_s'],
   ['seedling.water', -1, 'seedling.water'], ['seedling.energy', Infinity, 'seedling.energy'],
   ['seedling.leaf_area', 0, 'seedling.leaf_area'],
-  ['seeds', REMOVE, 'seeds'], ['seeds.worth', -1, 'seeds.worth'], ['seeds.range_mm', NaN, 'seeds.range_mm'],
+  ['seeds', REMOVE, 'seeds'], ['seeds.worth', -1, 'seeds.worth'], ['seeds.worth', REMOVE, 'seeds.worth'],
+  ['seeds.range_mm', NaN, 'seeds.range_mm'],
   ['decisions.rates.base', 0, 'decisions.rates.base'], ['decisions.rates.hunger', -1, 'decisions.rates.hunger'],
   ['decisions.horizon_s', 0, 'decisions.horizon_s'], ['decisions.value_min.energy', 0, 'decisions.value_min.energy'],
   ['decisions.scarcity.water', -1, 'decisions.scarcity.water'],
   ['decisions.recover_share', 1.1, 'decisions.recover_share'], ['decisions.candidates', 2.5, 'decisions.candidates'],
-  ['decisions.candidates', 0, 'decisions.candidates'],
+  ['decisions.candidates', 0, 'decisions.candidates'], ['decisions.leaf_size', 0, 'decisions.leaf_size'],
+  ['decisions.leaf_size', REMOVE, 'decisions.leaf_size'],
   ['organs', REMOVE, 'organs'], ['organs.flower', {}, 'organs.flower.cost'],
   ['organs.flower', undefined, 'organs.flower'],
   ['organs.flower', { ...FLOWER, cost: 0 }, 'organs.flower.cost'],
-  ['organs.flower', { ...FLOWER, worth: -1 }, 'organs.flower.worth'],
+  ['organs.flower', { ...FLOWER, worth: 1 }, 'organs.flower.worth'],
   ['organs.flower', { ...FLOWER, fade_s: 0 }, 'organs.flower.fade_s'],
   ['organs.flower', { ...FLOWER, colour: 1 }, 'organs.flower.colour'],
   ['organs.flower', { ...FLOWER, flows: { water: 0, upkeep: 0 } }, 'organs.flower.flows.water'],
@@ -79,6 +81,36 @@ test('validateSpecies accepts the test species and names the species and field o
     }, `${path} = ${String(value)}`);
   }
   assert.throws(() => validateSpecies(null), /species <unnamed>: definition/);
+});
+
+test('reproduction, flowers, the worth of seeds and the water of stems must fit each other', async () => {
+  const { validateSpecies, SpeciesError } = await loadEngine();
+  const stem = { ...STEM, flows: { ...STEM.flows, water: 0 } };
+  assert.doesNotThrow(() => validateSpecies(makeFlowering()));
+  const faults = [
+    [(s) => { delete s.reproduction; }, /reproduction is missing, but .* has organs\.flower.*; add it or/],
+    [(s) => { delete s.organs.flower; }, /reproduction is stated, but .* no organs\.flower.*; add that or/],
+    [(s) => { s.seeds.worth = 0; }, /seeds\.worth is 0, but .*; remove it$/],
+    [(s) => { s.organs.stem = stem; }, /organs\.stem\.flows\.water is 0; give a finite number above 0/],
+    ...['wish', 'steepness', 'seed_rate', 'memory_s'].map((key) => [
+      (s) => { s.reproduction[key] = 0; }, new RegExp(`reproduction\\.${key} is 0; `)]),
+    [(s) => { s.reproduction.offset = -1; }, /reproduction\.offset is -1; /],
+    [(s) => { s.reproduction.least = 1.1; }, /reproduction\.least is 1\.1; /],
+    [(s) => { delete s.reproduction.memory_s; }, /reproduction\.memory_s is missing/],
+    [(s) => { s.reproduction.seen = 1; }, /reproduction\.seen/],
+  ];
+  for (const [spoil, message] of faults) {
+    const species = makeFlowering();
+    spoil(species);
+    assert.throws(() => validateSpecies(species), (error) => {
+      assert.match(error.message, message);
+      return error instanceof SpeciesError;
+    });
+  }
+  // Without the need to reproduce a stem may use no water.
+  const grassy = makeSpecies();
+  grassy.organs.stem = stem;
+  assert.doesNotThrow(() => validateSpecies(grassy));
 });
 
 test('a stated stem size without a stem organ is refused', async () => {

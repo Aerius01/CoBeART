@@ -5,7 +5,7 @@
 import { nextFloat } from '../sim/rng.mjs';
 import { BLADE_STRIDE } from './light.mjs';
 import { addPlace, indexOrgans } from './plant-index.mjs';
-import { addedLight, placeOption, takenLight } from './plant-light.mjs';
+import { addedLight, placeOption } from './plant-light.mjs';
 import { startRoot } from './roots.mjs';
 import { startSeed } from './seeds.mjs';
 import { takeSlot } from './slots.mjs';
@@ -23,8 +23,8 @@ import {
 
 /**
  * One possible placement of what an option builds, as its Project will keep it, the light by which placements of one
- * option are compared (what the leaf it serves adds, or minus what the flower takes), the blade that organ has there
- * once it is kept and, for a stem piece, the action of the build of that organ.
+ * option are compared (addedLight of the leaf or flower it serves), the blade that organ has there once it is kept and,
+ * for a stem piece, the action of the build of that organ.
  * @typedef {Pick<Project, 'symbols' | 'shoot' | 'builds' | 'serves' | 'enclosing_m'> &
  *   {light: number, blade: Int32Array | null, builtFor: string | null}} Placement
  */
@@ -55,7 +55,7 @@ function draftOf(drafts, key) {
 /** Fills in the light of `option` and keeps in `draft` the better by light of it and what is there. */
 function keepBetter(species, around, place, draft, option) {
   placeOption(species, around, place, option, candidate, 0);
-  option.light = option.serves.kind === 'L' ? addedLight(around, candidate, 0) : -takenLight(around, candidate, 0);
+  option.light = addedLight(around, candidate, 0);
   const { best } = draft;
   if (best !== null && option.light <= best.light) return;
   option.blade = candidate;
@@ -127,9 +127,10 @@ function lookAhead(species, around, place, draw, drafts, drawn, on, newestRank) 
 }
 
 /**
- * Opens the options of a place for `build`. Each keeps the best of the placements it compares (GM12): the leaf that
- * adds the most light, the flower that takes the least. A stem piece is judged by the leaf or flower that could grow
- * on it, and gives an option for each build of each of its places that could make one (GF21), so none if none can.
+ * Opens the options of a place for `build`. Each keeps the best of the placements it compares (GM12), the leaf or
+ * flower that catches the most light beyond what it takes from the plant's own leaves. A stem piece is judged by the
+ * leaf or flower that could grow on it, and gives an option for each build of each of its places that could make one
+ * (GF21), so none if none can.
  * @returns {Project[]}
  */
 function plan(plant, species, around, place, shoot, build, field) {

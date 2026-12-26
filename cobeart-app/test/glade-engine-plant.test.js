@@ -170,7 +170,7 @@ test('after every step of whole lives shoots, leaves and index are what the stri
     sameItems(index.idle.map(({ shoot }) => shoot), idle.map(({ shoot }) => shoot), `${what}: idle shoots`);
   };
   checkEveryStep(engine, check);
-  checkEveryStep(engine, check, makeFlowering({}, { worth: 2.5 }));
+  checkEveryStep(engine, check, makeFlowering());
 });
 
 test('a fully lit leaf at rest earns, uses and costs what the species says', async () => {

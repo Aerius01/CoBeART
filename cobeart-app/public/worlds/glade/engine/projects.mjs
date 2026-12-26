@@ -3,15 +3,16 @@
 // builds what is finished and losses.mjs gives up what is lost.
 // Pure module apart from the plant it changes.
 
-import { flowerWorth, payProjects, presentValues, projectReturn, stemBurden, yieldWorth } from './economy.mjs';
-import { BLADE_STRIDE, caughtArea, fullLeafArea } from './light.mjs';
+import { payProjects, presentValues, projectReturn, stemBurden, yieldWorth } from './economy.mjs';
+import { BLADE_STRIDE, caughtArea, fullLeafArea, litShare } from './light.mjs';
 import { indexPlant } from './plant-index.mjs';
 import { addedLight, takenLight } from './plant-light.mjs';
+import { bloomSize, flowerWorth, isBegun, needToBloom } from './reproduction.mjs';
 import { ROOT_PHYLLOCHRONS, rootWorth } from './roots.mjs';
-import { hasRipeSeed } from './seeds.mjs';
+import { hasRipeSeed, openFlowerSize, spareForSeeds } from './seeds.mjs';
 import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, closeProject } from './slots.mjs';
 import { placesOn } from './stems.mjs';
-import { flowerOf, priceOf, stemOf } from './species.mjs';
+import { priceOf, stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').Project} Project */
@@ -38,8 +39,9 @@ export const SHARE_TOLERANCE = 1e-9;
  * @property {number} paid energy; paid / cost is the share done
  * @property {number} ratio return as of the plant's last step: worth over the price of what was left to pay, for a
  *   stem piece with the organ it is for. Only a project above 1 is paid, and of a place's options only the best; for a
- *   leaf, or a stem piece for one, at or below 1 this is an upper bound, as `light` is. 0 for a ripe seed, which has
- *   nothing left to pay.
+ *   leaf, or a stem piece for one, at or below 1 this is an upper bound, as `light` is. Of the flowers not begun
+ *   yet only the best is paid too. 0 for a ripe seed, which has nothing left to pay, and for any seed of a species with
+ *   `reproduction`, which is paid without a return: seedWaitsFor of seeds.mjs tells whether.
  * @property {number | null} light what its leaf would catch, in fully lit full-size leaves, less what it would take
  *   from the plant's own leaves. That part is left out where the project is not worth paying even without it. For a
  *   flower, which catches none, minus what it would take; for a stem piece that of the organ it is for; for the root
@@ -96,6 +98,21 @@ function keepBestOptions(values) {
   offered = kept;
 }
 
+/**
+ * Takes from the offers every flower not begun yet, or stem piece for one, but the best: once that has begun the others
+ * are worth less, and all of them would cross 1 together.
+ */
+function keepOneNewFlower(plant) {
+  const begins = ({ target }) => target.serves?.kind === 'F' && !isBegun(plant, target);
+  let best = null;
+  for (let i = 0; i < offered; i++) {
+    if (begins(offers[i]) && (best === null || offers[i].ratio > best.ratio)) best = offers[i];
+  }
+  let kept = 0;
+  for (let i = 0; i < offered; i++) if (!begins(offers[i]) || offers[i] === best) offers[kept++] = offers[i];
+  offered = kept;
+}
+
 /** Gives a project its present cost while nothing is paid into it. */
 function reprice(values, species, project) {
   const o = project.slot * VALUE_STRIDE;
@@ -139,19 +156,24 @@ function leafReturn({ blades, values }, { organs: { leaf: { flows } } }, around,
  * @param {Plant} plant changed in place
  * @param {Species} species
  * @param {Surroundings} around as for leafReturn
- * @param {number} slot of the project, which holds the flower's blade
+ * @param {Prices} prices
+ * @param {Project} project whose slot holds the flower's blade
  * @param {import('./economy.mjs').PresentValues} worth of flows from the moment the flower is built
- * @param {number} size of the flower
  * @param {number} burden as for leafReturn
  * @param {number} left energy still to pay, for the flower and its stem piece together
- * @param {number} energyValue what a unit of energy is worth now
+ * @param {number} bloom bloomSize of the plant
  * @returns {number}
  */
-function flowerReturn({ blades, values }, species, around, slot, worth, size, burden, left, energyValue) {
-  const taken = takenLight(around, blades, slot * BLADE_STRIDE);
+function flowerReturn(plant, species, around, prices, project, worth, burden, left, bloom) {
+  const { blades, values } = plant;
+  const { slot, serves: { size } } = project;
+  const at = slot * BLADE_STRIDE;
+  const taken = takenLight(around, blades, at);
   values[slot * VALUE_STRIDE + LIGHT] = taken;
+  const need = needToBloom(plant, species, isBegun(plant, project) ? bloom - size : bloom);
   const lost = species.organs.leaf.flows.income * taken;
-  return projectReturn(flowerWorth(worth, flowerOf(species), size, lost) - burden, left, energyValue);
+  const flower = flowerWorth(species, prices, worth, size, need, litShare(around.map, blades, at, false), lost);
+  return projectReturn(flower - burden, left, prices.energy.value);
 }
 
 /** Seconds a leaf grows until it yields in full. */
@@ -165,9 +187,10 @@ const leafGrowth = ({ phyllochron_s: phyllochron, organs: { leaf } }) => leaf.re
  * @param {Surroundings} around its `own` filled with the plant's blades
  * @param {Prices} prices
  * @param {Project} project of kind F or T
+ * @param {number} bloom bloomSize of the plant
  * @returns {boolean} whether it is worth paying
  */
-function offerOption(plant, species, around, prices, project) {
+function offerOption(plant, species, around, prices, project, bloom) {
   const { values } = plant;
   const { phyllochron_s: phyllochron } = species;
   const { slot, builds, serves } = project;
@@ -181,11 +204,10 @@ function offerOption(plant, species, around, prices, project) {
     left += priceOf(species, serves);
     ready += phyllochron;
   }
-  const energyValue = prices.energy.value;
   offer.ratio = serves.kind === 'L' ?
     leafReturn(plant, species, around, slot, presentValues(prices, ready + leafGrowth(species)), serves.size,
-      burden, left, energyValue) :
-    flowerReturn(plant, species, around, slot, presentValues(prices, ready), serves.size, burden, left, energyValue);
+      burden, left, prices.energy.value) :
+    flowerReturn(plant, species, around, prices, project, presentValues(prices, ready), burden, left, bloom);
   values[slot * VALUE_STRIDE + RATIO] = offer.ratio;
   return offer.ratio > 1;
 }
@@ -243,24 +265,31 @@ export function valueProjects(plant, species, around, prices) {
     if (offer.ratio > 1) worthy = true;
     values[o + RATIO] = offer.ratio;
   }
-  if (plant.flowering) {
-    for (const project of flowerProjects) if (offerOption(plant, species, around, prices, project)) worthy = true;
-  }
-  if (plant.stemmed) {
-    for (const project of stemProjects) if (offerOption(plant, species, around, prices, project)) worthy = true;
+  // A plant that could only build a stem piece for a flower is not `flowering` yet.
+  const hasOthers = plant.flowering || plant.stemmed;
+  if (hasOthers) {
+    const bloom = bloomSize(plant);
+    for (const project of flowerProjects) {
+      if (offerOption(plant, species, around, prices, project, bloom)) worthy = true;
+    }
+    for (const project of stemProjects) if (offerOption(plant, species, around, prices, project, bloom)) worthy = true;
   }
   const ofRoot = offerOwn(plant, plant.root, ROOT_PHYLLOCHRONS * phyllochron,
     (delay) => rootWorth(species, around, prices, delay), prices);
   const ofSeed = offerSeed(plant, species, prices);
   if (choices > 0) keepBestOptions(values);
+  if (hasOthers) keepOneNewFlower(plant);
   offers.length = offered;
   return ofSeed > 1 || ofRoot > 1 || worthy;
 }
 
-/** Offers the seed, whose worth no delay changes, unless there is none or it is ripe. Returns its ratio. */
+/**
+ * Offers the seed, whose worth no delay changes, unless there is none, it is ripe or it has no worth of its own, which
+ * paySeed pays. Returns its ratio.
+ */
 function offerSeed(plant, species, prices) {
   if (plant.seed === null) return 0;
-  if (hasRipeSeed(plant)) {
+  if (species.reproduction !== undefined || hasRipeSeed(plant)) {
     plant.values[plant.seed.slot * VALUE_STRIDE + RATIO] = 0;
     return 0;
   }
@@ -278,6 +307,22 @@ function settle(plant, chosen) {
 }
 
 /**
+ * Enters `paid`, which has left the plant's store, into the project in `slot`.
+ * @returns {boolean} whether that finishes it
+ */
+function payInto(plant, slot, paid) {
+  const { values } = plant;
+  const o = slot * VALUE_STRIDE;
+  values[o + PAID] += paid;
+  // Sums of parts can miss the cost by a rounding error. The store settles it, or the next payment does.
+  const left = values[o + SIZE] - values[o + PAID];
+  if (left > SHARE_TOLERANCE * values[o + SIZE] || left > plant.energy) return false;
+  plant.energy -= left;
+  values[o + PAID] = values[o + SIZE];
+  return true;
+}
+
+/**
  * Pays the projects, as last valued by `valueProjects` for this plant, from its store (GM10). The first payment into
  * an option settles its place (GF25).
  * @param {Plant} plant changed in place
@@ -285,7 +330,6 @@ function settle(plant, chosen) {
  * @returns {PlantOffer['target'][]} the projects that are finished
  */
 export function invest(plant, dt) {
-  const { values } = plant;
   const finished = [];
   let settled = false;
   const payments = payProjects(plant.energy, offers, dt);
@@ -300,18 +344,34 @@ export function invest(plant, dt) {
       settle(plant, target);
       settled = true;
     }
-    const o = slot * VALUE_STRIDE;
-    values[o + PAID] += payments[i];
-    // Sums of parts can miss the cost by a rounding error. The store settles it, or the next payment does.
-    const left = values[o + SIZE] - values[o + PAID];
-    if (left > SHARE_TOLERANCE * values[o + SIZE] || left > plant.energy) continue;
-    plant.energy -= left;
-    values[o + PAID] = values[o + SIZE];
-    finished.push(target);
+    if (payInto(plant, slot, payments[i])) finished.push(target);
   }
   // An organ among the finished ones makes a new string, which refills the index.
   if (settled && finished.every((target) => target.place === undefined)) indexPlant(plant);
   return finished;
+}
+
+/**
+ * Pays the seed of a species with `reproduction`, which needs no return, as the worth of the open flowers counts on it
+ * (GF9): as fast as these can make seeds, and from what the plant can spare. This comes last in a decision, once all
+ * that is worth its price has been paid and built, so that a seed takes nothing from a leaf or flower and leaves the
+ * upkeep of what the plant has then.
+ * @param {Plant} plant changed in place
+ * @param {Species} species with `reproduction`
+ * @param {number} dt s
+ * @returns {boolean} whether it pays for one now, or would with more in its store
+ */
+export function paySeed(plant, species, dt) {
+  const { seed, values } = plant;
+  const open = openFlowerSize(plant, species);
+  if (seed === null || open === 0 || hasRipeSeed(plant)) return false;
+  const o = seed.slot * VALUE_STRIDE;
+  const cost = values[o + SIZE];
+  const most = cost * species.reproduction.seed_rate * open * dt;
+  const paid = Math.min(cost - values[o + PAID], most, spareForSeeds(plant, species));
+  plant.energy -= paid;
+  payInto(plant, seed.slot, paid);
+  return true;
 }
 
 /**

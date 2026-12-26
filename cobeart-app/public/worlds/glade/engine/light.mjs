@@ -302,6 +302,18 @@ export function caughtArea(map, blades, at, inMap) {
 }
 
 /**
+ * @param {LightMap} map
+ * @param {Blades} blades
+ * @param {number} at
+ * @param {boolean} inMap as for caughtArea
+ * @returns {number} the share of the blade that is lit, from 0 to 1; 1 for one too small to have an area
+ */
+export function litShare(map, blades, at, inMap) {
+  const area = bladeArea(blades, at);
+  return area === 0 ? 1 : (caughtArea(map, blades, at, inMap) * UNITS_PER_MM2) / area;
+}
+
+/**
  * @param {number} mmPerModelMetre
  * @returns {number} mm² a full-size mature upright leaf shows from above, unshaded
  */

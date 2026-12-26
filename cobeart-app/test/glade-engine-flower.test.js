@@ -2,19 +2,18 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  DT, L, FLOWER, loadEngine, makeSpecies, makeFlowering, fixedSpecies, leafSymbol, flowerSymbol, shootSymbol,
-  createBed, setRoof, isBare, step, feed, run, optionsOf, checkSlots, close, held, checkBooks, liveThrough, forgetRest,
-  decidedIn, seededRandom,
+  DT, L, FLOWER, SEEDLESS, loadEngine, makeSpecies, addFlower, fixedSpecies, leafSymbol, flowerSymbol,
+  shootSymbol, createBed, setRoof, coverOrgan, isBare, step, feed, run, optionsOf, checkSlots, close, held, checkBooks,
+  liveThrough, decidedIn, seededRandom,
 } = require('./helpers/glade-engine-species.js');
-const { compareRest, randomSettings } = require('./helpers/glade-engine-lives.js');
+const { compareRest, flowerWorthByHand, litByHand, randomSettings } = require('./helpers/glade-engine-lives.js');
 
 const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 const APEX = { kind: 'A', rank: 2 };
 
 /** fixedSpecies of a leaf and an apex that offers `actions` of 'leaf' and 'flower', each once. */
-function apexSpecies(actions, values = {}, flower = {}) {
-  const species = fixedSpecies([MAIN, L(), APEX], { seedWater: 0.1, ...values });
-  species.organs.flower = { ...FLOWER, ...flower };
+function apexSpecies(actions, values = {}, flower = {}, reproduction = SEEDLESS) {
+  const species = addFlower(fixedSpecies([MAIN, L(), APEX], { seedWater: 0.1, ...values }), flower, reproduction);
   const { A: leafOf } = species.rules;
   species.rules.A = (apex, ctx) => (apex.rank > 2 ? null : actions.map((action) => (action === 'flower' ?
     { action, produce: (draw) => [flowerSymbol(draw, 2, 0.5), { kind: 'A', rank: 3 }] } : leafOf(apex, ctx))));
@@ -82,13 +81,14 @@ test('whole lives with flowers and options over random settings keep books, slot
 
 test('a place changes its best option until the first payment, and not after', async () => {
   const engine = await loadEngine();
-  // In the dark the leaf is worth nothing, in the light more than the flower.
-  const species = apexSpecies(['leaf', 'flower'], { upkeep: 0, photoShare: 0, income: 20 }, { worth: 30 });
+  // To leaves that make nothing the flower is worth more, to others a leaf.
+  const species = apexSpecies(['leaf', 'flower'], { upkeep: 0, photoShare: 0, income: 20 });
+  const barren = apexSpecies(['leaf', 'flower'], { upkeep: 0, photoShare: 0, income: 1e-9 });
   const plant = engine.createPlant(species, 1);
   const bed = createBed(engine, species);
-  plant.energy = 0;
-  setRoof(engine, bed, true);
-  feed(engine, plant, species, bed);
+  // Its last income says that energy is plentiful, but it has none to pay with.
+  Object.assign(plant, { energy: 0, income: 100 });
+  feed(engine, plant, barren, bed);
   const apex = plant.symbols.find(({ kind }) => kind === 'A');
   const ratios = () => Object.fromEntries(engine.openProjects(plant).map(({ action, ratio }) => [action, ratio]));
   const [leaf, flower] = optionsOf(apex);
@@ -96,7 +96,6 @@ test('a place changes its best option until the first payment, and not after', a
   assert.ok(ratios().flower > 1 && ratios().leaf < 1, `the flower is best: ${JSON.stringify(ratios())}`);
   assert.equal(plant.index.choices, 1, 'without energy nothing is paid');
 
-  setRoof(engine, bed, false);
   const free = plant.freeSlots.length;
   feed(engine, plant, species, bed);
   assert.deepEqual(optionsOf(apex), [leaf], 'the leaf got the first payment');
@@ -105,21 +104,19 @@ test('a place changes its best option until the first payment, and not after', a
   assert.equal(plant.freeSlots.length, free + 1, 'the slot of the flower is free');
   assert.ok(plant.freeSlots.includes(flower.slot));
 
-  setRoof(engine, bed, true);
   plant.energy = 10;
   const { paid } = engine.openProjects(plant)[0];
-  for (let k = 0; k < 20; k++) feed(engine, plant, species, bed);
+  for (let k = 0; k < 20; k++) feed(engine, plant, barren, bed);
   assert.ok(ratios().leaf < 1 && !('flower' in ratios()), 'the flower does not come back');
   assert.equal(engine.openProjects(plant)[0].paid, paid);
-  setRoof(engine, bed, false);
   for (let k = 0; k < 20; k++) feed(engine, plant, species, bed);
   assert.match(engine.plantString(plant), /^S0 L1 L2 B2 A3$/);
 });
 
 test('of the options worth paying only the best is paid', async () => {
   const engine = await loadEngine();
-  for (const [worth, best, other] of [[20, 'flower', 'leaf'], [2, 'leaf', 'flower']]) {
-    const species = apexSpecies(['leaf', 'flower'], { income: 3, upkeep: 0.01 }, { worth });
+  for (const [income, best, other] of [[0.7, 'flower', 'leaf'], [3, 'leaf', 'flower']]) {
+    const species = apexSpecies(['leaf', 'flower'], { income, upkeep: 0.01 }, { cost: 1 });
     const plant = engine.createPlant(species, 1);
     const bed = createBed(engine, species);
     plant.energy = 20;
@@ -139,29 +136,28 @@ test('of the options worth paying only the best is paid', async () => {
   }
 });
 
-test('a flower returns its worth less upkeep, water and lost light, and unpaid follows a change of cost', async () => {
+test('a flower returns its cost in all less what it uses, and unpaid follows a change of cost', async () => {
   const engine = await loadEngine();
-  const species = apexSpecies(['flower'], {}, { worth: 1 });
+  const species = apexSpecies(['flower'], { seedEnergy: 1 }, {}, {});
   const plant = engine.createPlant(species, 1);
   const bed = createBed(engine, species);
   for (const cost of [4, 6]) {
-    const changed = { ...species, organs: { ...species.organs, flower: { ...FLOWER, worth: 1, cost } } };
+    const changed = { ...species, organs: { ...species.organs, flower: { ...FLOWER, cost } } };
     feed(engine, plant, changed, bed);
     const [shown] = engine.openProjects(plant);
     assert.equal(shown.cost, 0.5 * cost);
-    const { energy, water } = plant.prices;
-    const later = (interest) => (1 + interest) ** -species.phyllochron_s / interest;
     // It lies on the ground, where only the start of the leaf is as low.
     assert.ok(shown.light <= 0 && shown.light > -0.001, `light ${shown.light}`);
-    const lost = -1.225 * shown.light * energy.value * later(energy.interest);
-    const used = 0.15 * energy.value * later(energy.interest) + 0.004 * water.value * later(water.interest);
-    close(shown.ratio, (1 - used - lost / 0.5) / (cost * energy.value), `return at cost ${cost}`);
+    const [{ slot }] = plant.index.flowerProjects;
+    const worth = flowerWorthByHand(changed, plant.prices,
+      { lit: litByHand(engine, bed, plant, slot), taken: -shown.light, size: 0.5, delay: species.phyllochron_s });
+    close(shown.ratio, worth / (0.5 * cost * plant.prices.energy.value), `return at cost ${cost}`, 1e-9);
   }
 });
 
 test('a flower uses water and energy, and its water counts in what water is worth', async () => {
   const engine = await loadEngine();
-  const species = apexSpecies(['flower'], { photoShare: 0 }, { worth: 50 });
+  const species = apexSpecies(['flower'], { photoShare: 0 });
   const { plant, bed } = bloomed(engine, species);
   const { water, inflow } = plant;
   const drink = 0.01;
@@ -178,7 +174,7 @@ test('a flower uses water and energy, and its water counts in what water is wort
 test('in a shortage the oldest leaf or flower goes first, a flower keeps its shoot, and the last one ends the plant',
   async () => {
     const engine = await loadEngine();
-    const species = apexSpecies(['flower'], { recover: 0.5 }, { worth: 50 });
+    const species = apexSpecies(['flower'], { recover: 0.5 });
     const { plant, bed } = bloomed(engine, species);
     const [leaf] = plant.leaves;
     const [flower] = plant.flowers;
@@ -204,7 +200,7 @@ test('in a shortage the oldest leaf or flower goes first, a flower keeps its sho
 
 test('a rule is told the rank of the newest leaf or flower, also on a shoot whose leaves are gone', async () => {
   const engine = await loadEngine();
-  const species = apexSpecies(['flower'], {}, { worth: 50 });
+  const species = apexSpecies(['flower']);
   const { A: offer } = species.rules;
   let told = [];
   species.rules.A = (apex, ctx) => {
@@ -230,17 +226,18 @@ test('a rule is told the rank of the newest leaf or flower, also on a shoot whos
 
 test('a flower is dropped once it is worth less than what comes back, but not as the last on its shoot', async () => {
   const engine = await loadEngine();
-  const species = apexSpecies(['flower'], { recover: 0.5, upkeep: 0 }, { worth: 50 });
+  const species = apexSpecies(['flower'], { recover: 0.5, upkeep: 0 });
   const { plant, bed } = bloomed(engine, species);
   const [leaf] = plant.leaves;
   const [flower] = plant.flowers;
-  const worthless = { ...species, organs: { ...species.organs, flower: { ...FLOWER, worth: 0 } } };
-  // The leaf is older, so the flower waits behind it.
-  feed(engine, plant, worthless, bed);
+  run(engine, plant, species, bed, 1);
+  // In the shade nobody sees it. The leaf is older, so the flower waits behind it.
+  coverOrgan(engine, bed, plant, flower);
+  feed(engine, plant, species, bed);
   assert.deepEqual([leaf.death, flower.death], [null, null]);
   setRoof(engine, bed, true);
   plant.energy = 5;
-  const dark = { ...worthless, organs: { ...worthless.organs,
+  const dark = { ...species, organs: { ...species.organs,
     leaf: { ...species.organs.leaf, flows: { ...species.organs.leaf.flows, upkeep: 0.5 } } } };
   assert.equal(feed(engine, plant, dark, bed).drops, 1);
   assert.notEqual(leaf.death, null);
@@ -248,7 +245,7 @@ test('a flower is dropped once it is worth less than what comes back, but not as
 
   // With a younger leaf on the shoot it goes, at the share of its cost.
   setRoof(engine, bed, false);
-  const leafy = apexSpecies(['flower'], { recover: 0.5, upkeep: 0 }, { worth: 50 });
+  const leafy = apexSpecies(['flower'], { recover: 0.5, upkeep: 0 });
   const { A: leafOf } = makeSpecies().rules;
   leafy.rules.A = (apex, ctx) => (apex.rank === 3 ? leafOf(apex, ctx) : species.rules.A(apex, ctx));
   const other = bloomed(engine, leafy);
@@ -260,8 +257,10 @@ test('a flower is dropped once it is worth less than what comes back, but not as
   Object.assign(other.plant.leaves[0], { health: 0.01 });
   other.plant.water = 0;
   assert.equal(step(engine, other.plant, leafy, other.bed, { supply: 1 }).deaths, 1, 'the flower is now the oldest');
-  other.plant.energy = 3;
-  const result = feed(engine, other.plant, { ...leafy, organs: worthless.organs }, other.bed);
+  other.plant.energy = 10;
+  assert.equal(feed(engine, other.plant, leafy, other.bed).drops, 0, 'in the light it stays');
+  coverOrgan(engine, other.bed, other.plant, other.plant.flowers[0]);
+  const result = feed(engine, other.plant, leafy, other.bed);
   assert.equal(result.drops, 1);
   assert.equal(other.plant.flowers[0].dropped, engine.JUST_DROPPED);
   close(result.energyLost, 0.5 * 2, 'half of its cost is lost');
@@ -273,7 +272,7 @@ test('a lit new leaf still inside a sheath is kept when it becomes the oldest of
   for (const [phyllochron, younger] of [[0.33, 'F'], [2, 'F'], [0.33, 'L'], [2, 'L']]) {
     const species = fixedSpecies([MAIN, L(), { kind: 'X' }, { kind: 'X' }], { phyllochron, seedWater: 0.1 });
     delete species.organs.stem;
-    species.organs.flower = { ...FLOWER, worth: 50 };
+    addFlower(species, {}, SEEDLESS);
     species.rules.X = () => null;
     const plant = engine.createPlant(species, 1);
     const bed = createBed(engine, species);
@@ -325,17 +324,18 @@ test('where light and ground drift, a resting plant misses only what the toleran
     };
   });
   assert.ok(seen.withOptions > 50 && seen.decided > 1000, `too few such turns: ${JSON.stringify(seen)}`);
-  // Prices may move by 2% and the mean shade by 0.03 before a plant decides. In 400 such lives of 2948 resting turns a
-  // copy dropped a leaf in 8, about as often as without flowers, and paid in 4, for returns up to 1.10.
+  // Prices may move by 2% and the mean shade by 0.03 before a plant decides. In 400 such lives of 6594 resting turns a
+  // copy dropped a leaf in 8, about as often as without flowers, and paid in 2, for returns up to 1.01.
   assert.ok(seen.dropped + seen.paid <= 0.03 * seen.rested && seen.bestRatio < 1.15, JSON.stringify(seen));
 });
 
 test('a resting plant uses the water and upkeep of its flowers, and decides when the ground cannot supply them',
   async () => {
     const engine = await loadEngine();
-    const species = makeFlowering({ seedWater: 0.1 }, { worth: 1.8 });
+    // It rests once it has a ripe seed, which nobody takes.
+    const species = apexSpecies(['flower'], { income: 1.5 }, {}, {});
     const plant = engine.createPlant(species, 1);
-    const bed = createBed(engine, species, { widens: true });
+    const bed = createBed(engine, species);
     run(engine, plant, species, bed, 60);
     const { flows } = species.organs.leaf;
     /** What its leaves and its flowers need in full photosynthesis. */
@@ -355,7 +355,7 @@ test('a resting plant uses the water and upkeep of its flowers, and decides when
     assert.equal(decided, false);
     const { leafArea, flowerSize } = plant.index;
     const flowerNeed = needs()[1];
-    assert.ok(flowerSize > 1, `${flowerSize} of flowers`);
+    assert.equal(flowerSize, 0.5);
     // Its leaves use between nothing and all of the water of photosynthesis.
     const extra = result.waterUsed / DT - flows.water * leafArea - flowerNeed;
     assert.ok(extra > 0 && extra <= flows.photoWater * leafArea, `water for photosynthesis: ${extra}`);

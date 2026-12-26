@@ -1,9 +1,12 @@
 // A plant's own seeds (GM15, GM32): a project of the plant itself that pays for all its seedling holds. Once paid the
 // seed is ripe: it waits on the plant, takes no more, and keeps the next one from opening until releaseSeed takes it.
-// Where it lands is the simulation's business. Pure module apart from the plant it changes.
+// Where it lands is the simulation's business. The seeds of a species with `reproduction` need an open flower and are
+// paid from what the plant can spare (GF9, GF37), those of the others by their worth. Pure module apart from the plant
+// it changes.
 
+import { upkeepOf } from './needs.mjs';
 import { FIRST_UNIT_WORTH } from './roots.mjs';
-import { priceOf } from './species.mjs';
+import { flowerOf, priceOf } from './species.mjs';
 import { PAID, SIZE, VALUE_STRIDE, closeProject, openOwnProject } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -19,14 +22,42 @@ export function bodyWorth(species) {
 }
 
 /**
- * Opens a seed if the plant has none, unless seeds are worth nothing. Its cost is all that a seedling of `species`
- * holds now; an unpaid seed follows a change of that.
+ * @param {Species} species
+ * @returns {number} energy a seed costs: all that a seedling holds
+ */
+export const seedCostOf = (species) => species.seedling.energy + bodyWorth(species);
+
+/**
+ * @param {Plant} plant
+ * @param {Species} species
+ * @returns {number} the size of its living flowers that are fully open, which alone make seeds
+ */
+export function openFlowerSize({ clock, index: { flowers } }, species) {
+  let size = 0;
+  for (const flower of flowers) if (clock - flower.birth >= flowerOf(species).opening_age) size += flower.size;
+  return size;
+}
+
+/**
+ * @param {Plant} plant
+ * @param {Species} species with `reproduction`
+ * @returns {number} energy it can spend on seeds: what its store holds beyond its own upkeep for `horizon_s` (GF37)
+ */
+export const spareForSeeds = (plant, species) =>
+  Math.max(0, plant.energy - upkeepOf(plant, species) * species.decisions.horizon_s);
+
+/**
+ * Opens a seed if the plant has none, unless seeds are worth nothing or need an open flower that it lacks. Its cost is
+ * all that a seedling of `species` holds now; an unpaid seed follows a change of that.
  * @param {Plant} plant changed in place
  * @param {Species} species
  */
 export function startSeed(plant, species) {
-  if (species.seeds.worth === 0) return;
-  plant.seed = openOwnProject(plant, plant.seed, 'seed', species.seedling.energy + bodyWorth(species));
+  const { reproduction, seeds } = species;
+  if (reproduction === undefined ? seeds.worth === 0 : plant.seed === null && openFlowerSize(plant, species) === 0) {
+    return;
+  }
+  plant.seed = openOwnProject(plant, plant.seed, 'seed', seedCostOf(species));
 }
 
 /**
@@ -37,6 +68,19 @@ export function hasRipeSeed({ seed, values }) {
   if (seed === null) return false;
   const o = seed.slot * VALUE_STRIDE;
   return values[o + PAID] === values[o + SIZE];
+}
+
+/**
+ * Why the plant would pay nothing for a seed now.
+ * @param {Plant} plant
+ * @param {Species} species with `reproduction`
+ * @returns {'ripe' | 'no open flower' | 'no spare energy' | null} its seed is paid and waits to be released, no flower
+ *   is open, or its store holds no more than it keeps for itself; null if it would pay
+ */
+export function seedWaitsFor(plant, species) {
+  if (hasRipeSeed(plant)) return 'ripe';
+  if (openFlowerSize(plant, species) === 0) return 'no open flower';
+  return spareForSeeds(plant, species) === 0 ? 'no spare energy' : null;
 }
 
 /**

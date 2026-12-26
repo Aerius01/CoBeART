@@ -3,13 +3,14 @@
 // all that is dead. Energy that does not come back is booked as lost.
 // Pure module apart from the plant and the light map it changes.
 
-import { flowerWorth, presentValues, stemBurden, yieldWorth } from './economy.mjs';
+import { presentValues, stemBurden, yieldWorth } from './economy.mjs';
 import { BLADE_STRIDE, bladeArea, enterBlade, fullLeafArea, takenFromOwn } from './light.mjs';
 import {
   flowerIsOldest, indexOrgans, indexPlant, isLivingPlant, oldestOf, organsOf, rewrite,
 } from './plant-index.mjs';
-import { potential, readLight } from './plant-light.mjs';
+import { litOnceGrown, potential, readLight } from './plant-light.mjs';
 import { loseOwnProjects, prospectOf } from './projects.mjs';
+import { bloomSize, flowerWorth, needToBloom } from './reproduction.mjs';
 import { loseRoots } from './roots.mjs';
 import { SIZE, VALUE_STRIDE, closeProject, releaseSlot } from './slots.mjs';
 import { isOnPieceOf, placesOn } from './stems.mjs';
@@ -287,14 +288,19 @@ export function dropOrgans(plant, species, around, prices, books) {
   let room = Math.max(0, species.energy.store_max - plant.energy);
   /** The shoots that drop their oldest. */
   const dropped = [];
+  // Each flower that goes makes the others worth more.
+  let bloom = plant.flowering ? bloomSize(plant) : 0;
   for (let s = 0; s < starts.length - 1; s++) {
     if (!mayDrop(plant, s)) continue;
     if (flowerIsOldest(plant, s)) {
       const flower = flowers[flowerStarts[s]];
       const back = Math.min(species.decisions.recover_share * paidFor(flower), room);
       const regained = takenFromOwn(own, map, blades, flower.slot * BLADE_STRIDE, slots.length) / full;
-      const keeping = flowerWorth(worth, flowerOf(species), flower.size, flows.income * regained);
+      const keeping = flowerWorth(species, prices, worth, flower.size,
+        needToBloom(plant, species, bloom - flower.size),
+        litOnceGrown(plant, species, around, shoots[s].symbol, flower), flows.income * regained);
       if (keeping >= back * prices.energy.value) continue;
+      bloom -= flower.size;
       dropped.push(s);
       room -= back;
       continue;

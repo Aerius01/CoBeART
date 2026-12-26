@@ -3,12 +3,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  DT, L, SEEDS, FLOWER, STEM, loadEngine, makeSpecies, fixedSpecies, flowerSymbol, shootSymbol, createBed, isBare,
-  setRoof, step, feed, run, optionsOf, checkSlots, checkSizes, close, held, checkBooks, liveThrough, seededRandom,
+  DT, L, SEEDS, FLOWER, STEM, SEEDLESS, loadEngine, addFlower, fixedSpecies, shootSymbol, createBed, isBare, setRoof,
+  coverOrgan, step, feed, run, optionsOf, checkSlots, checkSizes, close, held, checkBooks, liveThrough, seededRandom,
   decidedIn,
 } = require('./helpers/glade-engine-species.js');
 const {
   makeStemmed, stemmedSettings, standsOf, centreOf, noteSheaths, checkBlades, compareRest, smoothstep,
+  flowerWorthByHand, litByHand,
 } = require('./helpers/glade-engine-lives.js');
 const { posedLeaves, referenceLeaves } = require('./helpers/glade-leaf-records.js');
 
@@ -28,9 +29,9 @@ const KEEPS = { photoShare: 1, upkeep: 0, recover: 0 };
 const STAYS = { flows: { water: 0, upkeep: 0 } };
 
 /** fixedSpecies of `symbols` whose places X offer what `offer` says, by default nothing. */
-function placedSpecies(symbols, { values = {}, flower = {}, stem = {}, offer = () => null } = {}) {
-  const species = fixedSpecies(symbols, { seedWater: 0.1, ...values });
-  species.organs.flower = { ...FLOWER, ...flower };
+function placedSpecies(symbols, { values = {}, flower = {}, reproduction = SEEDLESS, stem = {},
+  offer = () => null } = {}) {
+  const species = addFlower(fixedSpecies(symbols, { seedWater: 0.1, ...values }), flower, reproduction);
   species.organs.stem = { ...STEM, ...stem };
   species.rules.X = offer;
   return species;
@@ -52,7 +53,7 @@ test('on a branched stem every leaf and flower stands where a separate calculati
     for (const seed of SEEDS) {
       const random = seededRandom(seed);
       const species = placedSpecies([MAIN, L(0.4), X, X], {
-        values, flower: { worth: 50, opening_age: 1 + 4 * random() },
+        values, flower: { opening_age: 1 + 4 * random() },
         stem: { ...STAYS, elongation_age: 0.5 + 5 * random() },
       });
       const angle = () => 2 * Math.PI * random();
@@ -324,7 +325,7 @@ test('whole lives of plants that grow stems keep books, slots, light map and rec
 test('a flower shades by its drawn disc, and the leaf below catches less by the Beer law', async () => {
   const engine = await loadEngine();
   const species = placedSpecies([MAIN, L(1), T(0.4, 0, 0), X],
-    { values: KEEPS, stem: STAYS, flower: { worth: 50 } });
+    { values: KEEPS, stem: STAYS });
   for (const [size, mm] of [[1, 1000], [0.5, 1400], [0.3, 700]]) {
     const plant = engine.createPlant(species, 3);
     const bed = createBed(engine, species, { mmPerModelMetre: mm, rotation: 1 });
@@ -405,7 +406,7 @@ test('a flower option over the best leaf of its plant returns less than the same
       'light taken', 1e-9);
   });
 
-test('of the placements a flower draws the one that takes the least light is kept', async () => {
+test('of the placements a flower draws the one that adds the most light is kept', async () => {
   const engine = await loadEngine();
   let draws = 0;
   const { species, plant, bed } = sowLowLeaf(engine, {
@@ -423,14 +424,17 @@ test('a flower is dropped for the light its own leaves regain', async () => {
   const engine = await loadEngine();
   const drops = [OVER, BESIDE].map((base) => {
     const { species, plant, bed } = sowLowLeaf(engine,
-      { values: { recover: 0.5 }, flower: { worth: 50, flows: { water: 0.004, upkeep: 0 } } });
+      { values: { recover: 0.5 }, flower: { flows: { water: 0.004, upkeep: 0 } } });
     put(engine, plant, 0, [{ kind: '[' }, shootSymbol(1, base, 0, 0), bloom(), X, { kind: ']' }], FLOWER.cost);
     // The flower is the oldest on its shoot, and a small leaf keeps it from being the last.
     put(engine, plant, 0, [leafOf({ size: 0.1, scale: 0.3, azimuth: Math.PI })]);
-    run(engine, plant, species, bed, 3);
     plant.energy = 10;
-    const plain = { ...species, organs: { ...species.organs, flower: { ...species.organs.flower, worth: 1.1 } } };
-    return feed(engine, plant, plain, bed).drops;
+    run(engine, plant, species, bed, 3);
+    plant.energy = 2;
+    const { leaf } = species.organs;
+    const greedy = { ...species, organs: { ...species.organs,
+      leaf: { ...leaf, flows: { ...leaf.flows, income: 20 } } } };
+    return feed(engine, plant, greedy, bed).drops;
   });
   assert.deepEqual(drops, [1, 0]);
 });
@@ -483,7 +487,11 @@ test('a seedling with stem pieces holds what its parent paid, and pays their upk
 
 test('a seed paid before stem pieces became dearer gives a seedling that holds just what was paid', async () => {
   const engine = await loadEngine();
-  const species = placedSpecies([MAIN, L(1), T(0.1, 0, 0)], { values: { seedWorth: 50, seedEnergy: 1 } });
+  // Without flowers, so that its seeds are paid by their worth.
+  const species = placedSpecies([MAIN, L(1), T(0.1, 0, 0)], { values: { seedEnergy: 1 } });
+  delete species.organs.flower;
+  delete species.reproduction;
+  species.seeds.worth = 50;
   const parent = engine.createPlant(species, 1);
   run(engine, parent, species, createBed(engine, species), 7);
   assert.ok(engine.hasRipeSeed(parent));
@@ -599,36 +607,36 @@ const leafWorth = (species, prices, light, size, delay) => {
   return Math.max(0, energy * flows.income * light - water * flows.photoWater * size) -
     energy * flows.upkeep * size - water * flows.water * size;
 };
-const bloomWorth = (species, prices, light, size, delay) => {
-  const [energy, water] = worthAt(prices).map((at) => at(delay + species.phyllochron_s));
-  const { worth, flows } = species.organs.flower;
-  return size * (worth - energy * flows.upkeep - water * flows.water) +
-    energy * species.organs.leaf.flows.income * light;
-};
+const bloomWorth = (species, prices, light, lit, size, delay) =>
+  flowerWorthByHand(species, prices, { lit, taken: -light, size, delay: delay + species.phyllochron_s });
 
 test('a stem option returns what its leaf or flower is worth, less what the piece uses, for the price of both',
   async () => {
     const engine = await loadEngine();
     let [checked, partly] = [0, 0];
     const best = new Set();
-    for (const worth of [1, 30]) {
+    // In want of energy, and with so much of it that the flower is worth paying.
+    const want = [0, 0, 0.1, 0.02];
+    for (const [flowerCost, income, stores] of [[30, 6, want], [0.3, 6, want], [4, 0.7, [12]]]) {
       for (const [water, upkeep] of [[0, 0], [0, 0.01], [0.004, 0], [0.002, 0.05]]) {
-        const species = stemSpecies([offerLeaf, offerFlower], { values: { income: 6 },
-          flower: { worth }, stem: { flows: { water, upkeep }, cost: 2 } });
+        const species = stemSpecies([offerLeaf, offerFlower], { values: { income },
+          flower: { cost: flowerCost }, stem: { flows: { water, upkeep }, cost: 2 } });
         const plant = engine.createPlant(species, 1);
         const bed = createBed(engine, species);
         for (let k = 0; k < 12 && plant.pieces.length === 0; k++) {
           const paid = new Map(engine.openProjects(plant).map((shown) => [shown.action, shown.paid]));
-          plant.energy = [0, 0, 0.1, 0.02][k % 4];
+          plant.energy = stores[k % stores.length];
           feed(engine, plant, species, bed);
           const { energy } = plant.prices;
+          const litFlower = () => litByHand(engine, bed, plant,
+            plant.index.stemProjects.find(({ serves }) => serves.kind === 'F').slot);
           for (const { action, cost, ratio, light } of engine.openProjects(plant)) {
             if (!action.startsWith('stem')) continue;
             assert.equal(cost, 1);
             const left = 1 - (paid.get(action) ?? 0);
             const built = left * species.phyllochron_s;
             const [organ, price] = action === 'stem for leaf' ? [leafWorth(species, plant.prices, light, 0.5, built),
-              0.5] : [bloomWorth(species, plant.prices, light, 0.8, built), 0.8 * 4];
+              0.5] : [bloomWorth(species, plant.prices, light, litFlower(), 0.8, built), 0.8 * flowerCost];
             const [perEnergy, perWater] = worthAt(plant.prices).map((at) => at(built));
             const used = 0.5 * (upkeep * perEnergy + water * perWater);
             close(ratio, (organ - used) / ((left + price) * energy.value), `${action} at step ${k}`, 1e-9);
@@ -654,9 +662,18 @@ test('a stem option follows the costs of piece and organ until it is paid, and n
     return Object.fromEntries(engine.openProjects(plant).map(({ action, cost, ratio }) => [action, { cost, ratio }]));
   };
   at({});
-  const plain = at({});
-  const dear = at({ flower: { ...FLOWER, cost: 8 } });
-  assert.ok(dear['stem for flower'].ratio < 0.6 * plain['stem for flower'].ratio);
+  for (const cost of [4, 8]) {
+    const flower = { ...FLOWER, cost };
+    const { ratio } = at({ flower })['stem for flower'];
+    const { prices, index: { stemProjects } } = plant;
+    const { slot } = stemProjects.find(({ serves }) => serves.kind === 'F');
+    const light = plant.values[slot * engine.VALUE_STRIDE + engine.LIGHT];
+    const priced = { ...species, organs: { ...species.organs, flower } };
+    const worth = bloomWorth(priced, prices, -light, litByHand(engine, bed, plant, slot), 0.8, species.phyllochron_s);
+    const [perEnergy, perWater] = worthAt(prices).map((worthFrom) => worthFrom(species.phyllochron_s));
+    const used = 0.5 * (STEM.flows.upkeep * perEnergy + STEM.flows.water * perWater);
+    close(ratio, (worth - used) / ((0.5 * STEM.cost + 0.8 * cost) * prices.energy.value), `flower cost ${cost}`, 1e-9);
+  }
   assert.equal(at({ stem: { ...STEM, cost: 2 } })['stem for leaf'].cost, 1);
   assert.throws(() => step(engine, plant, { ...species, organs: { leaf: species.organs.leaf } }, bed),
     /organs\.(stem|flower) is missing/);
@@ -672,7 +689,7 @@ test('a stem piece is offered once for each build of its place, whichever is lis
   const engine = await loadEngine();
   const sized = (size) => ({ action: `bloom ${size}`, produce: () => [bloom({ size })] });
   const lives = [[0.05, 1], [1, 0.05]].map((sizes) => {
-    const species = stemSpecies(sizes.map(sized), { flower: { worth: 12 }, stem: { cost: 2 } },
+    const species = stemSpecies(sizes.map(sized), { stem: { cost: 2 } },
       () => [T(0.1, 0, 0), { kind: 'Y' }]);
     const plant = engine.createPlant(species, 1);
     const bed = createBed(engine, species);
@@ -692,7 +709,7 @@ test('on stems no leaf is dropped before it has had a blade with an area, and a 
   for (const phyllochron of [0.16, 2]) {
     let dropped = 0;
     for (let seed = 1; seed <= 20; seed++) {
-      const species = makeStemmed({ phyllochron, recover: 0.3, income: 3, seedWater: 0.1 }, { worth: 1 });
+      const species = makeStemmed({ phyllochron, recover: 0.3, income: 3, seedWater: 0.1 });
       const plant = engine.createPlant(species, seed);
       const bed = createBed(engine, species);
       const seen = new Set();
@@ -799,27 +816,28 @@ function barePiece(engine, builds, options) {
 test('a bare piece is kept by the best that could grow on it less what it uses, against what comes back', async () => {
   const engine = await loadEngine();
   let [kept, dropped, closest] = [0, 0, Infinity];
-  for (const [worth, water] of [[3, 0], [5, 0.01], [8, 0.03]]) {
+  for (const [cost, water] of [[0.5, 0], [2, 0.01], [8, 0.03]]) {
     for (let upkeep = 0.02; upkeep < 1.5; upkeep *= 1.04) {
       const { species, plant, bed } = barePiece(engine, [offerLeaf, offerFlower],
-        { values: { recover: 0.5, income: 0.9 }, flower: { worth }, stem: { flows: { water, upkeep }, cost: 2 } });
+        { values: { recover: 0.5, income: 0.9 }, flower: { cost }, stem: { flows: { water, upkeep }, cost: 2 } });
       plant.energy = 10;
       const { drops } = feed(engine, plant, species, bed);
       const { prices } = plant;
       const energy = prices.energy.value;
       // Asked anew of a plant that keeps its piece, as the options of a dropped one are gone.
       const other = barePiece(engine, [offerLeaf, offerFlower],
-        { values: { recover: 0, income: 0.9 }, flower: { worth }, stem: { ...STAYS, cost: 2 } });
+        { values: { recover: 0, income: 0.9 }, flower: { cost }, stem: { ...STAYS, cost: 2 } });
       other.plant.energy = 0;
       feed(engine, other.plant, other.species, other.bed);
       const [leaf, flower] = engine.openProjects(other.plant).map(({ light }) => light);
+      const lit = litByHand(engine, other.bed, other.plant, other.plant.index.flowerProjects[0].slot);
       const best = Math.max(0,
         leafWorth(species, prices, leaf, 0.5, 0) - 0.5 * energy,
-        bloomWorth(species, prices, flower, 0.8, 0) - 0.8 * 4 * energy);
+        bloomWorth(species, prices, flower, lit, 0.8, 0) - 0.8 * cost * energy);
       const [perEnergy, perWater] = worthAt(prices).map((at) => at(0));
       const keeping = best - 0.5 * (upkeep * perEnergy + water * perWater);
       const back = 0.5 * energy;
-      assert.equal(drops, keeping < back ? 1 : 0, `worth ${worth} upkeep ${upkeep}: ${keeping} against ${back}`);
+      assert.equal(drops, keeping < back ? 1 : 0, `cost ${cost} upkeep ${upkeep}: ${keeping} against ${back}`);
       if (drops) dropped++;
       else kept++;
       closest = Math.min(closest, Math.abs(keeping - back));
@@ -835,23 +853,27 @@ test('a bare stem goes from its end, one piece at a time, and gives back a share
   async () => {
     const engine = await loadEngine();
     for (const [room, share] of [[Infinity, 0.5], [0.1, 0.5], [Infinity, 1]]) {
-      const species = placedSpecies(LEAF_ASIDE, { values: { recover: share }, flower: { worth: 50 } });
+      const species = placedSpecies(LEAF_ASIDE, { values: { recover: share } });
       const plant = engine.createPlant(species, 1);
       const bed = createBed(engine, species);
       for (let k = 0; k < 3; k++) put(engine, plant, 0, [PIECE, X], 0.8);
       put(engine, plant, 0, [bloom(), X], 4);
       // The flower at the end holds the whole stem.
-      for (let k = 0; k < 10; k++) assert.equal(feed(engine, plant, species, bed).drops, 0);
-      const worthless = { ...species, organs: { ...species.organs, flower: { ...FLOWER, worth: 0 } } };
+      for (let k = 0; k < 10; k++) {
+        plant.energy = 15;
+        assert.equal(feed(engine, plant, species, bed).drops, 0);
+      }
+      // Until nobody sees it.
+      coverOrgan(engine, bed, plant, plant.flowers[0]);
       const living = () => plant.pieces.filter(({ death }) => death === null);
       const pieces = [...plant.pieces];
       for (const left of [2, 1, 0]) {
-        const upkeep = engine.upkeepOf(plant, worthless) * DT;
+        const upkeep = engine.upkeepOf(plant, species) * DT;
         const flowerGoes = left === 2;
         // The leaf makes more than the small room can take, so it makes nothing.
         plant.energy = room === Infinity ? 5 : 20 - room + upkeep;
         const before = held(engine, plant);
-        const result = feed(engine, plant, worthless, bed);
+        const result = feed(engine, plant, species, bed);
         checkBooks(engine, plant, before, result, result.water, `${left} left`);
         assert.deepEqual(living(), pieces.slice(0, left), 'the last one goes');
         assert.equal(result.drops, flowerGoes ? 2 : 1);
@@ -859,7 +881,7 @@ test('a bare stem goes from its end, one piece at a time, and gives back a share
         const spent = flowerGoes ? 4.8 : 0.8;
         close(result.energyLost, spent - Math.min(share * spent, room), 'energy lost', 1e-11);
       }
-      assert.equal(feed(engine, plant, worthless, bed).drops, 0);
+      assert.equal(feed(engine, plant, species, bed).drops, 0);
       assert.equal(plant.dead, false);
     }
   });
@@ -868,15 +890,16 @@ test('a dropped piece withers, fades and stays while a flower on it has not fade
   const engine = await loadEngine();
   for (const fade of [0.2, 2]) {
     const species = placedSpecies(LEAF_ASIDE,
-      { values: { recover: 0.5, wiltWater: 0.8 }, flower: { worth: 50, fade_s: fade }, stem: { fade_s: 0.5 } });
+      { values: { recover: 0.5, wiltWater: 0.8 }, flower: { fade_s: fade }, stem: { fade_s: 0.5 } });
     const plant = engine.createPlant(species, 1);
     const bed = createBed(engine, species);
     put(engine, plant, 0, [PIECE, X], 0.25);
     put(engine, plant, 0, [bloom()], 4);
+    plant.energy = 10;
     run(engine, plant, species, bed, 2);
-    const worthless = { ...species, organs: { ...species.organs, flower: { ...species.organs.flower, worth: 0 } } };
+    coverOrgan(engine, bed, plant, plant.flowers[0]);
     plant.energy = 5;
-    feed(engine, plant, worthless, bed);
+    feed(engine, plant, species, bed);
     const [piece] = plant.pieces;
     assert.equal(piece.death, plant.time);
     close(piece.fadeStart, plant.time + 0.8, 'it withers for wilt_s');
@@ -884,7 +907,7 @@ test('a dropped piece withers, fades and stays while a flower on it has not fade
     for (let k = 0; plant.pieces.length > 0; k++) {
       assert.ok(k < 30, 'it stays');
       if (plant.flowers.length > 0) assert.equal(plant.pieces.length, 1, 'the flower hangs in the air');
-      feed(engine, plant, worthless, bed);
+      feed(engine, plant, species, bed);
       last = engine.plantString(plant);
     }
     assert.equal(last, '[S1 L1]');
@@ -922,8 +945,7 @@ test('the lean of a shoot does not jump when the last leaf before its stem goes'
   const random = seededRandom(4);
   const seen = { lasts: 0, leant: 0 };
   for (let life = 0; life < 30; life++) {
-    const species = makeStemmed({ recover: 0.5, seedWater: 0.1, wiltWater: 1, lean: 60 },
-      { worth: 6 * random() });
+    const species = makeStemmed({ recover: 0.5, seedWater: 0.1, wiltWater: 1, lean: 60 }, { cost: 8 * random() });
     const plant = engine.createPlant(species, life);
     const bed = createBed(engine, species);
     let before = new Map();

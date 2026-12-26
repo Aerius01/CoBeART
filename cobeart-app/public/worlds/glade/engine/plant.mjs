@@ -19,7 +19,7 @@ import { drawFrom, startProjects } from './options.mjs';
 import { createIndex, rewrite } from './plant-index.mjs';
 import { caught, potential, readLight, refreshLight } from './plant-light.mjs';
 import { refreshHealth, snapshotPose } from './pose.mjs';
-import { SHARE_TOLERANCE, invest, openProjects, valueProjects } from './projects.mjs';
+import { SHARE_TOLERANCE, invest, openProjects, paySeed, valueProjects } from './projects.mjs';
 import { createRestMemo, remember, rest, rests } from './rest.mjs';
 import { FIRST_UNIT_WORTH, growRoot } from './roots.mjs';
 import { bodyWorth } from './seeds.mjs';
@@ -58,6 +58,7 @@ import {
  *   unit is finished until the next step, and once dead
  * @property {import('./slots.mjs').PlantProject | null} seed the seed it pays for or, ripe, waits to release; null
  *   before the first step, after a release until the next step, and once dead. None opens while seeds are worth nothing
+ *   or, with `reproduction`, before a flower is open
  * @property {number} inflow water per s it took in lately, smoothed over its steps
  * @property {number} income energy per s it made in the last step
  * @property {number} need water per s its leaves, flowers and stem pieces asked for in the last step
@@ -358,9 +359,9 @@ function live(plant, species, around, dt, books) {
   if (plant.stemmed && dropPieces(plant, species, prices, books)) {
     worthy = valueProjects(plant, species, around, prices);
   }
-  if (worthy) {
-    buildOrgans(plant, invest(plant, dt), books);
-  } else if (plant.settled && !plant.restless) {
+  if (worthy) buildOrgans(plant, invest(plant, dt), books);
+  const seeding = species.reproduction !== undefined && paySeed(plant, species, dt);
+  if (!worthy && !seeding && plant.settled && !plant.restless) {
     // Nothing built or paid, and nothing wilted or dropped, either of which would have made the plant restless.
     remember(plant, species, around, prices, caught, potential);
   }

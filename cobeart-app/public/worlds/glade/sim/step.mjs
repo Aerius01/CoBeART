@@ -25,7 +25,7 @@ import { createState } from './state.mjs';
  * @property {number} energyMade by photosynthesis
  * @property {number} energySeeded all that new plants without a parent hold, which comes from nowhere
  * @property {number} energyUsed for upkeep
- * @property {number} energyLost with leaves, projects and plants that died
+ * @property {number} energyLost with leaves, projects and plants that died, and with blind seeds that found no room
  * @property {number} spawned plants appended this step, from both kinds of seeds
  * @property {number} sown those of them from plants' seeds; what they hold was their parents'
  */
@@ -64,7 +64,7 @@ export function step(state, foot, params, species, scratch) {
   spill(state.grid, params, scratch.field);
   const waterDecayed = decay(state.grid, params);
   const books = feed(state, params, species, scratch.plants);
-  const sown = sow(state, params, species, scratch.seeds);
+  const sown = sow(state, params, species, scratch.seeds, books);
   const automatic = spawn(state, params, species, scratch.seeds);
   let energySeeded = 0;
   for (let i = state.count - automatic; i < state.count; i++) energySeeded += plantEnergy(state.plants.plant[i]);

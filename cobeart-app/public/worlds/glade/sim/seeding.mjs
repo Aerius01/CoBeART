@@ -187,18 +187,22 @@ function takeRoot(state, species, cell, px, py, paid) {
  * The plants' own seeds (GM15, GM33): each plant that took its engine step in this simulation step and holds a ripe
  * seed tries one place, uniform over the disc of `seeds.range_mm` around it, in slot order. The two draws of a try come
  * from the state's stream. A seed that lands in the arena and finds room leaves its parent, whose payment the seedling
- * holds in full (GM32); any other try costs nothing and the seed stays. Follows `feed`. Writes `state` and `scratch`.
+ * holds in full (GM32). At any other try the seed stays and nothing is lost, unless the species has `reproduction`: its
+ * plants send their seeds out blindly, and such a seed is lost with its energy (GF10). Follows `feed`. Writes `state`
+ * and `scratch`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../engine/species.mjs').Species} species
  * @param {SeedScratch} scratch
+ * @param {{energyLost: number}} [books] those of the step, changed in place: the energy of the lost seeds is added
  * @returns {number} plants sown
  */
-export function sow(state, params, species, scratch) {
+export function sow(state, params, species, scratch, books = { energyLost: 0 }) {
   checkScratch(state, scratch);
   if (species.seeds.worth === 0) return 0;
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0 } = grid;
+  const isBlind = species.reproduction !== undefined;
   const n = engineInterval(params.dt);
   const due = dueGroup(state.tick, n);
   const parents = state.count;
@@ -212,10 +216,12 @@ export function sow(state, params, species, scratch) {
     const px = Math.fround(state.plants.x[i] + distance * Math.cos(angle));
     const py = Math.fround(state.plants.y[i] + distance * Math.sin(angle));
     // cellOf would move a seed from outside into an edge cell.
-    if (px < x0 || py < y0 || px >= x0 + nx * h || py >= y0 + ny * h) continue;
-    const cell = cellOf(grid, px, py);
-    if (hasRoom(state, params, species, scratch, cell, px, py)) {
+    const isInside = px >= x0 && py >= y0 && px < x0 + nx * h && py < y0 + ny * h;
+    const cell = isInside ? cellOf(grid, px, py) : -1;
+    if (isInside && hasRoom(state, params, species, scratch, cell, px, py)) {
       takeRoot(state, species, cell, px, py, releaseSeed(parent));
+    } else if (isBlind) {
+      books.energyLost += releaseSeed(parent);
     }
   }
   return state.count - parents;

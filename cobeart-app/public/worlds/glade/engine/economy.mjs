@@ -71,16 +71,13 @@ export function yieldWorth({ perEnergy, perWater }, flows, light, size) {
 }
 
 /**
- * Present value of a flower, which has no income: its worth to the plant less what it uses, and what its shade takes
- * from the plant's own leaves, for ever.
- * @param {PresentValues} worth of the flows from the moment the flower is built
- * @param {import('./species.mjs').FlowerOrgan} organ
- * @param {number} size
- * @param {number} lost energy per s the plant's leaves would make without its shade
+ * How much of a need is open (GF6): an S-curve that is 1 with nothing of it met and falls towards `least`.
+ * @param {number} x supply over demand
+ * @param {Pick<import('./species.mjs').Reproduction, 'steepness' | 'offset' | 'least'>} curve
  * @returns {number}
  */
-export const flowerWorth = ({ perEnergy, perWater }, { flows, worth }, size, lost) =>
-  (worth - perEnergy * flows.upkeep - perWater * flows.water) * size - perEnergy * lost;
+export const needAt = (x, { steepness, offset, least }) =>
+  least + ((1 - least) * (1 + Math.exp(-offset))) / (1 + Math.exp(steepness * x - offset));
 
 /**
  * Present value of what a stem piece uses for ever. It yields nothing itself, so keeping it is worth what stands or

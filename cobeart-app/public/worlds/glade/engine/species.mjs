@@ -58,7 +58,7 @@ export const DROPPED_LAST = 3;
  * @typedef {object} Flower
  * @property {'F'} kind
  * @property {number} rank position on its shoot, from 1
- * @property {number} size above 0 and at most 1: the share of the organ's cost, worth and flows it has
+ * @property {number} size above 0 and at most 1: the share of the organ's cost, seeds and flows it has
  * @property {number} azimuth rad; with `splay` the direction its axis faces and its stalk points, in plant coordinates
  *   and not relative to the stem below
  * @property {number} splay rad from vertical, at most a right angle
@@ -176,7 +176,6 @@ export const DROPPED_LAST = 3;
  * @typedef {object} FlowerOrgan
  * @property {number} cost energy
  * @property {import('./economy.mjs').OrganFlows} flows
- * @property {number} worth to its plant, which weighs it against the energy still to pay, as a seed's
  * @property {number} fade_s seconds a withered flower takes to fade
  * @property {number} radius_m as drawn, which is also what shades
  * @property {number} opening_age in phyllochrons, at which it is fully open
@@ -205,6 +204,7 @@ export const DROPPED_LAST = 3;
  *   starts with, the area of the leaf its axiom produces and, if it produces stem pieces, their summed size. Both are
  *   the same for every seed, so that a seed has a price before its plant exists
  * @property {Seeds} seeds
+ * @property {Reproduction} [reproduction] of a species with flowers, and only of such a one
  * @property {Decisions} decisions
  * @property {{leaf: LeafOrgan, flower?: FlowerOrgan, stem?: StemOrgan}} organs
  * @property {(draw: () => number) => Build} axiom
@@ -224,8 +224,22 @@ export const DROPPED_LAST = 3;
 /**
  * The seeds plants make (seeds.mjs).
  * @typedef {object} Seeds
- * @property {number} worth of one to its parent, which weighs it against the energy still to pay; 0: no seeds
+ * @property {number} [worth] of one to its parent, which weighs it against the energy still to pay; 0: no seeds. Only
+ *   of a species without `reproduction`
  * @property {number} range_mm how far from its parent a seed can land
+ */
+
+/**
+ * The need of plants to reproduce, which gives flowers their worth and seeds their pace (reproduction.mjs, GF5 to GF9).
+ * With supply over demand x, `least + (1 - least) * (1 + exp(-offset)) / (1 + exp(steepness * x - offset))` of it is
+ * open.
+ * @typedef {object} Reproduction
+ * @property {number} wish seeds per s a plant wishes for, per full-size leaf of living area
+ * @property {number} steepness
+ * @property {number} offset
+ * @property {number} least from 0 to 1
+ * @property {number} seed_rate most seeds per s an open flower of size 1 can make
+ * @property {number} memory_s s over which prices are smoothed into usual ones (GF34)
  */
 
 /**
@@ -237,6 +251,7 @@ export const DROPPED_LAST = 3;
  * @property {{water: number, energy: number}} scarcity how much more a shortage of the resource is worth
  * @property {number} recover_share share of what a lost organ or project cost that returns to the store
  * @property {number} candidates placements a place compares
+ * @property {number} leaf_size area, in full-size leaves, of the leaf per phyllochron for which the plant wants energy
  */
 
 export class SpeciesError extends Error {
@@ -267,6 +282,9 @@ const SHAPE = {
   energy: { store_max: atLeast0, wilt_s: positive },
   seedling: { water: atLeast0, energy: atLeast0, leaf_area: positive, stem_size: positive },
   seeds: { worth: atLeast0, range_mm: atLeast0 },
+  reproduction: {
+    wish: positive, steepness: positive, offset: atLeast0, least: share, seed_rate: positive, memory_s: positive,
+  },
   decisions: {
     rates: { base: positive, hunger: atLeast0 },
     horizon_s: positive,
@@ -274,6 +292,7 @@ const SHAPE = {
     scarcity: { water: atLeast0, energy: atLeast0 },
     recover_share: share,
     candidates: [(x) => Number.isInteger(x) && x >= 1, 'that is whole and at least 1'],
+    leaf_size: positive,
   },
   organs: {
     leaf: {
@@ -284,8 +303,8 @@ const SHAPE = {
     },
     // Uses water, or a plant with only flowers would ask for none and its water would have no price.
     flower: {
-      cost: positive, flows: { water: positive, upkeep: atLeast0 }, worth: atLeast0, fade_s: positive,
-      radius_m: positive, opening_age: positive,
+      cost: positive, flows: { water: positive, upkeep: atLeast0 }, fade_s: positive, radius_m: positive,
+      opening_age: positive,
     },
     stem: {
       cost: positive, flows: { water: atLeast0, upkeep: atLeast0 }, fade_s: positive, elongation_age: positive,
@@ -294,10 +313,35 @@ const SHAPE = {
   axiom: 'function',
   rules: 'rules',
 };
-const OPTIONAL_FIELDS = ['organs.flower', 'organs.stem', 'seedling.stem_size'];
+/** checkReproduction says when `reproduction` and `seeds.worth` are needed. */
+const OPTIONAL_FIELDS = ['organs.flower', 'organs.stem', 'seedling.stem_size', 'reproduction', 'seeds.worth'];
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const show = (value) => (typeof value === 'number' ? String(value) : JSON.stringify(value) ?? String(value));
+
+/** Calls `fail` where `reproduction` does not fit the rest of the species. */
+function checkReproduction({ reproduction, seeds, organs: { flower, stem } }, fail) {
+  if (reproduction === undefined) {
+    if (flower !== undefined) {
+      fail('reproduction', 'is missing, but the species has organs.flower, whose worth comes from it; add it or ' +
+        'remove organs.flower');
+    }
+    if (seeds.worth === undefined) fail('seeds.worth', 'is missing; add it, or give the species reproduction');
+    return;
+  }
+  if (flower === undefined) {
+    fail('reproduction', 'is stated, but the species has no organs.flower to make seeds; add that or remove ' +
+      'reproduction');
+  }
+  if (seeds.worth !== undefined) {
+    fail('seeds.worth', `is ${seeds.worth}, but seeds of a species with reproduction have no worth of their own; ` +
+      'remove it');
+  }
+  if (stem !== undefined && !(stem.flows.water > 0)) {
+    fail('organs.stem.flows.water', `is ${stem.flows.water}; give a finite number above 0, as the species has ` +
+      'reproduction');
+  }
+}
 
 /**
  * Returns `species` unchanged if it is a valid definition, else throws.
@@ -358,6 +402,7 @@ export function validateSpecies(species) {
   if (!(flows.water + flows.photoWater > 0)) {
     fail('organs.leaf.flows', 'use no water; give water or photoWater above 0');
   }
+  checkReproduction(species, fail);
   return species;
 }
 

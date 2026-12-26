@@ -196,7 +196,7 @@ export function checkManifest(manifest, vCollar) {
  */
 export function checkVariants(speciesVariants, textureVariants) {
   if (JSON.stringify(speciesVariants) === JSON.stringify(textureVariants)) return;
-  throw new Error(`species/grass.mjs has the texture variants ${JSON.stringify(speciesVariants)} but ` +
+  throw new Error(`species/values.mjs has the texture variants ${JSON.stringify(speciesVariants)} but ` +
     `assets/organs/grass_leaf/variants.json lists ${JSON.stringify(textureVariants)}; make the two equal`);
 }
 

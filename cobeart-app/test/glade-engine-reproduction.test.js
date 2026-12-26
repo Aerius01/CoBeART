@@ -490,14 +490,12 @@ test('flowering plants of a glade send seeds out blindly, and the books close wi
     sim.spill(state.grid, params, scratch.field);
     const waterDecayed = sim.decay(state.grid, params);
     const fed = sim.feed(state, params, species, scratch.plants);
-    const lostWithout = fed.energyLost;
     const ripe = state.plants.plant.filter((plant) => sim.hasRipeSeed(plant));
     const holdings = ripe.reduce((sum, plant) => sum + sim.plantEnergy(plant), 0);
     const count = state.count;
-    const rooted = sim.sow(state, params, species, scratch.seeds, fed);
+    const { sown: rooted, energyLost: lost } = sim.sow(state, params, species, scratch.seeds);
     const children = state.plants.plant.slice(count);
     const kept = [...ripe, ...children].reduce((sum, plant) => sum + sim.plantEnergy(plant), 0);
-    const lost = fed.energyLost - lostWithout;
     close(lost, (ripe.length - rooted) * sim.seedCostOf(species), `step ${k}: each whole`, 1e-9);
     close(holdings - kept, lost, `step ${k}: energy of the lost seeds`, 1e-9);
     sown += rooted;
@@ -505,7 +503,8 @@ test('flowering plants of a glade send seeds out blindly, and the books close wi
     sim.spawn(state, params, species, scratch.seeds);
     const automatic = state.plants.plant.slice(count + rooted);
     const energySeeded = automatic.reduce((sum, plant) => sum + sim.plantEnergy(plant), 0);
-    books.check({ waterDeposited, waterDecayed, ...fed, energySeeded }, `step ${k}`);
+    const energyLost = fed.energyLost + lost;
+    books.check({ waterDeposited, waterDecayed, ...fed, energyLost, energySeeded }, `step ${k}`);
   }
   console.log(`blind glade: ${sown} sown, ${blind} lost, worst relative imbalance ${books.worst().toExponential(1)}`);
   assert.ok(sown > 5 && blind > 50, `${sown} sown, ${blind} lost`);

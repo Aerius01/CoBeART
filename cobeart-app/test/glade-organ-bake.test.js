@@ -97,7 +97,7 @@ test('checkVariants accepts the same list and names both files and lists otherwi
   checkVariants(['a', 'b'], ['a', 'b']);
   for (const textures of [['b', 'a'], ['a'], ['a', 'b', 'c']]) {
     assert.throws(() => checkVariants(['a', 'b'], textures), (err) =>
-      err.message.includes('species/grass.mjs') && err.message.includes('["a","b"]') &&
+      err.message.includes('species/values.mjs') && err.message.includes('["a","b"]') &&
       err.message.includes('variants.json') && err.message.includes(JSON.stringify(textures)));
   }
 });

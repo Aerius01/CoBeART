@@ -2,6 +2,7 @@
 // (BRIEF.md section 4). Operators change the state they are handed in place.
 import { createPlant } from '../engine/plant.mjs';
 import { hasRipeSeed, releaseSeed } from '../engine/seeds.mjs';
+import { reproduces } from '../engine/species.mjs';
 import { dueGroup, engineInterval } from './plants.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
 import { cellArea, cellOf, ensureCapacity } from './state.mjs';
@@ -203,7 +204,7 @@ export function sow(state, params, species, scratch) {
   if (species.seeds.worth === 0) return { sown: 0, energyLost };
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0 } = grid;
-  const isBlind = species.reproduction !== undefined;
+  const isBlind = reproduces(species);
   const n = engineInterval(params.dt);
   const due = dueGroup(state.tick, n);
   const parents = state.count;

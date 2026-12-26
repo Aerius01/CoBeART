@@ -248,15 +248,18 @@ function updatePose(plant) {
  * @param {Species} species a validated species
  * @param {number} seed integer in [0, 2^32 - 1]
  * @param {number | null} [paid] energy its parent paid for it, all of which it holds: what its organs and root unit are
- *   not worth is its store (GM32). Without a parent nobody pays, and it starts with the species' store.
+ *   not worth is its store (GM32). If stem pieces have become dearer since it was paid, its store is empty and they are
+ *   worth what is left. Without a parent nobody pays, and it starts with the species' store.
  * @returns {Plant}
  */
 export function createPlant(species, seed, paid = null) {
-  const { water } = species.seedling;
-  const energy = paid === null ? species.seedling.energy : paid - bodyWorth(species);
-  if (!(energy >= 0)) {
-    throw new Error(`createPlant: paid is ${paid}; a seedling of ${species.name} needs at least ${bodyWorth(species)}`);
+  const { water, leaf_area: leafArea, stem_size: stemSize } = species.seedling;
+  const least = leafArea + FIRST_UNIT_WORTH;
+  if (paid !== null && !(paid >= least)) {
+    throw new Error(`createPlant: paid is ${paid}; a seedling of ${species.name} needs at least ${least}`);
   }
+  const spare = paid === null ? species.seedling.energy : paid - bodyWorth(species);
+  const energy = Math.max(0, spare);
   const plant = {
     symbols: [], shoots: [], leaves: [], flowers: [], flowering: false, pieces: [], stemmed: false,
     index: createIndex(), water, energy, units: 1,
@@ -271,7 +274,10 @@ export function createPlant(species, seed, paid = null) {
   const produced = offer.produce(drawFrom(plant));
   checkSymbols(species, produced, `axiom (${offer.action})`, true);
   checkSeedling(species, produced);
-  rewrite(plant, adopt(plant, produced, ({ size }) => stemOf(species).cost * size));
+  // Only a paid seedling with stem pieces can be short.
+  const costOfPiece = spare < 0 ? ({ size }) => ((paid - least) * size) / stemSize :
+    ({ size }) => stemOf(species).cost * size;
+  rewrite(plant, adopt(plant, produced, costOfPiece));
   encloseNewborn(plant, 0);
   plant.need = fullWater(plant, species);
   updatePose(plant);

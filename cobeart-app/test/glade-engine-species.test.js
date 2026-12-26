@@ -78,6 +78,14 @@ test('validateSpecies accepts the test species and names the species and field o
   assert.throws(() => validateSpecies(null), /species <unnamed>: definition/);
 });
 
+test('a stated stem size without a stem organ is refused', async () => {
+  const { validateSpecies } = await loadEngine();
+  const species = makeSpecies();
+  species.seedling.stem_size = 1;
+  assert.throws(() => validateSpecies(species),
+    /^SpeciesError: species test grass: seedling\.stem_size is 1, but .* no organs\.stem; add it or remove stem_size/);
+});
+
 const LEAF = {
   kind: 'L', rank: 2, size: 1, azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08, phase: 0, variant: 0,
 };

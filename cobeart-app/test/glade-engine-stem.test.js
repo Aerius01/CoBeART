@@ -428,6 +428,27 @@ test('a seedling with stem pieces holds what its parent paid, and pays their upk
   assert.throws(() => engine.createPlant(species, 1), /seedling\.stem_size is 0, but/);
 });
 
+test('a seed paid before stem pieces became dearer gives a seedling that holds just what was paid', async () => {
+  const engine = await loadEngine();
+  const species = placedSpecies([MAIN, L(1), T(0.1, 0, 0)], { values: { seedWorth: 50, seedEnergy: 1 } });
+  const parent = engine.createPlant(species, 1);
+  run(engine, parent, species, createBed(engine, species), 7);
+  assert.ok(engine.hasRipeSeed(parent));
+  const paid = engine.releaseSeed(parent);
+  close(paid, 1 + 1 + 1 + STEM.cost, 'price at the old cost');
+  const dear = { ...species, organs: { ...species.organs, stem: { ...species.organs.stem, cost: 3 } } };
+  const plant = engine.createPlant(dear, 2, paid);
+  assert.equal(plant.energy, 0);
+  close(plant.pieces[0].cost, paid - 2, 'the piece is worth what is left');
+  close(engine.plantEnergy(plant), paid, 'all of what was paid');
+  const before = held(engine, plant);
+  const bed = createBed(engine, dear);
+  const result = feed(engine, plant, dear, bed);
+  checkBooks(engine, plant, before, result, result.water, 'first step');
+  assert.ok(!plant.dead);
+  assert.throws(() => engine.createPlant(dear, 2, 1.9), /paid is 1.9; a seedling of test grass needs at least 2/);
+});
+
 test('stem pieces fade once their plant is dead, and it is gone only without them and what stood on them', async () => {
   const engine = await loadEngine();
   // The leaf fades longer than the stem in one case and shorter in the other.

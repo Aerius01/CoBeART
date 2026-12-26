@@ -321,6 +321,10 @@ export function validateSpecies(species) {
     }
   };
   check(species, SHAPE, '');
+  if (species.seedling.stem_size !== undefined && species.organs.stem === undefined) {
+    fail('seedling.stem_size', `is ${species.seedling.stem_size}, but the species has no organs.stem; add it or ` +
+      'remove stem_size');
+  }
   const { flows } = species.organs.leaf;
   if (!(flows.water + flows.photoWater > 0)) {
     fail('organs.leaf.flows', 'use no water; give water or photoWater above 0');

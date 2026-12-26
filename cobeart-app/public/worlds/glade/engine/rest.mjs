@@ -80,6 +80,13 @@ const waterUseAt = ({ steadyWater: steady, photoWater, waterPerEnergy, paying },
   steady + Math.min(photoWater, (income * waterPerEnergy) / paying);
 
 /**
+ * The same of one with the need to reproduce. Where its leaves make all they can that is just what a decision would
+ * use, which the mean falls short of.
+ */
+const waterInBloom = (memo, income) =>
+  (income === memo.income ? memo.steadyWater + memo.photoWater : waterUseAt(memo, income));
+
+/**
  * Energy per s the leaves of a resting plant with the need to reproduce make: all they can, as far as the store has
  * room for it once the upkeep has left. Those of any other plant just make the upkeep again.
  */
@@ -227,7 +234,7 @@ export function rests(plant, species, around, dt) {
   const blooms = reproduces(species);
   if (!(blooms ? keepsAll(plant, species, dt) : isFull(plant, species))) return false;
   // It may have asked for less than it now uses, when its reserve was full.
-  const used = (blooms ? waterUseAt(memo, incomeAt(plant, species, dt)) : memo.need) * dt;
+  const used = (blooms ? waterInBloom(memo, incomeAt(plant, species, dt)) : memo.need) * dt;
   if (water < Math.min(demand(plant, species, dt), used) * (1 - DRINK_TOLERANCE) || plant.water + water < used) {
     return false;
   }
@@ -239,7 +246,7 @@ export function rests(plant, species, around, dt) {
 function restInBloom(plant, species, dt, books) {
   const { rest: memo, index: { flowerSize } } = plant;
   plant.income = incomeAt(plant, species, dt);
-  plant.need = waterUseAt(memo, plant.income);
+  plant.need = waterInBloom(memo, plant.income);
   books.energyMade = plant.income * dt;
   plant.energy += books.energyMade - books.energyUsed;
   updateUsual(plant, species, dt);

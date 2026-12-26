@@ -325,6 +325,33 @@ test('a plant with energy makes as many seeds as its flowers can, up to one per 
   }
 });
 
+test('a resting plant whose leaves make all they can uses the water of just that', async () => {
+  const engine = await loadEngine();
+  // A large leaf in the shade beside a small one in the light: of all the leaves make the large one makes the most, and
+  // it uses more water for its energy than the mean of both.
+  const species = addFlower(fixedSpecies([MAIN, L(1), { kind: '[' }, shootSymbol(1, [0, 0.3, 0], 0, 0), L(0.2),
+    { kind: ']' }, X], { seedWater: 0.1, seedEnergy: 8, recover: 0 }), {}, { seed_rate: 0.05 });
+  species.rules.X = () => null;
+  const plant = engine.createPlant(engine.validateSpecies(species), 1);
+  const bed = createBed(engine, species);
+  putFlower(engine, { species, plant });
+  run(engine, plant, species, bed, 5);
+  coverOrgan(engine, bed, plant, plant.leaves[0], 0.8);
+  let [rested, off] = [0, 0];
+  for (let k = 0; k < 200; k++) {
+    if (engine.hasRipeSeed(plant)) engine.releaseSeed(plant);
+    let result;
+    if (decidedIn(plant, () => { result = feed(engine, plant, species, bed); })) continue;
+    const { leaf, flower } = species.organs;
+    const { waterPerEnergy, paying, income, photoWater } = plant.rest;
+    if (plant.income !== income) continue;
+    rested++;
+    if ((income * waterPerEnergy) / paying < 0.99 * photoWater) off++;
+    close(result.waterUsed, ((leaf.flows.water + leaf.flows.photoWater) * 1.2 + flower.flows.water) * DT, `turn ${k}`);
+  }
+  assert.ok(rested > 20 && off === rested, `${rested} turns, in ${off} the mean differs`);
+});
+
 test('a plant that paid for seeds and then loses all its light does not fall short of its upkeep for the horizon',
   async () => {
     const engine = await loadEngine();

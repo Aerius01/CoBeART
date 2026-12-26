@@ -2,7 +2,7 @@
 // calculation apart from the engine's, and the comparison of resting turns with full decisions. Not a test file.
 const assert = require('node:assert/strict');
 const {
-  REPRODUCTION, STEM, createBed, decidedIn, feed, forgetRest, makeFlowering, makeSpecies, optionsOf, run,
+  REPRODUCTION, STEM, close, createBed, decidedIn, feed, forgetRest, makeFlowering, makeSpecies, optionsOf, run,
 } = require('./glade-engine-species.js');
 
 const around = (random, value) => value * 2 ** (2 * random() - 1);
@@ -310,13 +310,13 @@ function compareSeedAndFading(engine, plant, copy, seen, what) {
  * copy decides. Counts the resting turns and those in which the copy dropped or paid something, with the best return
  * then. A project that is nearly paid returns much more once prices move a little, so that the copy may finish one.
  * Ripe seeds are taken at once, so that a plant goes on paying for them, at rest just what the copy does. Throws if
- * anything else happened, or if a plant rests with a living stem piece that carries nothing living. `settings` draws a
- * species.
+ * anything else happened, if a plant whose leaves make all they can uses other water than the copy, or if a plant rests
+ * with a living stem piece that carries nothing living. `settings` draws a species.
  */
 function compareRest(engine, random, lives, driftOf, settings = randomSettings) {
   const seen = {
     rested: 0, withFlowers: 0, withOptions: 0, withPieces: 0, withStemOptions: 0, plants: 0, decided: 0,
-    dropped: 0, paid: 0, bestRatio: 0, withFading: 0, paidSeed: 0,
+    dropped: 0, paid: 0, bestRatio: 0, withFading: 0, paidSeed: 0, allMade: 0,
   };
   for (let life = 0; life < lives; life++) {
     const species = engine.validateSpecies(settings(random));
@@ -337,7 +337,8 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
       const feedIt = (each, where) => feed(engine, each, species, where, next.share);
       const copied = plant.rest.species && decideOnCopy(plant, bed, feedIt);
       const [before, seedBefore] = [paidInto(engine, plant), engine.paidForSeed(plant)];
-      if (decidedIn(plant, () => feedIt(plant, bed))) {
+      let resting;
+      if (decidedIn(plant, () => { resting = feedIt(plant, bed); })) {
         seen.decided++;
         continue;
       }
@@ -350,6 +351,10 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
       assert.ok(plant.pieces.every(({ birth }) => plant.clock - birth >= stem.elongation_age), `${what}: it grows`);
       if (result.births + result.drops === 0) compareSeedAndFading(engine, plant, copy, seen, what);
       seen.rested++;
+      if (plant.income === plant.rest.income) {
+        seen.allMade++;
+        close(resting.waterUsed / result.waterUsed, 1, `${what}: water`);
+      }
       if (engine.paidForSeed(plant) > seedBefore) seen.paidSeed++;
       if (plant.index.flowers.length > 0) seen.withFlowers++;
       if (plant.index.flowers.length > 0 && plant.index.choices > 0) seen.withOptions++;

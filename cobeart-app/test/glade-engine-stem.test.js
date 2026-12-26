@@ -1117,7 +1117,7 @@ test('where light and ground drift, a resting plant with stems misses only what 
       return { shade, share };
     };
   }, stemmedSettings);
-  assert.ok(seen.withPieces > 50 && seen.decided > 1000, `too few such turns: ${JSON.stringify(seen)}`);
+  assert.ok(seen.withPieces > 50 && seen.decided > 1000 && seen.allMade > 10, `too few such turns: ${JSON.stringify(seen)}`);
   assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
   assert.ok(seen.dropped + seen.paid <= 0.03 * seen.rested && seen.bestRatio < 1.15, JSON.stringify(seen));
 });

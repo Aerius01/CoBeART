@@ -90,7 +90,8 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  * One option of a place (GF25), from its offer until it is finished, another option of the place is paid or the place
  * is lost. openProjects in projects.mjs tells how far it is and what it is worth.
  * @typedef {object} Project
- * @property {string} action
+ * @property {string} action that of its build; for a stem piece followed by that of the build of `organ`, as in
+ *   `stem for leaf`
  * @property {'L' | 'F' | 'T'} kind of its organ, here to spare the index a look at another object
  * @property {number} cost energy in full-size leaves; that of an unpaid flower or stem piece follows the
  *   species

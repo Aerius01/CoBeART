@@ -551,7 +551,7 @@ test('a stem option returns what its leaf or flower is worth, less the upkeep of
             assert.equal(cost, 1);
             const left = 1 - (paid.get(action) ?? 0);
             const built = left * species.phyllochron_s;
-            const [organ, price] = action === 'stem for a leaf' ? [leafWorth(species, plant.prices, light, 0.5, built),
+            const [organ, price] = action === 'stem for leaf' ? [leafWorth(species, plant.prices, light, 0.5, built),
               0.5] : [bloomWorth(species, plant.prices, light, 0.8, built), 0.8 * 4];
             const used = 0.5 * upkeep * worthAt(plant.prices)[0](built);
             close(ratio, (organ - used) / ((left + price) * energy.value), `${action} at step ${k}`, 1e-9);
@@ -579,8 +579,8 @@ test('a stem option follows the costs of piece and organ until it is paid, and n
   at({});
   const plain = at({});
   const dear = at({ flower: { ...FLOWER, cost: 8 } });
-  assert.ok(dear['stem for a flower'].ratio < 0.6 * plain['stem for a flower'].ratio);
-  assert.equal(at({ stem: { ...STEM, cost: 2 } })['stem for a leaf'].cost, 1);
+  assert.ok(dear['stem for flower'].ratio < 0.6 * plain['stem for flower'].ratio);
+  assert.equal(at({ stem: { ...STEM, cost: 2 } })['stem for leaf'].cost, 1);
   assert.throws(() => step(engine, plant, { ...species, organs: { leaf: species.organs.leaf } }, bed),
     /organs\.(stem|flower) is missing/);
   const slots = plant.freeSlots.length;
@@ -589,6 +589,59 @@ test('a stem option follows the costs of piece and organ until it is paid, and n
   assert.equal(engine.plantString(plant), 'S0 L1 T Y');
   assert.equal(plant.freeSlots.length, slots + 2, 'both options are gone');
   checkSlots(engine, plant, 'built');
+});
+
+test('a stem piece is offered once for each build of its place, whichever is listed first', async () => {
+  const engine = await loadEngine();
+  const sized = (size) => ({ action: `bloom ${size}`, produce: () => [bloom({ size })] });
+  const lives = [[0.05, 1], [1, 0.05]].map((sizes) => {
+    const species = stemSpecies(sizes.map(sized), { flower: { worth: 12 }, stem: { cost: 2 } },
+      () => [T(0.1, 0, 0), { kind: 'Y' }]);
+    const plant = engine.createPlant(species, 1);
+    const bed = createBed(engine, species);
+    feed(engine, plant, species, bed);
+    const offered = engine.openProjects(plant).filter(({ action }) => action.startsWith('stem'))
+      .sort((a, b) => a.action.localeCompare(b.action));
+    run(engine, plant, species, bed, 40);
+    return { offered, pieces: plant.pieces.length, flowers: plant.flowers.map(({ size }) => size) };
+  });
+  assert.deepEqual(lives[0].offered.map(({ action }) => action), ['stem for bloom 0.05', 'stem for bloom 1']);
+  assert.deepEqual(lives[1].offered, lives[0].offered);
+  for (const { pieces, flowers } of lives) assert.deepEqual([pieces, flowers], [1, [1]]);
+});
+
+test('on stems no leaf is dropped before it has had a blade with an area, and a young plant survives', async () => {
+  const engine = await loadEngine();
+  for (const phyllochron of [0.16, 2]) {
+    let dropped = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const species = makeStemmed({ phyllochron, recover: 0.3, income: 3, seedWater: 0.1 }, { worth: 1 });
+      const plant = engine.createPlant(species, seed);
+      const bed = createBed(engine, species);
+      const seen = new Set();
+      for (let k = 0; k < 60 && !plant.dead; k++) {
+        engine.refreshLight(plant, species, bed);
+        for (const leaf of plant.leaves) {
+          const at = leaf.slot * engine.BLADE_STRIDE;
+          if (leaf.death === null && engine.bladeArea(plant.blades, at) > 0) seen.add(leaf);
+        }
+        feed(engine, plant, species, bed);
+        for (const leaf of plant.leaves) {
+          if (leaf.dropped !== 1) continue;
+          assert.ok(seen.has(leaf), `${phyllochron} s, seed ${seed} step ${k}: L${leaf.seq} dropped unseen`);
+          dropped++;
+        }
+      }
+      const young = fixedSpecies([MAIN, T(0.05, 0, 0, 0.5), L(0.5), { kind: 'A', rank: 2 }],
+        { phyllochron, seedWater: 0.1 });
+      const seedling = engine.createPlant(young, seed);
+      const ground = createBed(engine, young);
+      for (let k = 0; k < 3; k++) feed(engine, seedling, young, ground);
+      assert.ok(!seedling.dead, `${phyllochron} s, seed ${seed}: the seedling died`);
+    }
+    // At the slow phyllochron no blade is worth dropping this early.
+    assert.ok(phyllochron === 2 || dropped > 0, 'nothing was dropped');
+  }
 });
 
 test('a stem piece on which nothing could grow but further pieces is not offered', async () => {

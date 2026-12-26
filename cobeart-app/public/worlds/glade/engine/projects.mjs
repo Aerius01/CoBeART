@@ -40,8 +40,8 @@ export const SHARE_TOLERANCE = 1e-9;
 /**
  * A project as openProjects gives it. Energy is in full-size leaves.
  * @typedef {object} OpenProject
- * @property {string} action that of its build; for a stem piece with the organ it would be built for, as in `stem for
- *   a leaf`
+ * @property {string} action that of its build; for a stem piece followed by that of the build of the organ it would be
+ *   built for, as in `stem for leaf`
  * @property {number} cost energy; of a stem piece its own alone
  * @property {number} paid energy; paid / cost is the share done
  * @property {number} ratio return as of the plant's last step: worth over the price of what was left to pay, for a
@@ -55,9 +55,11 @@ export const SHARE_TOLERANCE = 1e-9;
  */
 
 /**
- * One possible placement of what an option builds, as its Project will keep it, and the light by which placements of
- * one kind are compared: what a leaf adds, or minus what a flower takes.
- * @typedef {Pick<Project, 'symbols' | 'shoot' | 'organ' | 'enclosing_m' | 'piece'> & {light: number}} Placement
+ * One possible placement of what an option builds, as its Project will keep it, the light by which placements of one
+ * option are compared (what a leaf adds, or minus what a flower takes) and, for a stem piece, the action of the build
+ * of its organ.
+ * @typedef {Pick<Project, 'symbols' | 'shoot' | 'organ' | 'enclosing_m' | 'piece'> &
+ *   {light: number, builtFor: string | null}} Placement
  */
 
 // Scratch, which carries nothing from one call to the next.
@@ -120,11 +122,11 @@ function costOf(species, { kind, size }) {
   return (kind === 'F' ? flowerOf(species) : stemOf(species)).cost * size;
 }
 
-/** The better by light of `best`, null for none yet, and `option`, whose light this fills in. */
-function betterOf(species, around, place, option, best) {
+/** Fills in the light of `option` and keeps in `best` under `key` the better by light of it and what is there. */
+function keepBetter(species, around, place, best, key, option) {
   placeOption(species, around, place, option, candidate, 0);
   option.light = option.organ.kind === 'L' ? addedLight(around, candidate, 0) : -takenLight(around, candidate, 0);
-  return best === null || option.light > best.light ? option : best;
+  if (!best.has(key) || option.light > best.get(key).light) best.set(key, option);
 }
 
 /** One placement a build draws, its symbols checked. `name` says for an error what produced them. */
@@ -143,8 +145,9 @@ function placesBehind(symbols, organ) {
 
 /**
  * Looks one organ ahead from a drawn stem piece: asks the places it brings what they would offer on it, draws
- * placements of every leaf and flower among that, and keeps the better ones in `best`. Further pieces do not count.
- * @param {{L: Placement | null, F: Placement | null}} best changed in place
+ * placements of every leaf and flower among that, and keeps in `best` the better one of each build of each place.
+ * Further pieces do not count.
+ * @param {Map<string, Placement>} best changed in place
  * @param {ReturnType<typeof drawPlacement>} drawn
  * @param {ShootSymbol} on the shoot of the piece
  * @param {number} newestRank of that shoot
@@ -152,16 +155,20 @@ function placesBehind(symbols, organ) {
 function lookAhead(species, around, place, draw, best, { symbols, organ: produced }, on, newestRank) {
   // As if it stood already, full grown.
   const piece = { ...produced, birth: -Infinity, below: place.below, shoot: on };
-  for (const tip of placesBehind(symbols, produced)) {
+  for (const [position, tip] of placesBehind(symbols, produced).entries()) {
     const offer = offerOf(species, tip, on, newestRank);
     if (offer === null) continue;
     for (const build of Array.isArray(offer) ? offer : [offer]) {
       const name = `rules.${tip.kind} (${build.action})`;
+      // The same place and build on every placement of the piece.
+      const key = JSON.stringify([position, tip.kind, build.action]);
       for (let k = 0; k < species.decisions.candidates; k++) {
         const { side, organ } = drawPlacement(species, build, draw, name);
         if (organ.kind === 'T') break;
-        const option = { symbols, shoot: side ?? on, organ, enclosing_m: 0, piece, light: 0 };
-        best[organ.kind] = betterOf(species, around, place, option, best[organ.kind]);
+        const option = {
+          symbols, shoot: side ?? on, organ, enclosing_m: 0, piece, light: 0, builtFor: build.action,
+        };
+        keepBetter(species, around, place, best, key, option);
       }
     }
   }
@@ -170,12 +177,12 @@ function lookAhead(species, around, place, draw, best, { symbols, organ: produce
 /**
  * Opens the options of a place for `build`. Each keeps the best of the placements it compares (GM12): the leaf that
  * adds the most light, the flower that takes the least. A stem piece is judged by the leaf or flower that could grow
- * on it, and gives an option for each of the two that could (GF21), so none if neither can.
+ * on it, and gives an option for each build of each of its places that could make one (GF21), so none if none can.
  * @returns {Project[]}
  */
 function plan(plant, species, around, place, shoot, build, field) {
-  /** @type {{L: Placement | null, F: Placement | null}} */
-  const best = { L: null, F: null };
+  /** @type {Map<string, Placement>} */
+  const best = new Map();
   // Made once, not per candidate: joining strings takes memory.
   const name = `${field} (${build.action})`;
   const draw = drawFrom(plant);
@@ -189,17 +196,16 @@ function plan(plant, species, around, place, shoot, build, field) {
     }
     const enclosing_m = side || organ.kind === 'F' ? 0 :
       longestSheath(shoot.leaves, shoot.leaves.length, place.below);
-    const option = { symbols, shoot: on, organ, enclosing_m, piece: null, light: 0 };
-    best[organ.kind] = betterOf(species, around, place, option, best[organ.kind]);
+    const option = { symbols, shoot: on, organ, enclosing_m, piece: null, light: 0, builtFor: null };
+    // All placements of a leaf or flower build make the same kind: one option.
+    keepBetter(species, around, place, best, '', option);
   }
-  const options = [];
-  if (best.L !== null) options.push(openOption(plant, species, around, place, build, best.L));
-  if (best.F !== null) options.push(openOption(plant, species, around, place, build, best.F));
-  return options;
+  return Array.from(best.values(), (chosen) => openOption(plant, species, around, place, build, chosen));
 }
 
 /** @returns {Project} that keeps `chosen`, in a slot of its own */
-function openOption(plant, species, around, place, { action }, { symbols, shoot, organ, enclosing_m, piece }) {
+function openOption(plant, species, around, place, { action }, chosen) {
+  const { symbols, shoot, organ, enclosing_m, piece, builtFor } = chosen;
   if (piece !== null) {
     plant.stemmed = true;
   } else if (organ.kind === 'F' && !plant.flowering) {
@@ -210,7 +216,7 @@ function openOption(plant, species, around, place, { action }, { symbols, shoot,
   const cost = costOf(species, piece ?? organ);
   const slot = takeSlot(plant, cost);
   const project = {
-    action: piece === null ? action : `${action} for a ${organ.kind === 'L' ? 'leaf' : 'flower'}`,
+    action: piece === null ? action : `${action} for ${builtFor}`,
     kind: piece === null ? organ.kind : 'T', cost, slot, place, next: null, symbols, shoot, organ, enclosing_m, piece,
   };
   placeOption(species, around, place, project, plant.blades, slot * BLADE_STRIDE);

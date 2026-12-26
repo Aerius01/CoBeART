@@ -11,10 +11,11 @@ import { startSeed } from './seeds.mjs';
 import { takeSlot } from './slots.mjs';
 import { longestSheath } from './string.mjs';
 import {
-  ENGINE_KINDS, SpeciesError, checkBuild, checkEndsShoot, checkOptions, checkSymbols, flowerOf, isOrgan, stemOf,
+  ENGINE_KINDS, SpeciesError, checkBuild, checkEndsShoot, checkOptions, checkSymbols, isOrgan, priceOf,
 } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
+/** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 /** @typedef {import('./species.mjs').Project} Project */
 /** @typedef {import('./species.mjs').ShootSymbol} ShootSymbol */
 /** @typedef {import('./plant.mjs').Plant} Plant */
@@ -36,12 +37,6 @@ const candidate = new Int32Array(BLADE_STRIDE);
  * @returns {() => number} draws from the plant's own random stream, advancing it
  */
 export const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
-
-/** What an organ costs that a place could build. */
-export function costOf(species, { kind, size }) {
-  if (kind === 'L') return size;
-  return (kind === 'F' ? flowerOf(species) : stemOf(species)).cost * size;
-}
 
 /** Fills in the light of `option` and keeps in `best` under `key` the better by light of it and what is there. */
 function keepBetter(species, around, place, best, key, option) {
@@ -68,12 +63,17 @@ function placesBehind(symbols, organ) {
  * Looks one organ ahead from a drawn stem piece: asks the places it brings what they would offer on it, draws
  * placements of every leaf and flower among that, and keeps in `best` the better one of each build of each place.
  * Further pieces do not count.
- * @param {Map<string, Placement>} best changed in place
- * @param {ReturnType<typeof drawPlacement>} drawn
+ * @param {Species} species
+ * @param {Surroundings} around its `own` filled with the plant's blades
+ * @param {SpeciesSymbol} place that would build the piece
+ * @param {() => number} draw
+ * @param {Map<string, Placement>} best by place on the piece and build, changed in place
+ * @param {ReturnType<typeof drawPlacement>} drawn the placement of the piece
  * @param {ShootSymbol} on the shoot of the piece
- * @param {number} newestRank of that shoot
+ * @param {number} newestRank of the leaves and flowers of that shoot; 0 for a new one
  */
-function lookAhead(species, around, place, draw, best, { symbols, organ: produced }, on, newestRank) {
+function lookAhead(species, around, place, draw, best, drawn, on, newestRank) {
+  const { symbols, organ: produced } = drawn;
   // As if it stood already, full grown.
   const piece = { ...produced, birth: -Infinity, below: place.below, shoot: on };
   for (const [position, tip] of placesBehind(symbols, produced).entries()) {
@@ -137,7 +137,7 @@ function openOption(plant, species, around, place, { action }, chosen) {
     // Its index knows nothing of flowers yet.
     indexOrgans(plant);
   }
-  const cost = costOf(species, piece ?? organ);
+  const cost = priceOf(species, piece ?? organ);
   const slot = takeSlot(plant, cost);
   const project = {
     action: piece === null ? action : `${action} for ${builtFor}`,

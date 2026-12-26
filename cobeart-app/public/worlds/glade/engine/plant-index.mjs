@@ -203,7 +203,7 @@ export function rewrite(plant, symbols) {
   }
   plant.leaves.length = count;
   if (plant.flowering) plant.flowers.length = flowerCount;
-  if (plant.stemmed) plant.pieces = symbols.filter(({ kind }) => kind === 'T');
+  if (plant.stemmed) plant.pieces = /** @type {Stem[]} */ (symbols.filter(({ kind }) => kind === 'T'));
   indexPlant(plant);
   plant.poseStale = true;
 }

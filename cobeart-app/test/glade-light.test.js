@@ -361,6 +361,9 @@ test('bad input is named', async () => {
   assert.throws(() => lib.placeBlade(map, { x: NaN, y: 0, rotation: 0, mmPerModelMetre: 1000 },
     { base: [0, 0, 0], azimuth: 0, splay: 0 }, { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 }, 1, 0,
     new Int32Array(lib.BLADE_STRIDE), 0), /placeBlade: point 0/);
+  assert.throws(() => lib.placeFlower(map, { x: 0, y: 0, rotation: 0, mmPerModelMetre: 1000 }, { base: [0, NaN, 0] },
+    { azimuth: 0, size: 1 }, { radius_m: 0.02, opening_age: 1 }, 1, new Int32Array(lib.BLADE_STRIDE), 0),
+  /placeFlower: point 0/);
 });
 
 test('a canopy shades everything below by exp(-k * index), and its removal restores the map exactly', async () => {

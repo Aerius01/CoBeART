@@ -15,9 +15,9 @@ import { flowerOf, stemOf } from './species.mjs';
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 /** @typedef {import('./species.mjs').ShootSymbol} ShootSymbol */
-/** @typedef {import('./species.mjs').Leaf} Leaf */
-/** @typedef {import('./species.mjs').Flower} Flower */
+/** @typedef {import('./species.mjs').ProducedOrgan} ProducedOrgan */
 /** @typedef {import('./species.mjs').Stem} Stem */
+/** @typedef {import('./species.mjs').ImaginedPiece} ImaginedPiece */
 /** @typedef {import('./species.mjs').Project} Project */
 /** @typedef {import('./light.mjs').Blades} Blades */
 /** @typedef {import('./plant.mjs').Plant} Plant */
@@ -63,8 +63,8 @@ export const takenLight = ({ map, own, place }, blades, at) =>
  * @param {Species} species
  * @param {Pick<Surroundings, 'map' | 'place'>} around
  * @param {ShootSymbol} shoot
- * @param {Stem | null} below
- * @param {Leaf | Flower} organ
+ * @param {Stem | ImaginedPiece | null} below
+ * @param {ProducedOrgan} organ
  * @param {number} enclosing_m of a leaf
  * @param {Blades} blades
  * @param {number} at

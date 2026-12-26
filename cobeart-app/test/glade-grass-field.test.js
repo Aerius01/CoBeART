@@ -10,6 +10,7 @@ const load = async () => ({
   ...(await import('../public/worlds/glade/render/wind.mjs')),
   ...(await import('../public/worlds/glade/render/organ/leaf-layout.mjs')),
   ...(await import('../public/worlds/glade/engine/pose.mjs')),
+  ...(await import('../public/worlds/glade/engine/species.mjs')),
 });
 
 const MAX_TEXTURE = 4096;
@@ -344,7 +345,7 @@ const assertDrawn = (api, field, state, species, interval, what) => {
     const plant = state.plants.plant[i];
     const want = new Float32Array(16 * plant.leaves.length);
     const alpha = Math.min(1, state.plants.owed[i] / interval);
-    const count = referenceLeaves(plant, species, alpha, field.row[i], want, 0);
+    const count = referenceLeaves(api, plant, species, alpha, field.row[i], want, 0);
     const got = drawn.get(state.plants.id[i]);
     if (plant.lastDt === 0) {
       assert.deepEqual([got.length, plant.clock], [0, 0], `${what}: plant ${i} before its first step`);
@@ -698,8 +699,8 @@ test('the height bound counts a raised base and a blade held up by an older, lon
   const sim = await loadSim();
   const species = sim.createGrass(sim.defaultParams().grass);
   const leaf = (birth, scale, sheath_m) => ({
-    birth, scale, sheath_m, fadeStart: Infinity, dropped: 0, prevHealth: 1, health: 1, azimuth: 0, phase: 0, variant: 0,
-    angle_offset: 0,
+    birth, scale, sheath_m, fadeStart: Infinity, dropped: api.NOT_DROPPED, prevHealth: 1, health: 1, azimuth: 0,
+    phase: 0, variant: 0, angle_offset: 0,
   });
   // A small old leaf on a 1 m sheath, then a full-size one whose own sheath is far shorter.
   const leaves = [leaf(0, 0.2, 1), leaf(1, 1, 0.1)];

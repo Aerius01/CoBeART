@@ -3,6 +3,16 @@
 /** Symbol kinds the engine handles itself; every other kind belongs to the species and needs a rule. */
 export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
 
+// What `dropped` of a leaf or flower says; pose.mjs reads from it the part of the organ in the lean of its shoot.
+/** It lives or died of shortage. */
+export const NOT_DROPPED = 0;
+/** The plant dropped it in the last step. */
+export const JUST_DROPPED = 1;
+/** The plant dropped it before the last step. */
+export const DROPPED_BEFORE = 2;
+/** From the drop on: it was the last one its shoot had before the first stem piece, whose withering leans the shoot. */
+export const DROPPED_LAST = 3;
+
 /**
  * The `S` that opens a shoot.
  * @typedef {object} ShootSymbol
@@ -38,8 +48,7 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  * @property {number} prevHealth health before the last step, from 0 to 1
  * @property {number} fadeStart in s on the plant's time; Infinity until it has withered
  * @property {number} wiltRate health a dropped leaf loses per s; 0 for every other leaf
- * @property {0 | 1 | 2 | 3} dropped 1 if the plant dropped it in the last step, 2 if before that; 3 from the drop on if
- *   it was the last one its shoot had before the first stem piece, whose withering then leans the shoot (pose.mjs)
+ * @property {0 | 1 | 2 | 3} dropped NOT_DROPPED, JUST_DROPPED, DROPPED_BEFORE or DROPPED_LAST
  * @property {number} slot of its packed numbers in the plant, while it lives
  * @property {boolean} settled its blade in the light map no longer changes with its age
  */
@@ -87,6 +96,14 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  */
 
 /**
+ * A leaf or flower as a build produces it, without the engine's fields.
+ * @typedef {Pick<Leaf, 'kind' | 'rank' | 'size' | 'azimuth' | 'angle_offset' | 'scale' | 'sheath_m' | 'phase' |
+ *   'variant'> | Pick<Flower, 'kind' | 'rank' | 'size' | 'azimuth' | 'phase'>} ProducedOrgan
+ */
+
+/** @typedef {Omit<Stem, 'seq' | 'cost' | 'death' | 'fadeStart'>} ImaginedPiece a stem piece that is not built yet */
+
+/**
  * One option of a place (GF25), from its offer until it is finished, another option of the place is paid or the place
  * is lost. openProjects in projects.mjs tells how far it is and what it is worth.
  * @typedef {object} Project
@@ -100,10 +117,10 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  * @property {Project | null} next the place's next option; null for the last, so for the only one, and once it is paid
  * @property {PlantSymbol[]} symbols the chosen placement, which will replace the place
  * @property {ShootSymbol} shoot the shoot `organ` stands on
- * @property {Leaf | Flower} organ as produced, without the engine's fields: what it builds or, for a stem piece, the
- *   leaf or flower the piece is for, which is only imagined and forgotten once the piece is built
+ * @property {ProducedOrgan} organ the leaf or flower it builds or, for a stem piece, the one the piece is for, which is
+ *   only imagined and forgotten once the piece is built
  * @property {number} enclosing_m as for a leaf, when the placement was chosen; 0 for a flower or on a new stem piece
- * @property {Omit<Stem, 'seq' | 'cost' | 'death' | 'fadeStart'> | null} piece the stem piece it builds as if it stood
+ * @property {ImaginedPiece | null} piece the stem piece it builds as if it stood
  *   already, full grown; null if it builds a leaf or flower
  */
 
@@ -360,6 +377,17 @@ export function stemOf({ name, organs: { stem } }) {
       'add it');
   }
   return stem;
+}
+
+/**
+ * @param {Species} species
+ * @param {{kind: 'L' | 'F' | 'T', size: number}} organ
+ * @returns {number} energy a leaf, flower or stem piece costs at the present values of the species
+ * @throws {SpeciesError} if the species has no such organ
+ */
+export function priceOf(species, { kind, size }) {
+  if (kind === 'L') return size;
+  return (kind === 'F' ? flowerOf(species) : stemOf(species)).cost * size;
 }
 
 /**

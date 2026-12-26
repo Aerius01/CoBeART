@@ -23,7 +23,9 @@ import { FIRST_UNIT_WORTH, growRoot } from './roots.mjs';
 import { bodyWorth } from './seeds.mjs';
 import { SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
 import { formatString, isAlive, longestSheath } from './string.mjs';
-import { ENGINE_KINDS, checkBuild, checkSeedling, checkSymbols, flowerOf, stemOf } from './species.mjs';
+import {
+  ENGINE_KINDS, NOT_DROPPED, checkBuild, checkSeedling, checkSymbols, flowerOf, priceOf,
+} from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
@@ -129,7 +131,8 @@ export const livingSize = ({ index }) => index.leafArea;
 function createLeaf({ kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant }, seq, birth, slot) {
   return {
     kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant, seq, birth, slot, enclosing_m: 0,
-    death: null, health: 1, prevHealth: 1, fadeStart: Infinity, wiltRate: 0, dropped: 0, settled: false, below: null,
+    death: null, health: 1, prevHealth: 1, fadeStart: Infinity, wiltRate: 0, dropped: NOT_DROPPED, settled: false,
+    below: null,
   };
 }
 // Holds fractions and is made before any plant, so V8 stores these fields as doubles from the start and the first
@@ -143,7 +146,7 @@ export const LAYOUT_LEAF = Object.assign(createLeaf({ kind: 'L', rank: 1, size: 
 /** An engine flower from a produced one, for which `cost` was paid. */
 const createFlower = ({ kind, rank, size, azimuth, phase }, seq, birth, slot, cost) => ({
   kind, rank, size, azimuth, phase, seq, birth, slot, cost, death: null, health: 1, prevHealth: 1, fadeStart: Infinity,
-  wiltRate: 0, dropped: 0, below: null, settled: false,
+  wiltRate: 0, dropped: NOT_DROPPED, below: null, settled: false,
 });
 
 /** An engine stem piece from a produced one, for which `cost` was paid. */
@@ -226,7 +229,7 @@ export function createPlant(species, seed, paid = null) {
   checkSeedling(species, produced);
   // Only a paid seedling with stem pieces can be short.
   const costOfPiece = spare < 0 ? ({ size }) => ((paid - least) * size) / stemSize :
-    ({ size }) => stemOf(species).cost * size;
+    (piece) => priceOf(species, piece);
   rewrite(plant, adopt(plant, produced, costOfPiece));
   encloseNewborn(plant, 0);
   plant.need = fullWater(plant, species);

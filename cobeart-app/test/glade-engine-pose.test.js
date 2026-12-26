@@ -35,7 +35,7 @@ function checkAgainstReference(engine, plant, species, what, mostAxis = 0.01) {
   const worst = { height: 0, share: 0, axis: 0 };
   for (const alpha of [0, 0.25, 0.5, 0.75, 1]) {
     const where = `${what}, alpha ${alpha}`;
-    const count = referenceLeaves(plant, species, alpha, 3, want, 0);
+    const count = referenceLeaves(engine, plant, species, alpha, 3, want, 0);
     assert.equal(posedLeaves(engine, plant, species, alpha, 3, got, 0), count, `${where}: leaves`);
     for (let i = 0; i < 16 * count; i++) {
       const [slot, o] = [i % 16, i - (i % 16)];
@@ -126,7 +126,7 @@ test('over whole lives in both presets the records give what the CPU posed at ev
         checkAgainstReference(engine, plant, species, `${preset} seed ${seed} step ${k++}`);
         seen.born += births;
         seen.wilted += plant.leaves.some((leaf) => leaf.health < 1 && leaf.death === null);
-        seen.dropped += plant.leaves.some((leaf) => leaf.dropped === 1);
+        seen.dropped += plant.leaves.some((leaf) => leaf.dropped === engine.JUST_DROPPED);
         seen.faded += plant.leaves.some((leaf) => leaf.fadeStart < plant.time);
         if (plant.gone) break;
       }
@@ -162,8 +162,9 @@ test('leaves of any age and state are posed as the CPU posed them', async () => 
   const side = shootSymbol(1, [0.004, 0.001, 0], 1.2, 0.3);
   const species = fixedSpecies([shootSymbol(0, [0.01, 0.02, 0.03], 0.7, 0.1), L(1), L(0.5), L(0.7),
     { kind: '[' }, side, L(0.9), L(0.4), { kind: ']' }]);
-  const states = [{}, { health: 0.9, prevHealth: 0.95 }, { health: 0.9, dropped: 1, prevHealth: 0.9 }, { dropped: 2 },
-    { fadeStart: 0.1, health: 0, prevHealth: 0, dropped: 2 }];
+  const { JUST_DROPPED, DROPPED_BEFORE } = engine;
+  const states = [{}, { health: 0.9, prevHealth: 0.95 }, { health: 0.9, dropped: JUST_DROPPED, prevHealth: 0.9 },
+    { dropped: DROPPED_BEFORE }, { fadeStart: 0.1, health: 0, prevHealth: 0, dropped: DROPPED_BEFORE }];
   for (const state of states) {
     for (const damaged of [1, 2]) {
       const plant = engine.createPlant(species, 1);

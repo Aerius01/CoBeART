@@ -5,14 +5,13 @@
 // the same 16 numbers: base x, y, z, scale; shoot axis x, y, azimuth, age; health, fade, enclosed length, phase; plant,
 // variant, angle offset, sheath offset.
 
-const { standsOf } = require('./glade-engine-lives.js');
+const { smoothstep, standsOf } = require('./glade-engine-lives.js');
 
 const RECORD_FLOATS = 28;
 const POSED_FLOATS = 16;
 const HALF_PI = Math.PI / 2;
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
-const smoothstep = (x) => clamp01(x) ** 2 * (3 - 2 * clamp01(x));
 const mix = (a, b, t) => a * (1 - t) + b * t;
 
 /** The shader's CLOCK_TOLERANCE, P. */
@@ -78,8 +77,9 @@ const meanHealth = (weights, weighted, count, sum) => (weights > 0 ? weighted / 
 /**
  * The same leaves as posedLeaves by the arithmetic before GM36, read from the plant's leaf objects. A leaf on a stem
  * piece stands where the end of the step finds it, along the piece, and only leaves on the same piece enclose it.
+ * `engine` gives the names of `dropped`.
  */
-function referenceLeaves(plant, species, alpha, row, out, index) {
+function referenceLeaves({ NOT_DROPPED, DROPPED_BEFORE, DROPPED_LAST }, plant, species, alpha, row, out, index) {
   const { fade_s: fadeSeconds, reference } = species.organs.leaf;
   const lean = (species.shoot_lean_deg * Math.PI) / 180;
   const clock = plant.clock - (1 - alpha) * plant.lastClock;
@@ -102,8 +102,8 @@ function referenceLeaves(plant, species, alpha, row, out, index) {
     // Flowers count in the lean as leaves do, and neither does on a stem piece of the shoot.
     const organs = (flowers.length === 0 ? born : [...born, ...bornOf(flowers, species.organs.flower.fade_s)])
       .filter(({ leaf }) => !leaf.below || leaf.below.shoot !== shoot);
-    const staying = organs.filter(({ leaf }) => leaf.dropped === 0 || leaf.dropped === 3);
-    const leaning = organs.filter(({ leaf }) => leaf.dropped !== 2);
+    const staying = organs.filter(({ leaf }) => leaf.dropped === NOT_DROPPED || leaf.dropped === DROPPED_LAST);
+    const leaning = organs.filter(({ leaf }) => leaf.dropped !== DROPPED_BEFORE);
     let health = meanOf(staying);
     if (leaning.length > staying.length) health = meanOf(leaning) + (health - meanOf(leaning)) * alpha;
     born.forEach(({ leaf, age, extension, fade, health: ownHealth, own }, k) => {

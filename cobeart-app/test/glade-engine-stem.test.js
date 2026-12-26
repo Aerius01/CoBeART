@@ -216,7 +216,7 @@ function checkRecords(engine, plant, species, what) {
   const got = new Float32Array(16 * plant.leaves.length);
   const want = new Float32Array(16 * plant.leaves.length);
   for (const alpha of [0, 1]) {
-    const count = referenceLeaves(plant, species, alpha, 3, want, 0);
+    const count = referenceLeaves(engine, plant, species, alpha, 3, want, 0);
     assert.equal(posedLeaves(engine, plant, species, alpha, 3, got, 0), count, what);
     for (let i = 0; i < 16 * count; i++) {
       close(got[i], want[i], `${what}, alpha ${alpha}: slot ${i % 16} of leaf ${i >> 4}`,
@@ -278,9 +278,9 @@ test('whole lives of plants that grow stems keep books, slots, light map and rec
           what);
         seen.flowersOnStems += plant.flowers.some(({ below, death }) => below !== null && death === null);
         seen.dropped += [...plant.leaves, ...plant.flowers].some(({ dropped, below }) =>
-          dropped === 1 && below !== null);
-        seen.bareShoots += plant.shoots.some(({ leaves, flowers, pieces }) =>
-          pieces > 0 && leaves.length + flowers.length === 0);
+          dropped === engine.JUST_DROPPED && below !== null);
+        seen.bareShoots += plant.shoots.some(({ leaves, flowers, pieceCount }) =>
+          pieceCount > 0 && leaves.length + flowers.length === 0);
         for (const { organ } of plant.index.stemProjects) seen[organ.kind === 'L' ? 'stemForLeaf' : 'stemForFlower']++;
         before = held(engine, plant);
       }
@@ -430,7 +430,7 @@ test('a leaf that will rise out of the shade is kept, one that will not is dropp
     }
     for (const leaf of plant.leaves) leaf.birth = -5;
     for (let k = 0; k < 5; k++) feed(engine, plant, species, bed);
-    return plant.leaves.filter(({ dropped }) => dropped > 0).length;
+    return plant.leaves.filter(({ dropped }) => dropped !== engine.NOT_DROPPED).length;
   });
   // Neither is held as the last of its shoot, as that has a stem piece.
   assert.deepEqual(drops, [0, 2]);
@@ -652,7 +652,7 @@ test('on stems no leaf is dropped before it has had a blade with an area, and a 
         }
         feed(engine, plant, species, bed);
         for (const leaf of plant.leaves) {
-          if (leaf.dropped !== 1) continue;
+          if (leaf.dropped !== engine.JUST_DROPPED) continue;
           assert.ok(seen.has(leaf), `${phyllochron} s, seed ${seed} step ${k}: L${leaf.seq} dropped unseen`);
           dropped++;
         }
@@ -889,13 +889,13 @@ test('the lean of a shoot does not jump when the last leaf before its stem goes'
         if (!before.has(leaf)) return;
         close(start, before.get(leaf).end, `life ${life} step ${k}: between steps`, 1e-3);
         // As in the test of the grass, a leaf dropped beside others takes its damage out of the lean in one step.
-        if (engine.shootOf(plant, leaf).leaves.some(({ dropped }) => dropped === 1)) return;
+        if (engine.shootOf(plant, leaf).leaves.some(({ dropped }) => dropped === engine.JUST_DROPPED)) return;
         // It follows the wilting, for lack of water and of energy, and the fading.
         const most = (Math.PI / 3) * DT * (1 + 1 / 20 + 1);
         assert.ok(Math.abs(end - start) <= most + 1e-5, `life ${life} step ${k}: leans by ${end - start}`);
         seen.leant += Math.abs(end - start) > 0.01;
       });
-      seen.lasts += plant.leaves.some(({ dropped, death }) => dropped === 3 && death === plant.time);
+      seen.lasts += plant.leaves.some(({ dropped, death }) => dropped === engine.DROPPED_LAST && death === plant.time);
       before = now;
       if (plant.dead) break;
     }

@@ -98,8 +98,8 @@ export function createLightMap(arena, extinction) {
 
 const clampIndex = (value, count) => Math.min(count - 1, Math.max(0, Math.floor(value)));
 
-/** Writes the cells and areas of the points in `scratch`, those of `organ` at `age`, into `blades`. */
-function writePoints(map, plant, organ, age, blades, at) {
+/** Writes the cells and areas of the points in `scratch`, those of `organ` at `age`, into `blades` for `caller`. */
+function writePoints(caller, map, plant, organ, age, blades, at) {
   const mm = plant.mmPerModelMetre;
   const cos = Math.cos(plant.rotation) * mm;
   const sin = Math.sin(plant.rotation) * mm;
@@ -112,7 +112,7 @@ function writePoints(map, plant, organ, age, blades, at) {
     const z = scratch[4 * i + 2] * mm;
     const area = scratch[4 * i + 3] * unitsPerM2;
     if (!Number.isFinite(x + y + z + area)) {
-      throw new Error(`placeBlade: point ${i} is at (${x}, ${y}, ${z}) with area ${area}; check the plant ` +
+      throw new Error(`${caller}: point ${i} is at (${x}, ${y}, ${z}) with area ${area}; check the plant ` +
         `${JSON.stringify(plant)}, the organ ${JSON.stringify(organ)}, where it stands and its age ${age}`);
     }
     const column = clampIndex((y - map.y0) / COLUMN_MM, map.ny) * map.nx + clampIndex((x - map.x0) / COLUMN_MM, map.nx);
@@ -135,7 +135,7 @@ function writePoints(map, plant, organ, age, blades, at) {
  */
 export function placeBlade(map, plant, shoot, leaf, age, enclosing_m, blades, at) {
   bladePoints(shoot, leaf, age, enclosing_m, scratch);
-  writePoints(map, plant, leaf, age, blades, at);
+  writePoints('placeBlade', map, plant, leaf, age, blades, at);
 }
 
 /**
@@ -151,7 +151,7 @@ export function placeBlade(map, plant, shoot, leaf, age, enclosing_m, blades, at
  */
 export function placeFlower(map, plant, { base }, flower, organ, age, blades, at) {
   flowerPoints(base, flower, organ, age, scratch);
-  writePoints(map, plant, flower, age, blades, at);
+  writePoints('placeFlower', map, plant, flower, age, blades, at);
 }
 
 /**

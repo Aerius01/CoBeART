@@ -266,11 +266,11 @@ const beforeStep = (engine, plant) => ({
 });
 
 /** Marks in `seen` the ways in which the last step changed the plant's leaves. */
-function markChanges(seen, before, plant, result) {
+function markChanges(engine, seen, before, plant, result) {
   seen.born ||= result.births > 0;
   seen.wilted ||= plant.leaves.some((leaf) => leaf.death === null && leaf.health < 1);
   for (const leaf of plant.leaves) {
-    if (leaf.dropped !== 1) continue;
+    if (leaf.dropped !== engine.JUST_DROPPED) continue;
     if (before.own.get(leaf) > 0) seen.droppedWithSymbols = true;
     else seen.droppedBare = true;
   }
@@ -297,7 +297,7 @@ function checkEveryStep(engine, check, species = makeSpecies()) {
     let i = 0;
     for (const result of liveThrough(engine, plant, species, createBed(engine, species))) {
       check(plant, `seed ${seed} step ${i++}`);
-      markChanges(seen, before, plant, result);
+      markChanges(engine, seen, before, plant, result);
       before = beforeStep(engine, plant);
     }
   }

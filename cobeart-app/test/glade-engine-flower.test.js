@@ -67,8 +67,9 @@ test('whole lives with flowers and options over random settings keep books, slot
       choices = new Map(places.filter(({ project }) => project.next).map((place) => [place, true]));
       seen.undecided += choices.size;
       seen.flowers += plant.flowers.some(({ birth }) => birth === plant.clock);
-      seen.flowersDied += plant.flowers.some(({ death, dropped }) => death === plant.time && dropped === 0);
-      seen.flowersDropped += plant.flowers.some(({ dropped }) => dropped === 1);
+      seen.flowersDied += plant.flowers.some(({ death, dropped }) =>
+        death === plant.time && dropped === engine.NOT_DROPPED);
+      seen.flowersDropped += plant.flowers.some(({ dropped }) => dropped === engine.JUST_DROPPED);
       before = held(engine, plant);
     }
     assert.ok(plant.gone, `life ${life} should have ended`);
@@ -262,7 +263,7 @@ test('a flower is dropped once it is worth less than what comes back, but not as
   other.plant.energy = 3;
   const result = feed(engine, other.plant, { ...leafy, organs: worthless.organs }, other.bed);
   assert.equal(result.drops, 1);
-  assert.equal(other.plant.flowers[0].dropped, 1);
+  assert.equal(other.plant.flowers[0].dropped, engine.JUST_DROPPED);
   close(result.energyLost, 0.5 * 2, 'half of its cost is lost');
 });
 

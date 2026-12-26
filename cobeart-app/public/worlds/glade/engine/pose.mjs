@@ -9,7 +9,7 @@
 // Where the leaves on stem pieces stand it takes from the objects (liftLeaves), of plants that have pieces.
 
 import { smoothstep } from './blade.mjs';
-import { flowerOf, stemOf } from './species.mjs';
+import { DROPPED_BEFORE, DROPPED_LAST, JUST_DROPPED, NOT_DROPPED, flowerOf, stemOf } from './species.mjs';
 import { createStand, isOnPieceOf, standOn } from './stems.mjs';
 import { isAlive } from './string.mjs';
 
@@ -24,7 +24,7 @@ const CLOCK_TOLERANCE = 1e-9;
 const NOT_FADING = -1e6;
 
 // plant.pose holds, shoot by shoot, these numbers of the shoot and then those of each of its leaves in birth order,
-// then the same of each of its flowers, of which the first four, LEAF_SHEATH and LEAF_DROPPED count.
+// then the same of each of its flowers, of which the first four, LEAF_SHEATH and LEAF_ROLE count.
 const SHOOT_LEAVES = 0;
 const SHOOT_X = 1;
 const SHOOT_Y = 2;
@@ -45,9 +45,18 @@ const LEAF_SHEATH = 6;
 const LEAF_PHASE = 7;
 const LEAF_VARIANT = 8;
 const LEAF_ANGLE_OFFSET = 9;
-/** The leaf's `dropped`; 2 for all on a stem piece of their shoot, which do not lean and count in no lean either. */
-const LEAF_DROPPED = 10;
+/** The part it has in the lean of its shoot, one of the four below. */
+const LEAF_ROLE = 10;
 const LEAF_STRIDE = 11;
+
+// The numbers of `dropped` (species.mjs), as an organ's drop decides its role, unless it stands on a stem piece of its
+// shoot, which does not lean: its role is then ABSENT.
+const COUNTS = NOT_DROPPED;
+/** It leaves the lean over the step. */
+const GOES = JUST_DROPPED;
+const ABSENT = DROPPED_BEFORE;
+/** It counts on while it withers, as nothing else is left to lean the shoot. */
+const LASTS = DROPPED_LAST;
 
 /**
  * The leaves of a shoot, in birth order, and then its flowers at one moment of the step, from 0 (before it) to 1 (after
@@ -97,7 +106,7 @@ function writeHealth(pose, p, shoot, { fadeStart, prevHealth, health, dropped, b
   pose[p + LEAF_FADE_START] = fadeStart;
   pose[p + LEAF_PREV_HEALTH] = prevHealth;
   pose[p + LEAF_HEALTH] = health;
-  pose[p + LEAF_DROPPED] = shoot !== null && isOnPieceOf(shoot, below) ? 2 : dropped;
+  pose[p + LEAF_ROLE] = shoot !== null && isOnPieceOf(shoot, below) ? ABSENT : dropped;
 }
 
 /** Writes the flowers of a shoot from `o` on and returns where they end. `shoot` as for writeHealth. */
@@ -208,25 +217,25 @@ function healthAt({ alpha, sheaths, fades }, plant, first, total, elongationAge)
   let weighted = 0;
   let count = 0;
   let sum = 0;
-  // The same of those dropped in the step.
+  // The same of those that go.
   let goingWeights = 0;
   let goingWeighted = 0;
   let going = 0;
   let goingSum = 0;
   for (let k = 0, p = first; k < total; k++, p += LEAF_STRIDE) {
-    const dropped = pose[p + LEAF_DROPPED];
-    if (dropped === 2 || pose[p + LEAF_BIRTH] > clock + CLOCK_TOLERANCE) continue;
+    const role = pose[p + LEAF_ROLE];
+    if (role === ABSENT || pose[p + LEAF_BIRTH] > clock + CLOCK_TOLERANCE) continue;
     const sheath = pose[p + LEAF_SHEATH];
     // A leaf on a stem piece may have no sheath.
     const grown = sheath > 0 ? sheaths[k] / sheath : smoothstep((clock - pose[p + LEAF_BIRTH]) / elongationAge);
     const weight = grown * (1 - fades[k]);
     const health = pose[p + LEAF_PREV_HEALTH] + (pose[p + LEAF_HEALTH] - pose[p + LEAF_PREV_HEALTH]) * alpha;
-    if (dropped === 0 || dropped === 3) {
+    if (role === COUNTS || role === LASTS) {
       weights += weight;
       weighted += weight * health;
       count++;
       sum += health;
-    } else {
+    } else if (role === GOES) {
       goingWeights += weight;
       goingWeighted += weight * health;
       going++;
@@ -243,7 +252,7 @@ function healthAt({ alpha, sheaths, fades }, plant, first, total, elongationAge)
 /** Whether every leaf and flower of the shoot is in full health over the whole step and none is dropped or fading. */
 function isSound(pose, first, end) {
   for (let p = first; p < end; p += LEAF_STRIDE) {
-    if (pose[p + LEAF_PREV_HEALTH] !== 1 || pose[p + LEAF_HEALTH] !== 1 || pose[p + LEAF_DROPPED] !== 0 ||
+    if (pose[p + LEAF_PREV_HEALTH] !== 1 || pose[p + LEAF_HEALTH] !== 1 || pose[p + LEAF_ROLE] !== COUNTS ||
         pose[p + LEAF_FADE_START] !== Infinity) return false;
   }
   return true;

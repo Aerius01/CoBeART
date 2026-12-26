@@ -7,6 +7,7 @@ import { stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').ShootSymbol} ShootSymbol */
 /** @typedef {import('./species.mjs').Stem} Stem */
+/** @typedef {import('./species.mjs').ImaginedPiece} ImaginedPiece */
 /** @typedef {import('./plant.mjs').Plant} Plant */
 /** @typedef {import('./species.mjs').Species} Species */
 
@@ -50,7 +51,7 @@ export const shootOf = ({ shoots }, organ) =>
 
 /**
  * @param {ShootSymbol} shoot the `S` of the shoot of an organ
- * @param {Stem | null} below that organ's
+ * @param {Stem | ImaginedPiece | null} below that organ's
  * @returns {boolean} whether it stands on a stem piece of its own shoot, not before the first one
  */
 export const isOnPieceOf = (shoot, below) => below !== null && below.shoot === shoot;
@@ -70,7 +71,7 @@ const lengthAt = ({ length_m: length, birth }, clock, elongationAge) =>
 /**
  * Where what stands on `below` starts. Its direction is that of the piece, or of the `S` before the shoot's first one.
  * @param {ShootSymbol} shoot the `S` of its shoot
- * @param {Stem | null} below
+ * @param {Stem | ImaginedPiece | null} below
  * @param {number} clock phyllochrons on the plant's clock; Infinity for the time when every piece is full grown
  * @param {number} elongationAge of the species' stem pieces
  * @param {Stand} out written where a piece is below

@@ -12,7 +12,7 @@ import { loseRoots } from './roots.mjs';
 import { SIZE, VALUE_STRIDE, closeProject, releaseSlot } from './slots.mjs';
 import { isOnPieceOf, placesOn, shootOf } from './stems.mjs';
 import { dropEmptyShoots, isAlive, speciesSymbolsAfter } from './string.mjs';
-import { flowerOf, stemOf } from './species.mjs';
+import { DROPPED_BEFORE, DROPPED_LAST, JUST_DROPPED, NOT_DROPPED, flowerOf, stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').Leaf} Leaf */
@@ -81,8 +81,8 @@ export function removeFaded(plant, species) {
   };
   if (piecesFaded) loose = loosePieces(plant, lastPiece, remains);
   retain(plant.symbols, remains);
-  if (loose.size > 0 || plant.shoots.some(({ leaves, flowers, others, pieces }) =>
-    others.length === 0 && pieces === 0 && !leaves.some(remains) && !flowers.some(remains))) {
+  if (loose.size > 0 || plant.shoots.some(({ leaves, flowers, others, pieceCount }) =>
+    others.length === 0 && pieceCount === 0 && !leaves.some(remains) && !flowers.some(remains))) {
     rewrite(plant, dropEmptyShoots(plant.symbols));
     plant.gone = plant.leaves.length + plant.flowers.length + plant.pieces.length === 0;
     return;
@@ -106,12 +106,12 @@ export function removeFaded(plant, species) {
  */
 export function ageOrgans(plant, organs, dt) {
   for (const organ of organs) {
-    if (organ.prevHealth !== organ.health || organ.dropped === 1) plant.healthStale = true;
+    if (organ.prevHealth !== organ.health || organ.dropped === JUST_DROPPED) plant.healthStale = true;
     organ.prevHealth = organ.health;
     if (isAlive(organ)) continue;
     plant.restless = true;
-    if (organ.dropped === 0) continue;
-    if (organ.dropped === 1) organ.dropped = 2;
+    if (organ.dropped === NOT_DROPPED) continue;
+    if (organ.dropped === JUST_DROPPED) organ.dropped = DROPPED_BEFORE;
     if (organ.fadeStart !== Infinity) continue;
     const health = organ.health - organ.wiltRate * dt;
     organ.health = health > HEALTH_TOLERANCE ? health : 0;
@@ -142,8 +142,8 @@ function losePlace(plant, species, symbol, books) {
   symbol.project = null;
 }
 
-/** The energy a living leaf or flower cost. */
-const costOf = (organ) => (organ.kind === 'F' ? organ.cost : organ.size);
+/** The energy paid for a leaf, flower or stem piece. */
+const paidFor = (organ) => (organ.kind === 'L' ? organ.size : organ.cost);
 
 /**
  * Takes a leaf or flower out of the economy at once: its shade, what comes back of its cost, and its place, unless it
@@ -155,7 +155,7 @@ function endOrgan(plant, species, map, organ, removed, books) {
   plant.restless = true;
   enterBlade(map, plant.blades, organ.slot * BLADE_STRIDE, -1);
   releaseSlot(plant, organ.slot);
-  salvage(plant, species, costOf(organ), books);
+  salvage(plant, species, paidFor(organ), books);
   if (organ.below !== null && isOnPieceOf(shootOf(plant, organ).symbol, organ.below)) return;
   for (const symbol of speciesSymbolsAfter(plant.symbols, organ)) {
     losePlace(plant, species, symbol, books);
@@ -216,7 +216,7 @@ function losePieces(plant) {
   for (const piece of plant.pieces) {
     if (!isAlive(piece)) continue;
     piece.death = piece.fadeStart = plant.time;
-    lost += piece.cost;
+    lost += paidFor(piece);
   }
   plant.index.stemSize = 0;
   return lost;
@@ -224,7 +224,7 @@ function losePieces(plant) {
 
 /** Whether the shoot has a living stem piece of its own, which keeps its places without a leaf or flower (GF24). */
 const hasLivingPiece = ({ pieces }, shoot) =>
-  shoot.pieces > 0 && pieces.some((piece) => isAlive(piece) && piece.shoot === shoot.symbol);
+  shoot.pieceCount > 0 && pieces.some((piece) => isAlive(piece) && piece.shoot === shoot.symbol);
 
 /**
  * Shoots without living organs lose their places; a plant without a living leaf or flower is dead and loses what it
@@ -292,7 +292,7 @@ export function dropOrgans(plant, species, around, prices, books) {
     if (!mayDrop(plant, s, flowerFirst ? flowers[flowerStarts[s]] : leaves[starts[s]])) continue;
     if (flowerFirst) {
       const flower = flowers[flowerStarts[s]];
-      const back = Math.min(species.decisions.recover_share * flower.cost, room);
+      const back = Math.min(species.decisions.recover_share * paidFor(flower), room);
       const regained = takenFromOwn(own, map, blades, flower.slot * BLADE_STRIDE, slots.length) / full;
       const keeping = flowerWorth(worth, flowerOf(species), flower.size, flows.income * regained);
       if (keeping >= back * prices.energy.value) continue;
@@ -314,7 +314,7 @@ export function dropOrgans(plant, species, around, prices, books) {
   if (dropped.length === 0) return;
   const removed = [];
   for (const organ of dropped) {
-    organ.dropped = plant.stemmed && isLastBeforePieces(plant, organ) ? 3 : 1;
+    organ.dropped = plant.stemmed && isLastBeforePieces(plant, organ) ? DROPPED_LAST : JUST_DROPPED;
     endOrgan(plant, species, map, organ, removed, books);
     organ.wiltRate = organ.health / species.water.wilt_s;
   }
@@ -343,10 +343,10 @@ export function dropPieces(plant, species, prices, books) {
   for (const piece of living) {
     if (bearing.has(piece)) continue;
     const keeping = prospectOf(plant, species, piece, prices) - perEnergy * stemOf(species).upkeep * piece.size;
-    if (keeping >= returnOf(plant, species, piece.cost) * prices.energy.value) continue;
+    if (keeping >= returnOf(plant, species, paidFor(piece)) * prices.energy.value) continue;
     piece.death = plant.time;
     piece.fadeStart = plant.time + species.water.wilt_s;
-    salvage(plant, species, piece.cost, books);
+    salvage(plant, species, paidFor(piece), books);
     for (const place of placesOn(plant, piece)) {
       losePlace(plant, species, place, books);
       removed.push(place);

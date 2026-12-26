@@ -87,7 +87,7 @@ function rebuiltShoots(symbols) {
     if (symbol.kind === 'S') {
       // A top-level S has no bracket to close it, so it replaces whatever was open.
       if (symbols[i - 1]?.kind !== '[') open.length = 0;
-      shoots.push({ symbol, leaves: [], flowers: [], others: [], pieces: 0 });
+      shoots.push({ symbol, leaves: [], flowers: [], others: [], pieceCount: 0 });
       open.push(shoots.at(-1));
     } else if (symbol.kind === ']') {
       open.pop();
@@ -852,7 +852,7 @@ test('starved leaves die oldest first in each shoot, one damaged at a time, and 
     const died = new Set();
     const check = () => {
       for (const { leaves } of plant.shoots) {
-        const kept = leaves.filter((leaf) => leaf.dropped === 0);
+        const kept = leaves.filter((leaf) => leaf.dropped === engine.NOT_DROPPED);
         const damaged = kept.filter((l) => l.death === null && l.health < 1);
         assert.ok(damaged.length <= 1, `seed ${seed}: ${damaged.length} damaged living leaves in one shoot`);
         for (const leaf of kept) {

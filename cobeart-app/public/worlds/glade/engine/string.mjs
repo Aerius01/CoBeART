@@ -15,7 +15,7 @@ import { ENGINE_KINDS } from './species.mjs';
  * @property {Leaf[]} leaves in birth order
  * @property {Flower[]} flowers in birth order; shoots without any share one empty array, which nothing may fill
  * @property {SpeciesSymbol[]} others species symbols, in string order
- * @property {number} pieces how many stem pieces it has
+ * @property {number} pieceCount stem pieces of its own, dead ones included
  */
 
 const isSpeciesSymbol = ({ kind }) => !ENGINE_KINDS.includes(kind);
@@ -89,14 +89,15 @@ export function indexShoots(symbols, shoots = []) {
     const symbol = symbols[i];
     const { kind } = symbol;
     if (kind === 'S') {
-      if (count === shoots.length) shoots.push({ symbol, leaves: [], flowers: NO_FLOWERS, others: [], pieces: 0 });
-      else shoots[count].symbol = symbol;
+      if (count === shoots.length) {
+        shoots.push({ symbol, leaves: [], flowers: NO_FLOWERS, others: [], pieceCount: 0 });
+      } else shoots[count].symbol = symbol;
       // A top-level S has no bracket to close it, so it replaces whatever was open.
       if (symbols[i - 1]?.kind !== '[') depth = 0;
       leafCounts[count] = 0;
       flowerCounts[count] = 0;
       otherCounts[count] = 0;
-      shoots[count].pieces = 0;
+      shoots[count].pieceCount = 0;
       tops[count] = depth > 0 ? tops[openShoots[depth - 1]] : null;
       openShoots[depth++] = count++;
     } else if (kind === ']') {
@@ -106,7 +107,7 @@ export function indexShoots(symbols, shoots = []) {
       stemmed = true;
       symbol.below = tops[at];
       symbol.shoot = shoots[at].symbol;
-      shoots[at].pieces++;
+      shoots[at].pieceCount++;
       tops[at] = symbol;
     } else if (kind === 'L') {
       const at = openShoots[depth - 1];
@@ -141,7 +142,8 @@ export function indexShoots(symbols, shoots = []) {
  */
 export function dropEmptyShoots(symbols) {
   const empty = new Set(indexShoots(symbols)
-    .filter(({ leaves, flowers, others, pieces }) => leaves.length + flowers.length + others.length + pieces === 0)
+    .filter(({ leaves, flowers, others, pieceCount }) =>
+      leaves.length + flowers.length + others.length + pieceCount === 0)
     .map((shoot) => shoot.symbol));
   if (empty.size === 0) return symbols;
   const dropped = new Set(empty);

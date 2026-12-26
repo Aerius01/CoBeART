@@ -1,10 +1,12 @@
 // What a plant's step looks through (plant.mjs): its living leaves and flowers, and its places with and without a
-// project, kept in step with the string. Pure module.
+// project, kept in step with the string. Also the change of the string itself, which refills all that is derived from
+// it. Pure module apart from the plant it changes.
 
 import { SIZE, VALUE_STRIDE } from './slots.mjs';
-import { isAlive } from './string.mjs';
+import { indexShoots, isAlive } from './string.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
+/** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
 /** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 /** @typedef {import('./species.mjs').Leaf} Leaf */
 /** @typedef {import('./species.mjs').Flower} Flower */
@@ -183,6 +185,27 @@ export function indexPlant(plant) {
   idle.length = waiting;
   index.refusedBy = null;
   index.appended = false;
+}
+
+/**
+ * Sets the plant's string and refills what is derived from it.
+ * @param {Plant} plant changed in place
+ * @param {PlantSymbol[]} symbols
+ */
+export function rewrite(plant, symbols) {
+  plant.symbols = symbols;
+  indexShoots(symbols, plant.shoots);
+  let count = 0;
+  let flowerCount = 0;
+  for (const shoot of plant.shoots) {
+    for (const leaf of shoot.leaves) plant.leaves[count++] = leaf;
+    if (plant.flowering) for (const flower of shoot.flowers) plant.flowers[flowerCount++] = flower;
+  }
+  plant.leaves.length = count;
+  if (plant.flowering) plant.flowers.length = flowerCount;
+  if (plant.stemmed) plant.pieces = symbols.filter(({ kind }) => kind === 'T');
+  indexPlant(plant);
+  plant.poseStale = true;
 }
 
 /**

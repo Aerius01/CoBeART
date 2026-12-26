@@ -1,6 +1,6 @@
 // The rest of a settled plant (GM38): what its last full decision saw, the quick check whether that still holds, and
-// the turn without a decision. The light is handed in: plant.mjs reads what the leaves catch and keeps the map up to
-// date, and this module only looks at the shade the map holds.
+// the turn without a decision. The light is handed in: plant-light.mjs reads what the leaves catch and keeps the map up
+// to date, and this module only looks at the shade the map holds.
 // Pure module apart from the plant it changes.
 
 import { BLADE_POINTS } from './blade.mjs';

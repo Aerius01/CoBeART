@@ -1,0 +1,207 @@
+// Where a plant's blades lie in the light map and what they catch there (GM7, GM8): those of its living leaves and
+// flowers, brought up to its age, and those its projects would have. It changes the light map and, in the plant, the
+// packed blades and what says that they are settled.
+
+import { MATURE_AGE } from './blade.mjs';
+import {
+  BLADE_STRIDE, bladeArea, caughtArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, placeBlade, placeFlower,
+  takenFromOwn,
+} from './light.mjs';
+import { GROWN, VALUE_STRIDE } from './slots.mjs';
+import { anyGrows, createStand, isRising, standOn } from './stems.mjs';
+import { isAlive } from './string.mjs';
+import { flowerOf, stemOf } from './species.mjs';
+
+/** @typedef {import('./species.mjs').Species} Species */
+/** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
+/** @typedef {import('./species.mjs').ShootSymbol} ShootSymbol */
+/** @typedef {import('./species.mjs').Leaf} Leaf */
+/** @typedef {import('./species.mjs').Flower} Flower */
+/** @typedef {import('./species.mjs').Stem} Stem */
+/** @typedef {import('./species.mjs').Project} Project */
+/** @typedef {import('./light.mjs').Blades} Blades */
+/** @typedef {import('./plant.mjs').Plant} Plant */
+/** @typedef {import('./plant.mjs').Surroundings} Surroundings */
+
+// What readLight read last, in fully lit full-size leaves, for each living leaf by its entry in the plant's index.
+/** The light it catches now. */
+export let caught = new Float64Array(64);
+/** The light it would catch full grown. */
+export let potential = new Float64Array(64);
+
+// Scratch, which carries nothing from one call to the next.
+const stand = createStand();
+/** A leaf's blade where it will lie full grown. */
+const grownBlade = new Int32Array(BLADE_STRIDE);
+
+function reserveScratch(count) {
+  if (count <= caught.length) return;
+  caught = new Float64Array(2 * count);
+  potential = new Float64Array(2 * count);
+}
+
+/**
+ * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around its `own` filled with the plant's blades
+ * @param {Blades} blades
+ * @param {number} at
+ * @returns {number} light in full-size leaves that a blade not yet in the map would add to the plant
+ */
+export const addedLight = ({ map, own, place }, blades, at) =>
+  (caughtArea(map, blades, at, false) - takenFromOwn(own, map, blades, at)) / fullLeafArea(place.mmPerModelMetre);
+
+/**
+ * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around as for addedLight
+ * @param {Blades} blades
+ * @param {number} at
+ * @returns {number} light in full-size leaves that the plant's own leaves would lose to a blade not yet in the map
+ */
+export const takenLight = ({ map, own, place }, blades, at) =>
+  takenFromOwn(own, map, blades, at) / fullLeafArea(place.mmPerModelMetre);
+
+/**
+ * Writes the blade of a leaf or flower as it will lie once it and every stem piece below it are full grown.
+ * @param {Species} species
+ * @param {Pick<Surroundings, 'map' | 'place'>} around
+ * @param {ShootSymbol} shoot
+ * @param {Stem | null} below
+ * @param {Leaf | Flower} organ
+ * @param {number} enclosing_m of a leaf
+ * @param {Blades} blades
+ * @param {number} at
+ */
+export function placeGrown(species, { map, place }, shoot, below, organ, enclosing_m, blades, at) {
+  const on = below === null ? shoot : standOn(shoot, below, Infinity, stemOf(species).elongation_age, stand);
+  if (organ.kind === 'F') placeFlower(map, place, on, organ, flowerOf(species), Infinity, blades, at);
+  else placeBlade(map, place, on, organ, MATURE_AGE, enclosing_m, blades, at);
+}
+
+/**
+ * Writes the blade of an option of `place`: of the leaf or flower it builds, or of the one its stem piece is for.
+ * @param {Species} species
+ * @param {Pick<Surroundings, 'map' | 'place'>} around
+ * @param {SpeciesSymbol} place
+ * @param {Pick<Project, 'shoot' | 'organ' | 'enclosing_m' | 'piece'>} option
+ * @param {Blades} blades
+ * @param {number} at
+ */
+export function placeOption(species, around, place, { shoot, organ, enclosing_m, piece }, blades, at) {
+  placeGrown(species, around, shoot, piece ?? place.below, organ, enclosing_m, blades, at);
+}
+
+/** Moves the disc of a living flower in the light map to where it is now, and notes whether it still changes. */
+function updateFlower(plant, species, { map, place }, shoot, flower, elongationAge) {
+  const { blades, clock } = plant;
+  const organ = flowerOf(species);
+  const at = flower.slot * BLADE_STRIDE;
+  const age = clock - flower.birth;
+  enterBlade(map, blades, at, -1);
+  placeFlower(map, place, standOn(shoot, flower.below, clock, elongationAge, stand), flower, organ, age, blades, at);
+  enterBlade(map, blades, at, 1);
+  flower.settled = age >= organ.opening_age && !isRising(flower.below, clock, elongationAge);
+  if (!flower.settled) plant.settled = false;
+}
+
+/**
+ * Brings the plant's blades in the light map up to its age, and all of them and those of its projects to its size and
+ * its species' shapes if one of these has changed. Without a step in between, a second call changes nothing.
+ */
+function updateBlades(plant, species, around) {
+  const { map, place } = around;
+  const { flowering, stemmed, clock } = plant;
+  const moved = plant.mmPerModelMetre !== place.mmPerModelMetre ||
+    ((flowering || stemmed) && plant.shapes !== species.organs);
+  if (plant.settled && !moved) return;
+  const elongationAge = stemmed ? stemOf(species).elongation_age : 0;
+  plant.settled = !anyGrows(plant.pieces, clock, elongationAge);
+  const { blades } = plant;
+  for (const { symbol: shoot, leaves, flowers } of plant.shoots) {
+    for (const leaf of leaves) {
+      if (!isAlive(leaf) || (leaf.settled && !moved)) continue;
+      const { slot, enclosing_m: enclosing, below } = leaf;
+      const on = standOn(shoot, below, clock, elongationAge, stand);
+      const grown = slot * VALUE_STRIDE + GROWN;
+      const at = slot * BLADE_STRIDE;
+      enterBlade(map, blades, at, -1);
+      if (plant.values[grown] === 0 || moved) {
+        placeBlade(map, place, on, leaf, MATURE_AGE, enclosing, blades, at);
+        plant.values[grown] = bladeArea(blades, at);
+      }
+      const age = Math.min(MATURE_AGE, clock - leaf.birth);
+      placeBlade(map, place, on, leaf, age, enclosing, blades, at);
+      enterBlade(map, blades, at, 1);
+      leaf.settled = age === MATURE_AGE && !isRising(below, clock, elongationAge);
+      if (!leaf.settled) plant.settled = false;
+    }
+    if (!flowering) continue;
+    for (const flower of flowers) {
+      if (!isAlive(flower) || (flower.settled && !moved)) continue;
+      updateFlower(plant, species, around, shoot, flower, elongationAge);
+    }
+  }
+  if (!moved) return;
+  const { projects, flowerProjects, stemProjects } = plant.index;
+  for (const list of [projects, flowerProjects, stemProjects]) {
+    for (const project of list) {
+      placeOption(species, around, project.place, project, blades, project.slot * BLADE_STRIDE);
+    }
+  }
+  plant.mmPerModelMetre = place.mmPerModelMetre;
+  if (flowering || stemmed) plant.shapes = species.organs;
+}
+
+/**
+ * Reads into `potential` what the leaves on stem pieces that may still move would catch where they will stand full
+ * grown, among the other blades as they are.
+ */
+function readRisen(plant, species, around) {
+  const { map, place } = around;
+  const { blades } = plant;
+  let k = 0;
+  for (const { symbol: shoot, leaves } of plant.shoots) {
+    for (const leaf of leaves) {
+      if (!isAlive(leaf)) continue;
+      const entry = k++;
+      const at = leaf.slot * BLADE_STRIDE;
+      // A leaf just built has no blade yet and counts for nothing.
+      if (leaf.below === null || leaf.settled || bladeArea(blades, at) === 0) continue;
+      placeGrown(species, around, shoot, leaf.below, leaf, leaf.enclosing_m, grownBlade, 0);
+      enterBlade(map, blades, at, -1);
+      potential[entry] = caughtArea(map, grownBlade, 0, false) / fullLeafArea(place.mmPerModelMetre);
+      enterBlade(map, blades, at, 1);
+    }
+  }
+}
+
+/**
+ * Enters the living leaves into `own` and reads into `caught` and `potential` what each catches.
+ * @param {Plant} plant
+ * @param {Species} species
+ * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around
+ */
+export function readLight(plant, species, around) {
+  const { map, own, place } = around;
+  const { blades, values, index: { slots } } = plant;
+  const count = slots.length;
+  reserveScratch(count);
+  fillOwn(own, map, blades, slots);
+  caughtByOwn(own, count, place.mmPerModelMetre, caught);
+  for (let k = 0; k < count; k++) potential[k] = caught[k];
+  if (plant.settled) return;
+  for (let k = 0; k < count; k++) {
+    const area = bladeArea(blades, slots[k] * BLADE_STRIDE);
+    if (area > 0) potential[k] *= values[slots[k] * VALUE_STRIDE + GROWN] / area;
+  }
+  if (plant.stemmed) readRisen(plant, species, around);
+}
+
+/**
+ * The light part of a step, alone: updates the plant's blades in the light map and reads what they catch. A step
+ * right after it finds the light as it would have without it.
+ * @param {Plant} plant
+ * @param {Species} species
+ * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around
+ */
+export function refreshLight(plant, species, around) {
+  updateBlades(plant, species, around);
+  readLight(plant, species, around);
+}

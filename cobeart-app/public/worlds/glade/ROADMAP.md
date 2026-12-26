@@ -76,6 +76,9 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
 - **GF24 A site never grows again what it has lost** (the user). Leaf and flower count as one type here, a stem piece as the other. So a piece that lost its leaf grows no other leaf or flower at that site, but may still grow a further piece or a branch, which can carry one; where a piece was dropped, no new piece grows. This needs no memory: building uses a place up for good, and the other places of a piece belong to the piece and outlive its leaf or flower. On a shoot without pieces, as in the grass, the places after a leaf still go with it (GM13).
 - **GF25 A place with several options keeps all of them open and values each; the first payment decides,** and the others are given up. With the choice fixed at the first offer, a tip could wait for ever on a leaf that no longer pays and never flower.
 
+**Look (the user, 2026-12-26)**
+- **GF26 Each flower is turned and tilted at random within a set tolerance,** so that plants look individual; in the photo no two face the same way. The species draws both with the plant's own randomness, and a slider sets the largest tilt. Drawn from Phase 2 on.
+
 ## Values and reference numbers
 
 Measured on 2026-12-26 on the grass with its seeds turned off, taking away what a plant holds above 95% of its store:
@@ -167,6 +170,7 @@ At the end of this phase the flowering species lives in the simulation and on th
 - **For its grill:** branching, a project the user wants this species to have (when a stem may branch, at which angles, how a branch competes with a longer stem), and the look of the whole plant, few long stems or bushy.
 - **To check, from GF8:** over a wide range of flower and seed prices no lone, watered plant blooms with fewer than about 4 leaves, and every one blooms within its life. Seedlings under a dense canopy may stay without flowers.
 - **Renderer records** for stems and flowers, in a layout of their own; the leaf layout stays (moved here from Phase 1).
+- **Tilt of a flower** (GF26): a new field of `F` with its slider. The light map takes a flower as level; decide whether the tilt counts there too (at 30 degrees a disc shows 13% less area from above).
 - **`dev/plant.html`** shows the species, its need to reproduce, and what a flower is worth.
 
 **For the user at the gate:** single plants on the plant page, in both modes. Structure and number of flowers are the question, not looks.

@@ -319,6 +319,7 @@ Interfaces settled by the orchestrator:
 
 - **Result of 2.7** (40 plants, standing / walking): 26.9 / 25.9 leaves, 12.3 / 12.8 flowers, 4.5 / 4.3 stems of which 1.2 / 1.4 without a flower, 3.7 / 4.5 flowers per blooming stem, top 21 / 22 cm on average and 26 / 30 at most, first bloom 4.3 / 2.1 s. Meadow step 3.0 / 8.2 ms, slowest 5 s 8.0 / 11.2 ms. Left of leaves / flowers: standing 92 / 68% after 1 s without water, 86 / 44% after 1.5 s; walking 69 / 48% after 1 s, dead at 1.5 s.
 - **Left as it is (the user, 2026-12-26; see Deferred):** a stem that loses all its flowers in a drought never blooms again, as its bare end is dropped with its tip (GF24); `memory_s` 30 instead of 15 makes that rare up to 1.5 s without water (18 of 132 stems), not from 2 s on (90 of 132).
+- **Open for Phase 4, from the review:** a seed keeps the cost of its first payment, and the first leaf of a stock seedling follows the slider `leaf_mm`. Where that is raised while a cheap seed is under way (`seed_store` below about 0.49), `createPlant` refuses the seedling and the glade stops with an error. Out of reach until the world sows the stock; then `sow` should count such a seed as lost, with its energy booked.
 - **Open for Phase 4:** plants with much less light stay tufts without flowers (at half the leaf income 14 of 20 standing, 16 of 20 walking), against GF8. The sweep of prices in `glade-species-stock.test.js` was narrowed for it (income x0.9 instead of x0.5, `rate_base` x0.3 and x0.7 instead of x0.3 and x3).
 
 ## Phase 3: Shapes and drawing

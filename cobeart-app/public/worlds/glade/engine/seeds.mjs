@@ -6,7 +6,7 @@
 
 import { upkeepOf } from './needs.mjs';
 import { FIRST_UNIT_WORTH } from './roots.mjs';
-import { flowerOf, stemOf } from './species.mjs';
+import { flowerOf, reproduces, stemOf } from './species.mjs';
 import { PAID, SIZE, VALUE_STRIDE, closeProject, openOwnProject } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -54,10 +54,8 @@ export const spareForSeeds = (plant, species, upkeep = upkeepOf(plant, species))
  * @param {Species} species
  */
 export function startSeed(plant, species) {
-  const { reproduction, seeds } = species;
-  if (reproduction === undefined ? seeds.worth === 0 : plant.seed === null && openFlowerSize(plant, species) === 0) {
-    return;
-  }
+  if (!reproduces(species) && species.seeds.worth === 0) return;
+  if (reproduces(species) && plant.seed === null && openFlowerSize(plant, species) === 0) return;
   plant.seed = openOwnProject(plant, plant.seed, 'seed', seedCostOf(species));
 }
 
@@ -70,6 +68,12 @@ export function hasRipeSeed({ seed, values }) {
   const o = seed.slot * VALUE_STRIDE;
   return values[o + PAID] === values[o + SIZE];
 }
+
+/**
+ * @param {Plant} plant
+ * @returns {number} energy paid into its seed; 0 without one
+ */
+export const paidForSeed = ({ seed, values }) => (seed === null ? 0 : values[seed.slot * VALUE_STRIDE + PAID]);
 
 /**
  * Why the plant would pay nothing for a seed now.

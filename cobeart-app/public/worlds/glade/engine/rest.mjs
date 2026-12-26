@@ -4,14 +4,15 @@
 // Pure module apart from the plant it changes.
 
 import { BLADE_POINTS } from './blade.mjs';
+import { hasFaded } from './fading.mjs';
 import { SHADE_PER_LAI, boundTiles, changedSince, shadeSum } from './light.mjs';
 import {
   demand, energyPrice, fullWater, inflowAfter, paysPhoto, steadyWater, upkeepOf, waterPrice,
 } from './needs.mjs';
-import { hasFaded } from './losses.mjs';
 import { paySeed } from './projects.mjs';
 import { startSeed } from './seeds.mjs';
 import { SIZE, VALUE_STRIDE } from './slots.mjs';
+import { reproduces } from './species.mjs';
 import { updateUsual } from './usual.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -47,10 +48,7 @@ const DRINK_TOLERANCE = 1e-6;
  *   leaves and the flowers the plant has or has begun, and those stay as long as it rests
  * @property {number} projectShade shadeSum of the leaves and flowers its places could build, all options included, and
  *   of those its stem options are for. What a flower would take from the plant's leaves changes with the light those
- *   get, which `leafShade` watches. A stem piece with nothing living on it has no watch of its own: only an option
- *   worth paying keeps one that uses water or energy or gives energy back, and then no plant rests. A store held above
- *   a lowered `store_max` takes nothing back, so there a resting plant may keep one that uses nothing and for which
- *   nothing pays any more. This is accepted
+ *   get, which `leafShade` watches. No plant rests that has a stem piece with nothing living on it
  * @property {import('./light.mjs').TileBox} tiles where all of these lie in the light map
  * @property {number} lightSeen `changes` of the light map when the sums were last found to hold
  * @property {number} fullWater what its leaves, flowers and stem pieces could use, as fullWater of needs.mjs. This,
@@ -78,7 +76,7 @@ export const createRestMemo = () => ({
 });
 
 /** Water per s a resting plant uses while its leaves make `income` per s. */
-const needAt = ({ steadyWater: steady, photoWater, waterPerEnergy, paying }, income) =>
+const waterUseAt = ({ steadyWater: steady, photoWater, waterPerEnergy, paying }, income) =>
   steady + Math.min(photoWater, (income * waterPerEnergy) / paying);
 
 /**
@@ -150,7 +148,7 @@ export function remember(plant, species, { map, supply, supplyOneMore }, prices,
   memo.income = income;
   memo.photoWater = most;
   memo.waterPerEnergy = waterPerEnergy;
-  memo.need = needAt(memo, upkeep);
+  memo.need = waterUseAt(memo, upkeep);
   memo.dropRoom = dropRoom;
   memo.waterValue = prices.water.value;
   memo.energyValue = prices.energy.value;
@@ -196,6 +194,17 @@ function shadeHolds(plant, map) {
   return true;
 }
 
+/** Whether a plant without the need to reproduce has a nearly full store and the seed of its last full decision. */
+const isFull = ({ energy, seed, rest: memo }, { energy: { store_max: most } }) =>
+  memo.seed === seed && energy >= REST_STORE_SHARE * most;
+
+/**
+ * Whether one with it has nothing to remove or drop: nothing has faded, which goes in a full step as places may be left
+ * to see another newest rank, and the store has too little room for what comes back of an organ.
+ */
+const keepsAll = (plant, species, dt) =>
+  !(plant.restless && hasFaded(plant, species)) && roomAt(plant, species, dt) <= plant.rest.dropRoom;
+
 /**
  * The quick check of a turn: whether nothing calls for a decision. The store is nearly full, the plant got its water,
  * the ground could supply its flowers, stem pieces and leaves in full photosynthesis, and species, size,
@@ -215,25 +224,22 @@ export function rests(plant, species, around, dt) {
   const memo = plant.rest;
   if (memo.species !== species || memo.extinction !== map.extinction ||
       place.mmPerModelMetre !== plant.mmPerModelMetre || supply < memo.fullWater) return false;
-  const seeds = species.reproduction !== undefined;
-  // What has faded goes in a full step, as places may be left to see another newest rank.
-  if (seeds && plant.restless && hasFaded(plant, species)) return false;
-  if (!seeds && (memo.seed !== plant.seed || plant.energy < REST_STORE_SHARE * species.energy.store_max)) return false;
-  if (seeds && roomAt(plant, species, dt) > memo.dropRoom) return false;
+  const blooms = reproduces(species);
+  if (!(blooms ? keepsAll(plant, species, dt) : isFull(plant, species))) return false;
   // It may have asked for less than it now uses, when its reserve was full.
-  const used = (seeds ? needAt(memo, incomeAt(plant, species, dt)) : memo.need) * dt;
+  const used = (blooms ? waterUseAt(memo, incomeAt(plant, species, dt)) : memo.need) * dt;
   if (water < Math.min(demand(plant, species, dt), used) * (1 - DRINK_TOLERANCE) || plant.water + water < used) {
     return false;
   }
   return !waterWorthMoved(plant, species, around, dt) &&
-    !energyWorthMoved(plant, species, seeds ? plant.income : memo.upkeep) && shadeHolds(plant, map);
+    !energyWorthMoved(plant, species, blooms ? plant.income : memo.upkeep) && shadeHolds(plant, map);
 }
 
 /** What else a plant with the need to reproduce does at rest: it fills its store, pays for its seeds and remembers. */
 function restInBloom(plant, species, dt, books) {
   const { rest: memo, index: { flowerSize } } = plant;
   plant.income = incomeAt(plant, species, dt);
-  plant.need = needAt(memo, plant.income);
+  plant.need = waterUseAt(memo, plant.income);
   books.energyMade = plant.income * dt;
   plant.energy += books.energyMade - books.energyUsed;
   updateUsual(plant, species, dt);
@@ -252,11 +258,13 @@ export function rest(plant, { water }, dt, books) {
   const { species, need, upkeep } = plant.rest;
   plant.inflow = inflowAfter(plant, water, dt);
   books.energyUsed = upkeep * dt;
-  if (species.reproduction === undefined) {
+  if (reproduces(species)) {
+    restInBloom(plant, species, dt, books);
+  } else {
     plant.need = need;
     plant.income = upkeep;
     books.energyMade = books.energyUsed;
-  } else restInBloom(plant, species, dt, books);
+  }
   books.waterUsed = plant.need * dt;
   plant.water += water - books.waterUsed;
 }

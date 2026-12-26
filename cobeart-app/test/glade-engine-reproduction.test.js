@@ -31,8 +31,6 @@ function putFlower(engine, { species, plant }, aside = 0.3, size = 1) {
   engine.buildAt(plant, [{ place, symbols: [...bloomAt(aside, size), X], cost: size * species.organs.flower.cost }]);
   return plant.flowers.at(-1);
 }
-const seedPaid = (engine, plant) => (plant.seed === null ? 0 :
-  plant.values[plant.seed.slot * engine.VALUE_STRIDE + engine.PAID]);
 
 test('the need falls with the flowers a plant has for its leaves, by independent numbers', async () => {
   const engine = await loadEngine();
@@ -214,7 +212,7 @@ test('seeds are paid only while a flower is open, no faster than flowers can mak
     const random = seededRandom(5);
     const seen = { paid: 0, held: 0, closed: 0, limited: 0, scarce: 0 };
     for (let life = 0; life < 40; life++) {
-      const species = life % 2 ? randomSettings(random) : stemmedSettings(random, false);
+      const species = life % 2 ? randomSettings(random) : stemmedSettings(random);
       const { reproduction: { seed_rate: rate }, decisions: { horizon_s: horizon } } = species;
       const plant = engine.createPlant(species, life);
       const bed = createBed(engine, species, { widens: true });
@@ -225,7 +223,7 @@ test('seeds are paid only while a flower is open, no faster than flowers can mak
       for (const result of liveThrough(engine, plant, species, bed)) {
         const what = `life ${life} at ${plant.time}`;
         checkBooks(engine, plant, before, result, result.water, what);
-        const paid = seedPaid(engine, plant) - paidBefore;
+        const paid = engine.paidForSeed(plant) - paidBefore;
         if (plant.dead) break;
         const open = plant.flowers.filter(({ death, birth }) => death === null &&
           plant.clock - birth >= species.organs.flower.opening_age).reduce((sum, { size }) => sum + size, 0);
@@ -246,7 +244,7 @@ test('seeds are paid only while a flower is open, no faster than flowers can mak
         }
         if (plant.seed !== null && open === 0 && paidBefore > 0) seen.held++;
         if (engine.hasRipeSeed(plant)) engine.releaseSeed(plant);
-        paidBefore = seedPaid(engine, plant);
+        paidBefore = engine.paidForSeed(plant);
         before = { ...held(engine, plant), time: plant.time };
       }
     }
@@ -337,12 +335,12 @@ test('a plant that paid for seeds and then loses all its light does not fall sho
       const bed = createBed(engine, species, { widens: true });
       let paid = 0;
       for (let k = 0; k < 240; k++) {
-        const before = seedPaid(engine, plant);
+        const before = engine.paidForSeed(plant);
         // Hardly more than the upkeep it keeps, once it has made energy in this turn.
         const kept = engine.upkeepOf(plant, species) * species.decisions.horizon_s;
         if (k > 60) plant.energy = Math.max(0, Math.min(plant.energy, kept + 0.1 - plant.income * DT));
         feed(engine, plant, species, bed);
-        paid = seedPaid(engine, plant) - before;
+        paid = engine.paidForSeed(plant) - before;
         if (engine.hasRipeSeed(plant)) engine.releaseSeed(plant);
         if (k > 60 && paid > 0 && engine.spareForSeeds(plant, species) === 0) break;
       }
@@ -403,16 +401,16 @@ test('a started seed keeps what was paid while no flower is open', async () => {
   const sown = sownWith(engine, { values: { seedEnergy: 4, recover: 1 } });
   const { species, plant, bed } = sown;
   putFlower(engine, sown);
-  for (let k = 0; seedPaid(engine, plant) === 0; k++) {
+  for (let k = 0; engine.paidForSeed(plant) === 0; k++) {
     assert.ok(k < 60);
     plant.energy = 15;
     feed(engine, plant, species, bed);
   }
-  const paid = seedPaid(engine, plant);
+  const paid = engine.paidForSeed(plant);
   // As if it had only just begun to open.
   const later = { ...species, organs: { ...species.organs, flower: { ...species.organs.flower, opening_age: 1e6 } } };
   for (let k = 0; k < 20; k++) feed(engine, plant, later, bed);
-  assert.equal(seedPaid(engine, plant), paid);
+  assert.equal(engine.paidForSeed(plant), paid);
 });
 
 test('a resting plant decides when the light of its flower or of a flower it could build changes', async () => {

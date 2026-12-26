@@ -219,7 +219,7 @@ function openPlace(plant, species, around, place, shoot, offer) {
 /**
  * Opens the root project and the seed if none is, gives an unpaid one its present cost, and starts the projects of
  * every idle place that offers some. The other places refuse until the string or the species changes, or until a leaf
- * or flower goes where that can lower the newest rank a rule sees (removeFaded of losses.mjs).
+ * or flower goes where that can lower the newest rank a rule sees (removeFaded of fading.mjs).
  * @param {Plant} plant changed in place
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades

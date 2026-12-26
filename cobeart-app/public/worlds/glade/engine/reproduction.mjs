@@ -47,6 +47,17 @@ export function needToBloom({ index: { leafArea } }, { reproduction }, others) {
   return needAt((reproduction.seed_rate * others) / (reproduction.wish * leafArea), reproduction);
 }
 
+/**
+ * The same for the flower an open option would build or is for.
+ * @param {Plant} plant
+ * @param {Species} species with `reproduction`
+ * @param {Project} project
+ * @param {number} bloom bloomSize of the plant, in which a flower it has begun counts already
+ * @returns {number}
+ */
+export const needForOption = (plant, species, project, bloom) =>
+  needToBloom(plant, species, isBegun(plant, project) ? bloom - project.serves.size : bloom);
+
 /** Energy per s a flower of size 1 uses for its upkeep and its seeds. */
 const usedBy = (species) =>
   flowerOf(species).flows.upkeep + species.reproduction.seed_rate * seedCostOf(species);

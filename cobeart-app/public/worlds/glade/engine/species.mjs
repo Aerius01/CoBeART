@@ -83,8 +83,8 @@ export const DROPPED_LAST = 3;
 
 /**
  * A piece of stem. What follows it on its shoot starts at its end. The species gives the fields up to `size`, the
- * others are the engine's. It lives until the plant drops it (GF23), until it has withered in a shortage and nothing
- * living stands on it any more (GF27), or until the plant dies.
+ * others are the engine's. It lives until the plant drops it (GF23), or until it has withered in a shortage and nothing
+ * living stands on it any more (GF27).
  * @typedef {object} Stem
  * @property {'T'} kind
  * @property {number} length_m full length, above 0
@@ -193,7 +193,7 @@ export const DROPPED_LAST = 3;
  * @typedef {object} StemOrgan
  * @property {number} cost energy
  * @property {import('./economy.mjs').OrganFlows} flows
- * @property {number} fade_s seconds a withered piece takes to fade, or one whose plant died
+ * @property {number} fade_s seconds a withered piece takes to fade
  * @property {number} elongation_age in phyllochrons, at which it has its full length
  */
 
@@ -211,7 +211,7 @@ export const DROPPED_LAST = 3;
  *   starts with, the area of the leaf its axiom produces and, if it produces stem pieces, their summed size. Both are
  *   the same for every seed, so that a seed has a price before its plant exists
  * @property {Seeds} seeds
- * @property {Reproduction} [reproduction] of a species with flowers, and only of such a one
+ * @property {Reproduction} [reproduction] of a species with flowers, and only of such a one; stem pieces need it too
  * @property {Decisions} decisions
  * @property {{leaf: LeafOrgan, flower?: FlowerOrgan, stem?: StemOrgan}} organs
  * @property {(draw: () => number) => Build} axiom
@@ -313,8 +313,9 @@ const SHAPE = {
       cost: positive, flows: { water: positive, upkeep: atLeast0 }, fade_s: positive, radius_m: positive,
       opening_age: positive,
     },
+    // Uses water for the same reason, as a plant can live by its stem pieces alone.
     stem: {
-      cost: positive, flows: { water: atLeast0, upkeep: atLeast0 }, fade_s: positive, elongation_age: positive,
+      cost: positive, flows: { water: positive, upkeep: atLeast0 }, fade_s: positive, elongation_age: positive,
     },
   },
   axiom: 'function',
@@ -326,12 +327,25 @@ const OPTIONAL_FIELDS = ['organs.flower', 'organs.stem', 'seedling.stem_size', '
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const show = (value) => (typeof value === 'number' ? String(value) : JSON.stringify(value) ?? String(value));
 
+/**
+ * Whether the plants of a species live by the need to reproduce, their only goal (GF5): that gives flowers and leaves
+ * their worth, by which a plant spends, drops and pays for seeds. The others, the grass, live by the rules of the GM
+ * roadmap until Phase 5 gives them `reproduction` too; then this question goes, and all code for a no.
+ * @param {Species} species
+ * @returns {boolean}
+ */
+export const reproduces = ({ reproduction }) => reproduction !== undefined;
+
 /** Calls `fail` where `reproduction` does not fit the rest of the species. */
 function checkReproduction({ reproduction, seeds, organs: { flower, stem } }, fail) {
   if (reproduction === undefined) {
     if (flower !== undefined) {
       fail('reproduction', 'is missing, but the species has organs.flower, whose worth comes from it; add it or ' +
         'remove organs.flower');
+    }
+    if (stem !== undefined) {
+      fail('reproduction', 'is missing, but the species has organs.stem, whose pieces are kept and served by the ' +
+        'worth that comes from it; add it, with organs.flower, or remove organs.stem');
     }
     if (seeds.worth === undefined) fail('seeds.worth', 'is missing; add it, or give the species reproduction');
     return;
@@ -343,10 +357,6 @@ function checkReproduction({ reproduction, seeds, organs: { flower, stem } }, fa
   if (seeds.worth !== undefined) {
     fail('seeds.worth', `is ${seeds.worth}, but seeds of a species with reproduction have no worth of their own; ` +
       'remove it');
-  }
-  if (stem !== undefined && !(stem.flows.water > 0)) {
-    fail('organs.stem.flows.water', `is ${stem.flows.water}; give a finite number above 0, as the species has ` +
-      'reproduction');
   }
 }
 

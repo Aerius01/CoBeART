@@ -147,19 +147,18 @@ export function barePieces({ pieces, index }) {
 /**
  * @param {Plant} plant
  * @returns {boolean} whether it has the need to reproduce and so serves its organs by worth (GF11): then any of them
- *   can wither and end before an older one. In any other plant those of a shoot end from the oldest on
+ *   can wither and end before an older one. In any other plant those of a shoot end from the oldest on. False until
+ *   its first decision, which gives it its usual prices; before that it loses nothing
  */
 export const livesByWorth = ({ usual }) => usual !== null;
 
 /**
  * @param {Plant} plant
- * @returns {boolean} whether it lives, by its index: a leaf or flower does or, where stem pieces can wither, one of
- *   these (GF36). `plant.dead` keeps the answer
+ * @returns {boolean} whether it lives, by its index: a leaf, flower or stem piece does (GF36). `plant.dead` keeps the
+ *   answer
  */
-export const isLivingPlant = (plant) => {
-  const { leaves, flowers, stemSize } = plant.index;
-  return leaves.length + flowers.length > 0 || (stemSize > 0 && livesByWorth(plant));
-};
+export const isLivingPlant = ({ index: { leaves, flowers, stemSize } }) =>
+  leaves.length + flowers.length > 0 || stemSize > 0;
 
 /**
  * Refills the whole index, after which every idle place is asked again.

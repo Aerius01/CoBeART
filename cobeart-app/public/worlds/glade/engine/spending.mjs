@@ -3,11 +3,12 @@
 // bear a missing upkeep alike; a plant with the need to reproduce serves its organs by worth (GF11, serving.mjs).
 // Pure module apart from the plant it changes. losses.mjs lets wilt what missed something.
 
-import { paysPhoto, steadyWater, stemWater, upkeepOf } from './needs.mjs';
+import { SHARE_TOLERANCE } from './economy.mjs';
+import { paysPhoto, steadyWater, upkeepOf } from './needs.mjs';
 import { caught, potential } from './plant-light.mjs';
 import { orderByWorth, organAt } from './serving.mjs';
 import { SIZE, VALUE_STRIDE } from './slots.mjs';
-import { SHARE_TOLERANCE } from './projects.mjs';
+import { reproduces } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./economy.mjs').Prices} Prices */
@@ -32,13 +33,6 @@ function reserveScratch(count) {
 /** The share of `need` that `paid` leaves missing. */
 const shareMissed = (need, paid) => (need - paid > SHARE_TOLERANCE * need ? (need - paid) / need : 0);
 
-/** Pays the water of the stem pieces, as far as it goes. Those of a species without `reproduction` do not wilt. */
-function payStemWater(plant, species, dt, books) {
-  const paid = Math.min(stemWater(plant, species) * dt, plant.water);
-  plant.water -= paid;
-  books.waterUsed += paid;
-}
-
 /**
  * Pays the water every leaf always needs, the youngest first, and notes what each missed.
  * @param {Plant} plant changed in place
@@ -51,7 +45,6 @@ export function payWater(plant, species, dt, books) {
   const { values, index: { slots, youngest } } = plant;
   const { water } = species.organs.leaf.flows;
   reserveScratch(youngest.length);
-  if (plant.stemmed) payStemWater(plant, species, dt, books);
   let short = false;
   for (const k of youngest) {
     const need = water * values[slots[k] * VALUE_STRIDE + SIZE] * dt;
@@ -88,7 +81,7 @@ export function photosynthesize(plant, species, prices, order, dt, books) {
     if (!paysPhoto(prices, flows, potential[k], extra)) continue;
     let energy = flows.income * caught[k] * dt;
     if (made + energy > room) {
-      if (species.reproduction === undefined || made >= room) continue;
+      if (!reproduces(species) || made >= room) continue;
       extra *= (room - made) / energy;
       energy = room - made;
     }
@@ -163,7 +156,7 @@ export function spendByWorth(plant, species, around, prices, dt, books) {
   const shortOfWater = shareMissed(water, Math.min(water, plant.water)) > 0;
   // Those that photosynthesize next draw on the same store.
   const dry = plant.water < water + species.organs.leaf.flows.photoWater * leafArea * dt * (1 - SHARE_TOLERANCE);
-  const order = shortOfWater || dry ? orderByWorth(plant, species, around, true) : youngest;
+  const order = shortOfWater || dry ? orderByWorth(plant, species, around, 'water') : youngest;
   const used = shortOfWater ? serve(plant, species, order, 'water', plant.water, missedWater, dt) :
     Math.min(water, plant.water);
   plant.water -= used;
@@ -176,7 +169,7 @@ export function spendByWorth(plant, species, around, prices, dt, books) {
     return shortOfWater;
   }
   const forRoots = Math.min(species.roots.upkeep * plant.units * dt, plant.energy);
-  const eaten = forRoots + serve(plant, species, orderByWorth(plant, species, around, false), 'upkeep',
+  const eaten = forRoots + serve(plant, species, orderByWorth(plant, species, around, 'upkeep'), 'upkeep',
     plant.energy - forRoots, missedEnergy, dt);
   plant.energy = Math.max(0, plant.energy - eaten);
   books.energyUsed += eaten;

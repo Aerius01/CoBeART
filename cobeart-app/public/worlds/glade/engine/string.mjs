@@ -27,18 +27,24 @@ const isSpeciesSymbol = ({ kind }) => !ENGINE_KINDS.includes(kind);
 export const isAlive = (organ) => organ.death === null;
 
 /**
- * @param {Shoot} shoot
- * @returns {boolean} whether a stem piece of its own lives
+ * Keeps in `array` only what `keeps` accepts, in order.
+ * @template T
+ * @param {T[]} array changed in place
+ * @param {(item: T) => boolean} keeps
  */
-export const hasLivingPiece = ({ pieces }) => pieces.some(isAlive);
+export function retain(array, keeps) {
+  let count = 0;
+  for (let i = 0; i < array.length; i++) if (keeps(array[i])) array[count++] = array[i];
+  array.length = count;
+}
 
 /**
  * @param {Shoot} shoot
  * @returns {boolean} whether it lives: a leaf, a flower or a stem piece of its own does (GF24). The places of any other
  *   shoot are lost
  */
-export const isLivingShoot = (shoot) =>
-  shoot.leaves.some(isAlive) || shoot.flowers.some(isAlive) || hasLivingPiece(shoot);
+export const isLivingShoot = ({ leaves, flowers, pieces }) =>
+  leaves.some(isAlive) || flowers.some(isAlive) || pieces.some(isAlive);
 
 /**
  * @param {Leaf[]} leaves of one shoot in birth order

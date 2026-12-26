@@ -177,14 +177,14 @@ const L = (size = 1) => ({ kind: 'L', size });
 
 /**
  * A species whose axiom is the given symbols, with the rules of makeSpecies, for hand-made cases. Leaves are written
- * as {size}; they are born in string order. It has stem pieces, whose size in the axiom the seedling states.
+ * as {size}; they are born in string order. The seedling states the size of the stem pieces among them, for which the
+ * species still needs addFlower and organs.stem.
  */
 function fixedSpecies(symbols, values = {}) {
   const species = makeSpecies(values);
   const sizeOf = (kind) => symbols.reduce((sum, s) => (s.kind === kind ? sum + s.size : sum), 0);
   species.seedling.leaf_area = sizeOf('L');
   if (sizeOf('T') > 0) species.seedling.stem_size = sizeOf('T');
-  species.organs.stem = { ...STEM };
   species.axiom = () => ({
     action: 'fixed',
     produce: (draw) => symbols.map((s) => (s.kind === 'L' ? leafSymbol(draw, 1, s.size) : s)),

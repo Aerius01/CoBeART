@@ -8,7 +8,7 @@ import {
   placeFlower, takenFromOwn, takenOnceMoved,
 } from './light.mjs';
 import { GROWN, VALUE_STRIDE } from './slots.mjs';
-import { anyGrows, createStand, isRising, shootOf, standOn } from './stems.mjs';
+import { anyGrows, createStand, elongationOf, isRising, shootOf, standOn } from './stems.mjs';
 import { isAlive } from './string.mjs';
 import { flowerOf, stemOf } from './species.mjs';
 
@@ -117,7 +117,7 @@ function updateBlades(plant, species, around) {
   const moved = plant.mmPerModelMetre !== place.mmPerModelMetre ||
     ((flowering || stemmed) && plant.shapes !== species.organs);
   if (plant.settled && !moved) return;
-  const elongationAge = stemmed ? stemOf(species).elongation_age : 0;
+  const elongationAge = elongationOf(plant, species);
   plant.settled = !anyGrows(plant.pieces, clock, elongationAge);
   const { blades } = plant;
   for (const { symbol: shoot, leaves, flowers } of plant.shoots) {

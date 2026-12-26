@@ -11,10 +11,9 @@ import { PLANT_CLOCK, PLANT_FLOATS } from '../render/organ/leaf-layout.mjs';
 import { openProjects } from '../engine/projects.mjs';
 import { nextFlower } from '../engine/reproduction.mjs';
 import { reachOf, uptakeOf } from '../engine/roots.mjs';
-import { hasRipeSeed, releaseSeed, seedWaitsFor } from '../engine/seeds.mjs';
+import { hasRipeSeed, paidForSeed, releaseSeed, seedWaitsFor } from '../engine/seeds.mjs';
 import { flowerOf } from '../engine/species.mjs';
 import { isAlive, isLivingShoot } from '../engine/string.mjs';
-import { PAID, VALUE_STRIDE } from '../engine/slots.mjs';
 import { PLANT_STEPS_PER_S } from '../sim/plants.mjs';
 import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
 import { STOCK_RATES, STOCK_VALUES, createStock, stockDefaults } from '../species/stock.mjs';
@@ -153,9 +152,6 @@ export function setShade(row, index) {
   }
   row.shade = index;
 }
-
-/** @returns {number} energy paid into the plant's seed, 0 without one */
-const paidForSeed = ({ seed, values }) => (seed === null ? 0 : values[seed.slot * VALUE_STRIDE + PAID]);
 
 /**
  * One engine step of an entry, with `supply` of the water it asks for and, per root unit, of what one takes. A seed

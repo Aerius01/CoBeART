@@ -45,8 +45,8 @@ const FAULTS = [
   ['organs.flower', { ...FLOWER, radius_m: 0 }, 'organs.flower.radius_m'],
   ['organs.flower', { ...FLOWER, opening_age: 0 }, 'organs.flower.opening_age'],
   ['organs.stem', {}, 'organs.stem.cost'], ['organs.stem', { ...STEM, cost: 0 }, 'organs.stem.cost'],
-  ['organs.stem', { ...STEM, flows: { water: 0, upkeep: -1 } }, 'organs.stem.flows.upkeep'],
-  ['organs.stem', { ...STEM, flows: { water: -1, upkeep: 0 } }, 'organs.stem.flows.water'],
+  ['organs.stem', { ...STEM, flows: { water: 1, upkeep: -1 } }, 'organs.stem.flows.upkeep'],
+  ['organs.stem', { ...STEM, flows: { water: 0, upkeep: 0 } }, 'organs.stem.flows.water'],
   ['organs.stem', { ...STEM, flows: { upkeep: 0 } }, 'organs.stem.flows.water'],
   ['organs.stem', { ...STEM, upkeep: 1 }, 'organs.stem.upkeep'],
   ['organs.stem', { ...STEM, fade_s: 0 }, 'organs.stem.fade_s'],
@@ -83,15 +83,13 @@ test('validateSpecies accepts the test species and names the species and field o
   assert.throws(() => validateSpecies(null), /species <unnamed>: definition/);
 });
 
-test('reproduction, flowers, the worth of seeds and the water of stems must fit each other', async () => {
+test('reproduction, flowers, stems and the worth of seeds must fit each other', async () => {
   const { validateSpecies, SpeciesError } = await loadEngine();
-  const stem = { ...STEM, flows: { ...STEM.flows, water: 0 } };
   assert.doesNotThrow(() => validateSpecies(makeFlowering()));
   const faults = [
     [(s) => { delete s.reproduction; }, /reproduction is missing, but .* has organs\.flower.*; add it or/],
     [(s) => { delete s.organs.flower; }, /reproduction is stated, but .* no organs\.flower.*; add that or/],
     [(s) => { s.seeds.worth = 0; }, /seeds\.worth is 0, but .*; remove it$/],
-    [(s) => { s.organs.stem = stem; }, /organs\.stem\.flows\.water is 0; give a finite number above 0/],
     ...['wish', 'steepness', 'seed_rate', 'memory_s'].map((key) => [
       (s) => { s.reproduction[key] = 0; }, new RegExp(`reproduction\\.${key} is 0; `)]),
     [(s) => { s.reproduction.offset = -1; }, /reproduction\.offset is -1; /],
@@ -107,10 +105,13 @@ test('reproduction, flowers, the worth of seeds and the water of stems must fit 
       return error instanceof SpeciesError;
     });
   }
-  // Without the need to reproduce a stem may use no water.
+  const stock = makeFlowering();
+  stock.organs.stem = STEM;
+  assert.doesNotThrow(() => validateSpecies(stock));
   const grassy = makeSpecies();
-  grassy.organs.stem = stem;
-  assert.doesNotThrow(() => validateSpecies(grassy));
+  grassy.organs.stem = STEM;
+  assert.throws(() => validateSpecies(grassy),
+    /species test grass: reproduction is missing, but .* has organs\.stem.*; add it, .* or remove organs\.stem$/);
 });
 
 test('a stated stem size without a stem organ is refused', async () => {

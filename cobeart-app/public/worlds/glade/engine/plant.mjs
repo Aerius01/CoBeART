@@ -1,6 +1,7 @@
 // A living plant: how it is made, and its step, which spends water and energy, decides and builds (GM1 to GM14). The
 // parts of a step that stand elsewhere: its blades and their light (plant-light.mjs), what it pays to stay alive
-// (spending.mjs), what it loses (losses.mjs), what it could build (options.mjs) and the paying of that (projects.mjs).
+// (spending.mjs), what it loses (losses.mjs) and how that fades (fading.mjs), what it could build (options.mjs) and the
+// paying of that (projects.mjs).
 // stepPlant changes the plant and the light map in place. Water is in the ground's unit, energy in full-size leaves.
 //
 // A glade holds far more plants than fit in the processor's cache, and chasing the objects of a leaf costs more than
@@ -11,12 +12,11 @@
 // next turns, for as long as what that decision saw still holds (GM38, rest.mjs).
 
 import { seedRng } from '../sim/rng.mjs';
-import {
-  ageOrgans, agePieces, dropByWorth, dropLeaves, dropPieces, keepsPieces, removeFaded, retire, wilt, wither,
-} from './losses.mjs';
+import { ageOrgans, agePieces, removeFaded } from './fading.mjs';
+import { dropByWorth, dropLeaves, dropPieces, retire, wilt, wither } from './losses.mjs';
 import { fullWater, inflowAfter, priceResources, upkeepOf } from './needs.mjs';
 import { drawFrom, startProjects } from './options.mjs';
-import { createIndex, livesByWorth, rewrite } from './plant-index.mjs';
+import { barePieces, createIndex, livesByWorth, rewrite } from './plant-index.mjs';
 import { caught, potential, readLight, refreshLight } from './plant-light.mjs';
 import { refreshHealth, snapshotPose } from './pose.mjs';
 import { invest, openProjects, paySeed, valueProjects } from './projects.mjs';
@@ -29,7 +29,7 @@ import {
 } from './spending.mjs';
 import { formatString, longestSheath } from './string.mjs';
 import {
-  ENGINE_KINDS, NOT_DROPPED, checkBuild, checkSeedling, checkSymbols, priceOf,
+  ENGINE_KINDS, NOT_DROPPED, checkBuild, checkSeedling, checkSymbols, priceOf, reproduces,
 } from './species.mjs';
 import { updateUsual } from './usual.mjs';
 
@@ -315,7 +315,7 @@ function live(plant, species, around, dt, books) {
   plant.inflow = inflowAfter(plant, around.water, dt);
   const prices = priceResources(plant, species, around.supply);
   plant.prices = prices;
-  const byWorth = species.reproduction !== undefined;
+  const byWorth = reproduces(species);
   let dropRoom = Infinity;
   if (byWorth) dropRoom = endureByWorth(plant, species, around, prices, dt, books);
   else endure(plant, species, around, prices, dt, books);
@@ -329,8 +329,8 @@ function live(plant, species, around, dt, books) {
   if (worthy) buildOrgans(plant, invest(plant, dt), books);
   if (byWorth) paySeed(plant, species, openFlowerSize(plant, species), upkeepOf(plant, species), dt);
   // Nothing built or paid but a seed. A resting plant with the need to reproduce pays for seeds too, and what it has
-  // lost goes on fading. Any other must have lost nothing lately.
-  const keeps = byWorth ? dropRoom > 0 && keepsPieces(plant, species, prices) : !plant.restless;
+  // lost goes on fading, but a bare stem piece is only waiting to be dropped. Any other must have lost nothing lately.
+  const keeps = byWorth ? dropRoom > 0 && barePieces(plant).length === 0 : !plant.restless;
   if (!worthy && plant.settled && keeps) {
     remember(plant, species, around, prices, caught, potential, dropRoom);
   }
@@ -364,7 +364,9 @@ function advance(plant, species, dt) {
 /**
  * Advances the plant by `dt`, changing it and the light map in place. It may be stepped with another species or size
  * at any time; what it holds stays the same. While nothing calls for a decision the plant rests: it takes in and uses
- * water, makes its upkeep again and ages, and neither reads its light nor changes the map (GM38).
+ * water, makes its upkeep again and ages, and neither reads its light nor changes the map (GM38). One with the need to
+ * reproduce makes all that its store can take instead and pays for its seeds, and what it lost before withers and fades
+ * on.
  * @param {Plant} plant
  * @param {Species} species
  * @param {Surroundings} around

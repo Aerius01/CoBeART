@@ -264,7 +264,6 @@ test('a lit new leaf still inside a sheath is kept when it becomes the oldest of
   // The younger one keeps the leaf from being the last of its shoot. With a leaf the plant has no flower yet.
   for (const [phyllochron, younger] of [[0.33, 'F'], [2, 'F'], [0.33, 'L'], [2, 'L']]) {
     const species = fixedSpecies([MAIN, L(), { kind: 'X' }, { kind: 'X' }], { phyllochron, seedWater: 0.1 });
-    delete species.organs.stem;
     addFlower(species, {}, SEEDLESS);
     species.rules.X = () => null;
     const plant = engine.createPlant(species, 1);

@@ -46,11 +46,10 @@ const MOST_PIECES = 4;
  * makeSpecies whose plants grow stems by the economy alone: the main shoot goes on by a leaf or a stem piece, buds of
  * its leaves by a stem of their own. A piece brings three places: X for one leaf or flower, D for a branch and N for
  * the next piece, the last two unless the stem ends there, which keeps the plants small enough to test many. `values`,
- * `flower`, `stem` and `reproduction` replace values of the species. With `flower` null it has leaves on its stems
- * only, and lives by the rules of a species without the need to reproduce.
+ * `flower`, `stem` and `reproduction` replace values of the species.
  */
 function makeStemmed(values = {}, flower = {}, stem = {}, reproduction = {}) {
-  const species = flower === null ? makeSpecies(values) : makeFlowering(values, flower, reproduction);
+  const species = makeFlowering(values, flower, reproduction);
   species.name = 'test stock';
   species.organs.stem = { ...STEM, ...stem };
   const leafOnStem = (draw) => ({
@@ -73,27 +72,22 @@ function makeStemmed(values = {}, flower = {}, stem = {}, reproduction = {}) {
   species.rules = {
     A: (apex, ctx) => (apex.rank < 3 ? leafOf(apex, ctx) : [leafOf(apex, ctx), stemOn(1)]),
     B: (bud, ctx) => (ctx.newestRank - bud.rank < 1 ? null : branch(ctx)),
-    X: () => [{ action: 'leaf', produce: (draw) => [leafOnStem(draw)] }, ...(flower === null ? [] :
-      [{ action: 'flower', produce: (draw) => [{ kind: 'F', rank: 1, size: 0.5, azimuth: 6 * draw(),
-        splay: MOST_TILT * draw(), turn: 6 * draw(), stalk_m: 0.04 * draw(), phase: draw() }] }])],
+    X: () => [{ action: 'leaf', produce: (draw) => [leafOnStem(draw)] },
+      { action: 'flower', produce: (draw) => [{ kind: 'F', rank: 1, size: 0.5, azimuth: 6 * draw(),
+        splay: MOST_TILT * draw(), turn: 6 * draw(), stalk_m: 0.04 * draw(), phase: draw() }] }],
     D: (_, ctx) => (ctx.shoot.order > 1 ? null : branch(ctx)),
     N: ({ n }) => stemOn(n),
   };
   return species;
 }
 
-/**
- * makeStemmed with the random values of randomSettings and as random ones of its stems. One species in four has no
- * flowers, and a bare stem piece of it costs nothing and gives nothing back, so that it stays, unless `idles` is false.
- */
-function stemmedSettings(random, idles = true) {
+/** makeStemmed with the random values of randomSettings and as random ones of its stems. */
+function stemmedSettings(random) {
   const { values, flower, reproduction } = randomValues(random);
-  const idle = random() < 0.25 && idles;
-  if (idle) values.recover = 0;
   const bloom = { ...flower, radius_m: around(random, 0.02), opening_age: around(random, 2) };
-  return makeStemmed(values, idle ? null : bloom, {
+  return makeStemmed(values, bloom, {
     cost: around(random, STEM.cost), fade_s: around(random, 1), flows: {
-      water: idle ? 0 : around(random, STEM.flows.water), upkeep: idle ? 0 : around(random, STEM.flows.upkeep),
+      water: around(random, STEM.flows.water), upkeep: around(random, STEM.flows.upkeep),
     },
     elongation_age: around(random, 3),
   }, reproduction);
@@ -294,9 +288,7 @@ function decideOnCopy(plant, bed, feedIt) {
   return { copy, result };
 }
 
-/** Energy paid into the open seed of a plant, and into all else it has not finished. */
-const paidIntoSeed = (engine, { seed, values }) =>
-  (seed === null ? 0 : values[seed.slot * engine.VALUE_STRIDE + engine.PAID]);
+/** Energy paid into all a plant has not finished but its seed. */
 const paidInto = (engine, plant) => engine.openProjects(plant).filter(({ action }) => action !== 'seed')
   .reduce((sum, { paid }) => sum + paid, plant.rootEnergy);
 
@@ -308,7 +300,7 @@ function compareSeedAndFading(engine, plant, copy, seen, what) {
     seen.withFading++;
   }
   assert.equal(plant.seed === null, copy.seed === null, `${what}: seed`);
-  const [paid, wanted] = [plant, copy].map((each) => paidIntoSeed(engine, each));
+  const [paid, wanted] = [plant, copy].map(engine.paidForSeed);
   assert.ok(Math.abs(paid - wanted) < 1e-9, `${what}: ${paid} in its seed, not ${wanted}`);
 }
 
@@ -318,11 +310,12 @@ function compareSeedAndFading(engine, plant, copy, seen, what) {
  * copy decides. Counts the resting turns and those in which the copy dropped or paid something, with the best return
  * then. A project that is nearly paid returns much more once prices move a little, so that the copy may finish one.
  * Ripe seeds are taken at once, so that a plant goes on paying for them, at rest just what the copy does. Throws if
- * anything else happened. `settings` draws a species.
+ * anything else happened, or if a plant rests with a living stem piece that carries nothing living. `settings` draws a
+ * species.
  */
 function compareRest(engine, random, lives, driftOf, settings = randomSettings) {
   const seen = {
-    rested: 0, withFlowers: 0, withOptions: 0, withPieces: 0, withStemOptions: 0, withBare: 0, plants: 0, decided: 0,
+    rested: 0, withFlowers: 0, withOptions: 0, withPieces: 0, withStemOptions: 0, plants: 0, decided: 0,
     dropped: 0, paid: 0, bestRatio: 0, withFading: 0, paidSeed: 0,
   };
   for (let life = 0; life < lives; life++) {
@@ -334,7 +327,7 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
     let shade = 0;
     const options = seen.withOptions;
     for (let k = 0; k < 120 && !plant.dead; k++) {
-      if (species.reproduction && engine.hasRipeSeed(plant)) engine.releaseSeed(plant);
+      if (engine.hasRipeSeed(plant)) engine.releaseSeed(plant);
       const next = drift();
       if (next.shade !== shade) {
         engine.addCanopy(bed.map, -shade);
@@ -343,7 +336,7 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
       }
       const feedIt = (each, where) => feed(engine, each, species, where, next.share);
       const copied = plant.rest.species && decideOnCopy(plant, bed, feedIt);
-      const [before, seedBefore] = [paidInto(engine, plant), paidIntoSeed(engine, plant)];
+      const [before, seedBefore] = [paidInto(engine, plant), engine.paidForSeed(plant)];
       if (decidedIn(plant, () => feedIt(plant, bed))) {
         seen.decided++;
         continue;
@@ -355,17 +348,16 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
         death !== null || health === prevHealth), `${what}: something wilts`);
       const { stem } = species.organs;
       assert.ok(plant.pieces.every(({ birth }) => plant.clock - birth >= stem.elongation_age), `${what}: it grows`);
-      if (species.reproduction && result.births + result.drops === 0) {
-        compareSeedAndFading(engine, plant, copy, seen, what);
-      }
+      if (result.births + result.drops === 0) compareSeedAndFading(engine, plant, copy, seen, what);
       seen.rested++;
-      if (paidIntoSeed(engine, plant) > seedBefore) seen.paidSeed++;
+      if (engine.paidForSeed(plant) > seedBefore) seen.paidSeed++;
       if (plant.index.flowers.length > 0) seen.withFlowers++;
       if (plant.index.flowers.length > 0 && plant.index.choices > 0) seen.withOptions++;
       if (plant.pieces.length > 0) seen.withPieces++;
       if (plant.index.stemProjects.length > 0) seen.withStemOptions++;
-      const organs = [...plant.leaves, ...plant.flowers, ...plant.pieces];
-      if (plant.pieces.some((piece) => organs.every(({ below }) => below !== piece))) seen.withBare++;
+      const living = [...plant.leaves, ...plant.flowers, ...plant.pieces].filter(({ death }) => death === null);
+      assert.ok(living.every((organ) => organ.kind !== 'T' || living.some(({ below }) => below === organ)),
+        `${what}: it rests with a bare piece`);
       if (result.drops > 0) seen.dropped++;
       if (result.births === 0 && paidInto(engine, copy) === before) continue;
       seen.paid++;

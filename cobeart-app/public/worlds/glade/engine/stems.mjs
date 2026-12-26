@@ -20,6 +20,13 @@ import { stemOf } from './species.mjs';
 export const createStand = () => ({ base: [0.5, 0.5, 0.5], azimuth: 0.5, splay: 0.5 });
 
 /**
+ * @param {Plant} plant
+ * @param {Species} species
+ * @returns {number} phyllochrons over which its stem pieces lengthen; 0 without any, where nothing reads it
+ */
+export const elongationOf = ({ stemmed }, species) => (stemmed ? stemOf(species).elongation_age : 0);
+
+/**
  * @param {Stem | null} below
  * @param {number} clock phyllochrons on the plant's clock
  * @param {number} elongationAge of the species' stem pieces
@@ -124,8 +131,7 @@ export function pieceAt(piece, clock, elongationAge, out) {
  * @returns {Stand}
  */
 export function standOf(plant, species, organ, clock = plant.clock) {
-  const { stemmed } = plant;
-  const elongationAge = stemmed ? stemOf(species).elongation_age : Infinity;
+  const elongationAge = elongationOf(plant, species);
   const out = createStand();
   if (organ.kind === 'T') {
     pieceAt(organ, clock, elongationAge, out);

@@ -21,7 +21,7 @@ const alive = (organs) => organs.filter(({ death }) => death === null);
 
 /** Draws one time in two a species with next to no reserve of water, whose plants wither before they drop much. */
 function drySettings(random) {
-  const species = random() < 0.5 ? randomSettings(random) : stemmedSettings(random, false);
+  const species = random() < 0.5 ? randomSettings(random) : stemmedSettings(random);
   if (random() < 0.5) species.water.reserve_max = 1e-3;
   return species;
 }
@@ -51,7 +51,7 @@ test('through droughts of random depth and length the books close, prices stay f
     const engine = await loadEngine();
     const random = seededRandom(3);
     const seen = { died: 0, organsWithered: 0, piecesWithered: 0, spent: 0, leafless: 0, regrown: 0 };
-    for (let life = 0; life < 60; life++) {
+    for (let life = 0; life < 150; life++) {
       const species = engine.validateSpecies(drySettings(random));
       const plant = engine.createPlant(species, life);
       const bed = createBed(engine, species, { widens: random() < 0.5 });
@@ -165,7 +165,7 @@ test('in a shortage nothing goes without while something worth less per unit is 
     const random = seededRandom(8);
     const seen = { shorts: 0, partly: 0, kinds: { L: 0, F: 0, T: 0 }, pairs: 0, olderFirst: 0 };
     for (let life = 0; life < 60; life++) {
-      const species = engine.validateSpecies(life % 4 ? stemmedSettings(random, false) : randomSettings(random));
+      const species = engine.validateSpecies(life % 4 ? stemmedSettings(random) : randomSettings(random));
       const plant = engine.createPlant(species, life);
       const bed = createBed(engine, species, { widens: true });
       run(engine, plant, species, bed, 8 + 12 * random());
@@ -225,7 +225,7 @@ test('the order is reckoned only where the store cannot cover all', async () => 
   run(engine, plant, species, bed, 10);
   engine.refreshLight(plant, species, bed);
   // The list is one and the same in all calls.
-  const order = engine.orderByWorth(plant, species, bed, true);
+  const order = engine.orderByWorth(plant, species, bed, 'water');
   assert.ok(order.length > 10);
   order.length = 0;
   for (let k = 0; k < 120; k++) {
@@ -409,16 +409,6 @@ test('a plant of stem pieces alone does not live for ever without water, however
     assert.ok(k < 100, `it lives: ${engine.plantString(plant)}`);
     step(engine, plant, species, bed);
     if (!plant.dead) checkPrices(plant, `step ${k}`);
-  }
-  // Pieces that use nothing give no price either, and no division by 0.
-  const idle = planted(engine, [MAIN, T(), X, L()], { stem: { flows: { water: 0, upkeep: 0 } } });
-  idle.plant.leaves[0].health = 0.01;
-  idle.plant.water = 0;
-  step(engine, idle.plant, idle.species, idle.bed);
-  assert.equal(idle.plant.index.leaves.length, 0);
-  for (let k = 0; k < 20; k++) {
-    step(engine, idle.plant, idle.species, idle.bed);
-    if (!idle.plant.dead) checkPrices(idle.plant, `idle, step ${k}`);
   }
 });
 

@@ -7,7 +7,7 @@
 import { smoothstep, stalkEnd } from './blade.mjs';
 import { LEAF_FLOATS } from './pose.mjs';
 import { flowerOf, stemOf } from './species.mjs';
-import { createStand, pieceAt, standOn } from './stems.mjs';
+import { createStand, elongationOf, pieceAt, standOn } from './stems.mjs';
 
 /**
  * Floats per stem record. Positions and lengths are in model m and plant coordinates.
@@ -61,7 +61,6 @@ function grown(records, floats) {
 }
 
 const clockAt = (plant, alpha) => plant.clock - (1 - alpha) * plant.lastClock;
-const elongationOf = (plant, species) => (plant.stemmed ? stemOf(species).elongation_age : Infinity);
 const fadedAt = (fadeStart, time, fadeSeconds) => Math.min(1, Math.max(0, (time - fadeStart) / fadeSeconds));
 
 const stand = createStand();

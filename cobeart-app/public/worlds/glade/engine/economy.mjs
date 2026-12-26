@@ -23,6 +23,9 @@
  * @property {number} rate most energy per s it can take
  */
 
+/** A share this small is rounding, not a shortage or a rest to pay. */
+export const SHARE_TOLERANCE = 1e-9;
+
 /**
  * What a resource is worth and at what interest, from its supply over demand. Both fall as exp(1 - 2x). The caller
  * scales the water value by leaf income over leaf water, so that at value 1 a fully lit leaf just earns its water.

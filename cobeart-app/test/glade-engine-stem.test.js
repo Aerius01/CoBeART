@@ -24,7 +24,10 @@ const bloom = (over = {}) => ({
 /** A place where nothing grows by itself. */
 const X = { kind: 'X' };
 
-/** Values with which a leaf is never dropped, as it only needs water, nor a bare stem piece, with STAYS as its own. */
+/**
+ * Values with which a leaf is never dropped, as it only needs water, nor a bare stem piece, with STAYS as its own. That
+ * uses nothing, which validateSpecies refuses: it holds up a stem that a test puts together by hand.
+ */
 const KEEPS = { photoShare: 1, upkeep: 0, recover: 0 };
 const STAYS = { flows: { water: 0, upkeep: 0 } };
 
@@ -260,7 +263,7 @@ test('whole lives of plants that grow stems keep books, slots, light map and rec
       stemForFlower: 0, regrown: 0, stemWater: 0,
     };
     for (let life = 0; life < 24; life++) {
-      const species = stemmedSettings(random, false);
+      const species = stemmedSettings(random);
       assert.ok(species.organs.stem.flows.water > 0);
       const { flower, stem } = species.organs;
       // Other shapes and prices for the same plant: what stands moves, and what is paid keeps its cost.
@@ -489,12 +492,11 @@ test('a seedling with stem pieces holds what its parent paid, and pays their upk
 
 test('a seed paid before stem pieces became dearer gives a seedling that holds just what was paid', async () => {
   const engine = await loadEngine();
-  // Without flowers, so that its seeds are paid by their worth.
-  const species = placedSpecies([MAIN, L(1), T(0.1, 0, 0)], { values: { seedEnergy: 1 } });
-  delete species.organs.flower;
-  delete species.reproduction;
-  species.seeds.worth = 50;
+  const species = engine.validateSpecies(placedSpecies([MAIN, L(1), T(0.1, 0, 0), X],
+    { values: { seedEnergy: 1 }, reproduction: { seed_rate: 1 } }));
   const parent = engine.createPlant(species, 1);
+  put(engine, parent, 0, [bloom()], FLOWER.cost);
+  parent.energy = 10;
   run(engine, parent, species, createBed(engine, species), 7);
   assert.ok(engine.hasRipeSeed(parent));
   const paid = engine.releaseSeed(parent);
@@ -514,19 +516,14 @@ test('a seed paid before stem pieces became dearer gives a seedling that holds j
 
 test('stem pieces fade once their plant is dead, and it is gone only without them and what stood on them', async () => {
   const engine = await loadEngine();
-  // Without the need to reproduce the plant dies with its last leaf.
   // The leaf fades longer than the stem in one case and shorter in the other.
   for (const [fade, stemFade] of [[1.4, 0.4], [0.4, 1.4]]) {
     const species = placedSpecies([MAIN, T(0.1, 0, 0), L(1), { kind: '[' }, shootSymbol(1, [0, 0, 0], 0, 0.2),
-      T(0.1, 0, 0), X, { kind: ']' }], { values: { fade, recover: 0 }, stem: { ...STAYS, fade_s: stemFade } });
-    delete species.organs.flower;
-    delete species.reproduction;
-    species.seeds.worth = 0;
-    const plant = engine.createPlant(species, 1);
+      T(0.1, 0, 0), X, { kind: ']' }], { values: { fade, recover: 0 }, stem: { fade_s: stemFade } });
+    const plant = engine.createPlant(engine.validateSpecies(species), 1);
     const bed = createBed(engine, species);
-    run(engine, plant, species, bed, 1);
     Object.assign(plant, { water: 0, energy: 1 });
-    plant.leaves[0].health = 0.01;
+    for (const organ of [...plant.leaves, ...plant.pieces]) organ.health = 0.01;
     const before = held(engine, plant);
     const result = step(engine, plant, species, bed);
     assert.ok(plant.dead);
@@ -732,8 +729,8 @@ test('on stems no leaf is dropped before it has had a blade with an area, and a 
           dropped++;
         }
       }
-      const young = fixedSpecies([MAIN, T(0.05, 0, 0, 0.5), L(0.5), { kind: 'A', rank: 2 }],
-        { phyllochron, seedWater: 0.1 });
+      const young = placedSpecies([MAIN, T(0.05, 0, 0, 0.5), L(0.5), { kind: 'A', rank: 2 }],
+        { values: { phyllochron } });
       const seedling = engine.createPlant(young, seed);
       const ground = createBed(engine, young);
       for (let k = 0; k < 3; k++) feed(engine, seedling, young, ground);
@@ -892,21 +889,23 @@ test('a bare stem goes from its end, one piece at a time, and gives back a share
     }
   });
 
-test('a plant does not rest with a bare piece that it drops once there is room for what comes back of it', async () => {
+test('a bare piece on which nothing pays goes although a full store has no room for what comes back', async () => {
   const engine = await loadEngine();
-  const species = placedSpecies(LEAF_ASIDE,
-    { values: { recover: 1, upkeep: 0.01, uptake: 1, store: 200 }, stem: STAYS });
+  const species = engine.validateSpecies(placedSpecies(LEAF_ASIDE,
+    { values: { recover: 1, upkeep: 0.01, uptake: 1, store: 200 }, stem: { flows: { water: 1e-6, upkeep: 0 } } }));
   const plant = engine.createPlant(species, 1);
   const bed = createBed(engine, species);
   // Its leaf grows up first, which then keeps the store full.
   run(engine, plant, species, bed, 5);
   put(engine, plant, 0, [PIECE, X], 0.8);
-  for (let k = 0; k < 60; k++) {
-    plant.energy = species.energy.store_max;
-    assert.equal(feed(engine, plant, species, bed).drops, 0);
-  }
-  plant.energy -= 2;
-  assert.equal(feed(engine, plant, species, bed).drops, 1);
+  plant.rest.species = null;
+  plant.energy = species.energy.store_max;
+  const before = held(engine, plant);
+  const result = feed(engine, plant, species, bed);
+  checkBooks(engine, plant, before, result, result.water, 'the drop');
+  assert.deepEqual([result.drops, plant.pieces[0].death], [1, plant.time]);
+  // Only what the upkeep took of the store came back.
+  assert.ok(result.energyLost > 0.7, `${result.energyLost} lost`);
 });
 
 test('a dropped piece withers, fades and stays while a flower on it has not faded', async () => {
@@ -1073,24 +1072,6 @@ test('stem pieces are paid their water first, and it counts in need, demand and 
   assert.equal(plant.pieces[0].death, null);
 });
 
-test('a plant does not rest while a piece with nothing on it grows', async () => {
-  const engine = await loadEngine();
-  // The bare piece costs nothing and would give nothing back, so it stays.
-  const species = placedSpecies([MAIN, L(1), X], { values: { recover: 0 }, stem: { ...STAYS, elongation_age: 12 } });
-  const plant = engine.createPlant(species, 1);
-  const bed = createBed(engine, species);
-  const decides = () => decidedIn(plant, () => feed(engine, plant, species, bed));
-  run(engine, plant, species, bed, 60);
-  assert.equal(decides(), false, 'without a piece it rests');
-  put(engine, plant, 0, [T(0.1, 0, 0, 0.5), X], 0.25);
-  plant.rest.species = null;
-  const age = () => plant.clock - plant.pieces[0].birth;
-  while (age() < 12) assert.ok(decides(), `it rests when the piece is ${age()} old`);
-  run(engine, plant, species, bed, 2);
-  assert.equal(decides(), false, 'it rests again');
-  assert.equal(plant.pieces[0].death, null);
-});
-
 test('a resting plant decides when the shade above the leaf a stem option is for changes', async () => {
   const engine = await loadEngine();
   // The leaf would hang far from the plant's own, in other tiles of the light map, and the piece is too dear to pay.
@@ -1119,7 +1100,7 @@ test('a resting plant decides when the shade above the leaf a stem option is for
 test('a plant that grows stems rests only where a full decision would do nothing', async () => {
   const engine = await loadEngine();
   const seen = compareRest(engine, seededRandom(8), 32, () => () => ({ shade: 0, share: 1 }), stemmedSettings);
-  assert.ok(seen.withPieces > 300 && seen.withStemOptions > 100 && seen.withBare > 100,
+  assert.ok(seen.withPieces > 300 && seen.withStemOptions > 100,
     `too few such turns: ${JSON.stringify(seen)}`);
   assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
   assert.ok(seen.dropped === 0 && seen.paid <= 0.01 * seen.rested && seen.bestRatio < 1.03, JSON.stringify(seen));

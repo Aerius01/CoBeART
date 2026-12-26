@@ -10,7 +10,6 @@ const load = async () => ({
   ...await import('../public/worlds/glade/engine/projects.mjs'),
   ...await import('../public/worlds/glade/engine/roots.mjs'),
   ...await import('../public/worlds/glade/engine/seeds.mjs'),
-  ...await import('../public/worlds/glade/engine/slots.mjs'),
   ...await import('../public/worlds/glade/engine/string.mjs'),
   ...await import('../public/worlds/glade/engine/light.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
@@ -475,7 +474,7 @@ test('a turn that paid for a seed shows no wait, also when it spent all that was
   const { m, species, row, run, read } = await stockRow(1, { seed_store: 4 });
   const [entry] = row.plants;
   const { plant } = entry;
-  const paid = () => (plant.seed === null ? 0 : plant.values[plant.seed.slot * m.VALUE_STRIDE + m.PAID]);
+  const paid = () => m.paidForSeed(plant);
   const seen = { paid: 0, spentAll: 0, waited: 0 };
   for (let turn = 0; turn < 600; turn++) {
     const before = paid();

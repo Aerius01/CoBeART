@@ -31,7 +31,7 @@ const flowerFlows = ({ index }, species) => (index.flowerSize > 0 ? flowerOf(spe
 const stemFlows = ({ index }, species) => (index.stemSize > 0 ? stemOf(species).flows : NO_FLOWS);
 
 /** Water per s its living stem pieces need. */
-export const stemWater = (plant, species) => stemFlows(plant, species).water * plant.index.stemSize;
+const stemWater = (plant, species) => stemFlows(plant, species).water * plant.index.stemSize;
 
 /** Energy per s the living leaves, flowers and stem pieces and the roots use to stay alive. */
 export const upkeepOf = (plant, species) => species.organs.leaf.flows.upkeep * plant.index.leafArea +
@@ -56,8 +56,7 @@ export const inflowAfter = (plant, water, dt) => 0.5 * (plant.inflow + water / d
  * What water is worth to a plant that can use `wanted` per s, holds `held` and has lately taken in `inflow` per s,
  * while the ground can give it `supply` per s (GM11).
  * @param {Species} species
- * @param {number} wanted fullWater of the plant; 0 if it lives by stem pieces alone that use none, for which water is
- *   plentiful
+ * @param {number} wanted fullWater of the plant, above 0 while it lives, as every organ uses some
  * @param {number} supply
  * @param {number} held
  * @param {number} inflow
@@ -66,7 +65,7 @@ export const inflowAfter = (plant, water, dt) => 0.5 * (plant.inflow + water / d
 export function waterPrice(species, wanted, supply, held, inflow) {
   const { decisions: { rates, horizon_s: horizon, value_min: floor, scarcity } } = species;
   const { flows } = species.organs.leaf;
-  const stock = wanted > 0 ? (held + Math.max(inflow, supply) * horizon) / (wanted * horizon) : Infinity;
+  const stock = (held + Math.max(inflow, supply) * horizon) / (wanted * horizon);
   const water = price(stock, scarcity.water, floor.water, rates);
   water.value *= flows.income / (flows.water + flows.photoWater);
   return water;

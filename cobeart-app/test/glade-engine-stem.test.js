@@ -527,6 +527,29 @@ test('a shoot of stem pieces alone keeps its places while leaves elsewhere die, 
   assert.match(engine.plantString(plant), /\[S1 T L1( L1)* X\]/);
 });
 
+test('a place on a stem that refused is asked again when the last leaf of its shoot has faded', async () => {
+  const engine = await loadEngine();
+  const told = [];
+  const species = placedSpecies([MAIN, T(0.1, 0, 0), L(1), X, { kind: '[' }, shootSymbol(1, [0, 0, 0], 0, 0.2), L(1),
+    { kind: ']' }], { values: { recover: 0 }, stem: STAYS, offer: (_, { newestRank }) => {
+    told.push(newestRank);
+    return newestRank === 0 ? { action: 'leaf', produce: () => [leafOf()] } : null;
+  } });
+  const plant = engine.createPlant(species, 1);
+  const bed = createBed(engine, species);
+  const [leaf] = plant.leaves;
+  feed(engine, plant, species, bed);
+  leaf.health = 0.01;
+  plant.water = 0;
+  assert.equal(step(engine, plant, species, bed).deaths, 1);
+  for (let k = 0; plant.leaves.includes(leaf); k++) {
+    assert.ok(k < 40 && told.every((rank) => rank === 1), `asked with ${told}, step ${k}`);
+    feed(engine, plant, species, bed);
+  }
+  assert.equal(told.at(-1), 0);
+  assert.ok(engine.openProjects(plant).some(({ action }) => action === 'leaf'));
+});
+
 const PIECE = T(0.1, 1, 0.4, 0.5);
 const smallLeaf = (over = {}) => leafOf({ size: 0.5, scale: 0.7, sheath_m: 0, ...over });
 const offerLeaf = { action: 'leaf', produce: () => [smallLeaf()] };
@@ -929,6 +952,24 @@ test('a plant with a growing piece does not rest, a resting one uses the upkeep 
     break;
   }
   close(resting.energyUsed, (0.07 * plant.index.leafArea + 0.2 * 0.5) * DT, 'upkeep');
+});
+
+test('a plant does not rest while a piece with nothing on it grows', async () => {
+  const engine = await loadEngine();
+  // The bare piece costs nothing and would give nothing back, so it stays.
+  const species = placedSpecies([MAIN, L(1), X], { values: { recover: 0 }, stem: { ...STAYS, elongation_age: 12 } });
+  const plant = engine.createPlant(species, 1);
+  const bed = createBed(engine, species);
+  const decides = () => decidedIn(plant, () => feed(engine, plant, species, bed));
+  run(engine, plant, species, bed, 60);
+  assert.equal(decides(), false, 'without a piece it rests');
+  put(engine, plant, 0, [T(0.1, 0, 0, 0.5), X], 0.25);
+  plant.rest.species = null;
+  const age = () => plant.clock - plant.pieces[0].birth;
+  while (age() < 12) assert.ok(decides(), `it rests when the piece is ${age()} old`);
+  run(engine, plant, species, bed, 2);
+  assert.equal(decides(), false, 'it rests again');
+  assert.equal(plant.pieces[0].death, null);
 });
 
 test('a resting plant decides when the shade above the leaf a stem option is for changes', async () => {

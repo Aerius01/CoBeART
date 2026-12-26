@@ -16,7 +16,7 @@
   #projectBox table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
   #projectBox th { position: sticky; top: 0; background: #222; font-weight: normal; }
   #projectBox th, #projectBox td { padding: 1px 3px; text-align: right; white-space: nowrap; overflow: hidden; }
-  #projectBox th:first-child, #projectBox td:first-child { width: 29%; text-align: left; }
+  #projectBox th:first-child, #projectBox td:first-child { width: 34%; text-align: left; white-space: normal; }
   #rejected { color: #f66; }
   #gone { color: #fc6; }
   canvas { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; touch-action: none; cursor: grab; }
@@ -28,7 +28,9 @@
 <div id="side">
   <pre id="readout"></pre>
   <p id="projectNote">Open projects, best return first. A return above 1 is being paid; ≤ means at most.
-    Cost and light in full-size leaves. A finished seed leaves the scene.</p>
+    Cost and light in full-size leaves. A finished seed leaves the scene. A seed without a return is paid
+    from spare energy while a flower is open. The next flower's worth is that of one in full light that
+    shades no leaf and needs no stem.</p>
   <div id="projectBox">
     <table>
       <thead><tr><th>action</th><th>return</th><th>paid</th><th>cost</th><th>light</th></tr></thead>
@@ -168,8 +170,8 @@ async function start() {
     partRenderer.draw(uniforms.viewProj);
   };
 
-  const price = (name, p) => `${name.padEnd(8)}${p ? `value ${p.value.toFixed(2)}, interest ${p.interest.toFixed(3)}/s`
-    : 'none before the first step'}`;
+  const price = (name, p) => `${name.padEnd(15)}${p ? `${p.value.toFixed(2)}, interest ${p.interest.toFixed(3)}/s` :
+    'none before step 1'}`;
   const format = (r) => [
     `seed ${r.seed}: ${r.status}`,
     `living leaves  ${r.livingLeaves}`,
@@ -185,14 +187,19 @@ async function start() {
     `energy         ${r.energy.toFixed(2)} of ${r.energyMax.toFixed(2)} leaves`,
     `energy made    ${r.madePerS.toFixed(2)} leaves/s`,
     `energy upkeep  ${r.upkeepPerS.toFixed(2)} leaves/s`,
-    `seed           ${seedText(r.seedPaidShare)}`,
+    `seed           ${seedText(r.seedPaidShare, r.seedWaits)}`,
     `seeds released ${r.seedsReleased}`,
-    price('water', r.prices?.water),
-    price('energy', r.prices?.energy),
+    price('water price', r.prices?.water),
+    price('energy price', r.prices?.energy),
+    ...(r.usual ? [price('usual water', r.usual.water), price('usual energy', r.usual.energy)] : []),
+    ...(r.bloom ? [
+      `need to bloom  ${r.bloom.need.toFixed(2)}`,
+      `next flower    worth ${r.bloom.worth.toFixed(2)}, cost ${r.bloom.cost.toFixed(2)}`,
+    ] : []),
     `light in shade ${(100 * r.shadeLight).toFixed(1)}% (LAI ${r.shade.toFixed(1)})`,
     `plant age      ${r.age.toFixed(1)} s`,
-    `leaf deaths    ${r.leafDeaths}`,
-    `leaves dropped ${r.leafDrops}`,
+    `organs died    ${r.organDeaths}`,
+    `organs dropped ${r.organDrops}`,
     `plants died    ${r.plantDeaths}`,
   ].join('\n');
   /** @param {import('./plant-row.mjs').ShownProject} project */

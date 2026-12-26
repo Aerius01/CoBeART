@@ -55,15 +55,15 @@ test('the row steps at 6 Hz, staggered, whatever the frame length', async () => 
 test('a starved plant goes, and grows again with the next seed only under auto restart', async () => {
   const { m, species, row, run } = await setUp(1, 7);
   run(20);
-  assert.equal(m.statusOf(row.plants[0]) === 'starving', false);
+  assert.equal(m.statusOf(row.plants[0], species) === 'starving', false);
   // The water reserve lasts a while.
-  for (let i = 0; i < 20 && m.statusOf(row.plants[0]) !== 'starving'; i++) run(0.5, 0);
-  assert.equal(m.statusOf(row.plants[0]), 'starving');
+  for (let i = 0; i < 20 && m.statusOf(row.plants[0], species) !== 'starving'; i++) run(0.5, 0);
+  assert.equal(m.statusOf(row.plants[0], species), 'starving');
   run(30, 0);
   const gone = m.readout(row, species, 0);
   assert.deepEqual([gone.status, gone.gone, gone.livingLeaves, gone.fadingLeaves, gone.plantDeaths],
     ['gone', true, 0, 0, 1]);
-  assert.ok(gone.leafDeaths > 0 && gone.leafDeaths + gone.leafDrops > 10);
+  assert.ok(gone.organDeaths > 0 && gone.organDeaths + gone.organDrops > 10);
   run(1, 1, true);
   const next = m.readout(row, species, 0);
   assert.deepEqual([next.seed, next.gone, next.plantDeaths], [8, false, 1]);
@@ -298,7 +298,7 @@ test('the readout\'s roots and seed are the plant\'s, step by step, and seeds le
       assert.ok(count === released || count === released + 1, `${preset}: ${released} then ${count}`);
       // A seed that left took the plant's seed with it, until the next step opens one; the plant still counts as
       // growing.
-      if (count > released) assert.deepEqual([plant.seed, m.statusOf(entry)], [null, 'growing']);
+      if (count > released) assert.deepEqual([plant.seed, m.statusOf(entry, species)], [null, 'growing']);
       released = count;
       const r = m.readout(row, species, 0);
       assert.equal(r.rootUnits, plant.units);
@@ -328,8 +328,8 @@ test('a plant whose seeds are worth nothing releases none', async () => {
     for (let i = 0; i < 360; i++) step();
     const r = m.readout(row, species, 0);
     assert.deepEqual([r.seedPaidShare, r.seedsReleased, row.plants[0].energyReleased], [null, 0, 0]);
-    assert.equal(m.seedText(r.seedPaidShare), 'none');
-    assert.equal(m.seedText(0.406), '41% paid');
+    assert.equal(m.seedText(r.seedPaidShare, r.seedWaits), 'none');
+    assert.equal(m.seedText(0.406, null), '41% paid');
   }
 });
 
@@ -356,14 +356,17 @@ test('reach follows the living species', async () => {
   assert.deepEqual([r.reachMm, r.uptakePerS], [100 * Math.sqrt(plant.units), plant.units]);
 });
 
-test('the page holds the grass, and names what it can show for another name', async () => {
+test('the page holds the grass and the stock, and names what it can show for another name', async () => {
   const m = await load();
-  assert.deepEqual(m.PAGE_SPECIES.map(({ name }) => name), ['grass']);
-  const grass = m.speciesNamed('grass');
-  const species = grass.create(grass.defaults());
-  assert.equal(m.hasParts(species), false);
-  assert.deepEqual(Object.keys(grass.rates).sort(), ['standing', 'walking']);
-  assert.throws(() => m.speciesNamed('stock'), /species is stock; choose one of grass/);
+  assert.deepEqual(m.PAGE_SPECIES.map(({ name }) => name), ['grass', 'stock']);
+  for (const [name, parts] of [['grass', false], ['stock', true]]) {
+    const entry = m.speciesNamed(name);
+    const species = entry.create(entry.defaults());
+    assert.deepEqual([species.name, m.hasParts(species)], [name, parts]);
+    assert.deepEqual(Object.keys(entry.rates).sort(), ['standing', 'walking']);
+    for (const rates of Object.values(entry.rates)) entry.create({ ...entry.defaults(), ...rates });
+  }
+  assert.throws(() => m.speciesNamed('daisy'), /species is daisy; choose one of grass, stock/);
 });
 
 test('the readout counts flowers and stem pieces only where a species has them', async () => {
@@ -381,4 +384,65 @@ test('the readout counts flowers and stem pieces only where a species has them',
   assert.deepEqual(r.flowers, { living: alive(plant.flowers), fading: plant.flowers.length - alive(plant.flowers) });
   assert.deepEqual(r.stems, { living: alive(plant.pieces), fading: plant.pieces.length - alive(plant.pieces) });
   assert.ok(r.flowers.living > 0 && r.stems.living > 0, JSON.stringify([r.flowers, r.stems]));
+});
+
+/** A row of one plant of the stock, and `run` for so many engine steps with a share of its water. */
+async function stockRow(seed = 1) {
+  const m = await load();
+  const entry = m.speciesNamed('stock');
+  const species = entry.create(entry.defaults());
+  const row = m.createRow(species, { seed, count: 1 });
+  const run = (steps, supply = 1) => {
+    for (let i = 0; i < steps; i++) m.advanceRow(row, species, m.STEP_S, { supply, autoRestart: false });
+  };
+  return { m, species, row, run, read: () => m.readout(row, species, 0) };
+}
+
+test('the readout tells what a flower is worth, the usual prices and why a seed waits', async () => {
+  const { m, species, row, run, read } = await stockRow();
+  const before = read();
+  assert.deepEqual([before.bloom, before.usual, before.seedWaits], [null, null, null]);
+  run(6);
+  const young = read();
+  assert.equal(young.seedWaits, 'no open flower');
+  assert.equal(m.seedText(young.seedPaidShare, young.seedWaits), 'none, waits: no open flower');
+  assert.equal(young.bloom.need, 1);
+  run(264);
+  const [{ plant }] = row.plants;
+  const grown = read();
+  assert.ok(grown.bloom.need < 1 && grown.bloom.need > 0, `${grown.bloom.need}`);
+  assert.equal(grown.bloom.cost, species.organs.flower.cost * plant.prices.energy.value);
+  assert.deepEqual(grown.usual, plant.usual);
+  assert.notEqual(grown.usual.water, plant.usual.water);
+  const seed = grown.projects.at(-1);
+  assert.deepEqual([seed.action, seed.ratio], ['seed', null]);
+  assert.equal(m.projectCells(seed)[1], '-');
+  assert.equal(grown.seedWaits, null);
+  // A species without the need to reproduce has none of this.
+  const grass = await setUp(1);
+  grass.run(5);
+  const r = grass.m.readout(grass.row, grass.species, 0);
+  assert.deepEqual([r.bloom, r.usual, r.seedWaits], [null, null, null]);
+});
+
+test('the state of a plant counts its flowers and stem pieces', async () => {
+  const { m, species, row, run, read } = await stockRow();
+  const [entry] = row.plants;
+  const { plant } = entry;
+  const states = new Set();
+  for (let i = 0; i < 330; i++) {
+    run(1);
+    states.add(read().status);
+  }
+  assert.deepEqual([...states].sort(), ['growing', 'making seeds', 'waiting']);
+  for (const organs of [plant.flowers, plant.pieces]) {
+    const organ = organs.find((o) => o.death === null && o.health === o.prevHealth);
+    organ.health -= 0.1;
+    assert.equal(m.statusOf(entry, species), 'starving', organ.kind);
+    organ.health += 0.1;
+  }
+  assert.notEqual(m.statusOf(entry, species), 'starving');
+  for (let i = 0; i < 1200 && !plant.gone; i++) run(1, 0);
+  const gone = read();
+  assert.deepEqual([gone.status, gone.bloom, gone.usual, gone.seedWaits], ['gone', null, null, null]);
 });

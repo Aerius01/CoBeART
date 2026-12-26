@@ -40,6 +40,12 @@ flat out float v_opacity;
 
 const float TAU = 6.2831853;
 const vec3 STEM_COLOR = vec3(0.58, 0.38, 0.27);
+const vec3 WILTED_COLOR = vec3(0.5, 0.47, 0.45);
+
+/** The colour of a part of the given health, 1 to 0. */
+vec3 wilting(vec3 color, float health) {
+  return mix(WILTED_COLOR, color, clamp(health, 0.0, 1.0));
+}
 
 /** The shortest rotation that takes +Z onto the unit vector a, a.z >= 0, applied to v. */
 vec3 tipped(vec3 a, vec3 v) {
@@ -84,8 +90,8 @@ void place(vec3 p, float row, float opacity) {
 
 export const STEM_VERTEX_SHADER = /* glsl */ `${HEAD}
 void main() {
-  // base and length; direction and thickness; faded share and row
-  v_color = STEM_COLOR;
+  // base and length; direction and thickness; faded share, row and health
+  v_color = wilting(STEM_COLOR, i_c.z);
   vec3 p = tube(gl_VertexID, i_a.xyz, i_b.xyz, i_a.w, 0.5 * i_b.w);
   place(p, i_c.y, 1.0 - i_c.x);
 }
@@ -94,17 +100,17 @@ void main() {
 export const FLOWER_VERTEX_SHADER = /* glsl */ `${HEAD}
 const vec3 PETAL_COLOR = vec3(0.95, 0.42, 0.72);
 const vec3 CENTRE_COLOR = vec3(0.98, 0.95, 0.72);
-const vec3 WILTED_COLOR = vec3(0.5, 0.47, 0.45);
 const float STALK_RADIUS_M = 0.0007;
 const float CENTRE_RADIUS = 0.22;    // of the flower's radius
 const float BUD_RADIUS_M = 0.0015;   // the centre of a flower that has hardly opened
 const float CENTRE_LIFT_M = 0.0002;  // above the petals, so that it wins the depth test
 
-// A petal as a fan of three triangles from the flower's centre, in radii along and across it.
+// A petal as a fan of three triangles from the flower's centre, in radii along and across it. Two of its points lie on
+// the lines between the petals: up to there it touches its neighbours, and beyond them the outline has a notch.
 const vec2 PETAL[9] = vec2[9](
-  vec2(0.0, 0.0), vec2(0.6, -0.38), vec2(1.0, -0.15),
-  vec2(0.0, 0.0), vec2(1.0, -0.15), vec2(1.0, 0.15),
-  vec2(0.0, 0.0), vec2(1.0, 0.15), vec2(0.6, 0.38));
+  vec2(0.0, 0.0), vec2(0.42, -0.42), vec2(0.92, -0.4),
+  vec2(0.0, 0.0), vec2(0.92, -0.4), vec2(0.92, 0.4),
+  vec2(0.0, 0.0), vec2(0.92, 0.4), vec2(0.42, 0.42));
 
 void main() {
   // centre and radius; axis and turn; stalk, health, faded share and row
@@ -112,7 +118,6 @@ void main() {
   vec3 axis = i_b.xyz;
   float radius = i_a.w;
   float turn = i_b.w;
-  float wilted = 1.0 - clamp(i_c.y, 0.0, 1.0);
   int k = gl_VertexID;
   vec3 p;
   vec3 color;
@@ -137,7 +142,7 @@ void main() {
     p = centre + tipped(axis, vec3(r * cos(angle), r * sin(angle), 0.0)) + axis * CENTRE_LIFT_M;
     v_normal = axis;
   }
-  v_color = mix(color, WILTED_COLOR, wilted);
+  v_color = wilting(color, i_c.y);
   place(p, i_c.w, 1.0 - i_c.z);
 }
 `;

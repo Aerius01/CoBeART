@@ -76,7 +76,7 @@ const TIME_TOLERANCE = 1e-9;
  * @property {import('./rest.mjs').RestMemo} rest changed in place
  * @property {number} mmPerModelMetre the size its blades have in the light map; 0 before the first step
  * @property {Species['organs'] | null} shapes by which its blades were last placed, if it has flowers or stem pieces;
- *   null when all of them must be placed again, as a new piece moves what stands on it
+ *   null before that
  * @property {Int32Array} blades BLADE_STRIDE numbers per slot: where the blade of a living leaf or flower lies in the
  *   light map, or that of a place's project would when it and every stem piece below are full grown, for a stem piece
  *   that of the organ it is for; empty for the plant's own projects
@@ -215,7 +215,6 @@ function adopt(plant, produced, paidFor) {
     }
     if (symbol.kind === 'T') {
       plant.stemmed = true;
-      plant.shapes = null;
       return createPiece(symbol, seq, plant.clock, paidFor(symbol));
     }
     return ENGINE_KINDS.includes(symbol.kind) ? { ...symbol, seq } : { ...symbol, seq, project: null, below: null };
@@ -373,9 +372,8 @@ function updateFlower(plant, species, { map, place }, shoot, flower, elongationA
 }
 
 /**
- * Brings the plant's blades in the light map up to its age, and all of them and those of its projects to its size, its
- * species' shapes and its stem pieces if one of these has changed. Without a step in between, a second call changes
- * nothing.
+ * Brings the plant's blades in the light map up to its age, and all of them and those of its projects to its size and
+ * its species' shapes if one of these has changed. Without a step in between, a second call changes nothing.
  */
 function updateBlades(plant, species, around) {
   const { map, place } = around;

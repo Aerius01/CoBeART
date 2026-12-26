@@ -7,7 +7,7 @@ const {
   setRoof, step, feed, run, optionsOf, checkSlots, close, held, checkBooks, liveThrough, seededRandom, decidedIn,
 } = require('./helpers/glade-engine-species.js');
 const {
-  makeStemmed, stemmedSettings, standsOf, checkBlades, compareRest, smoothstep,
+  makeStemmed, stemmedSettings, standsOf, noteSheaths, checkBlades, compareRest, smoothstep,
 } = require('./helpers/glade-engine-lives.js');
 const { posedLeaves, referenceLeaves } = require('./helpers/glade-leaf-records.js');
 
@@ -97,20 +97,44 @@ test('on a branched stem every leaf and flower stands where a separate calculati
     assert.ok(growing > 1500 && checked - growing > 1500, `${growing} of ${checked} while pieces grew`);
   });
 
-test('a piece put below what stands already moves it and its projects', async () => {
-  const engine = await loadEngine();
-  const species = placedSpecies([MAIN, L(1), X, L(0.5), { kind: 'A', rank: 2 }],
-    { values: KEEPS, stem: STAYS });
+/** The first step of a plant whose string is `symbols` after its S, where the place P offers `produced`. */
+function firstOffer(engine, symbols, produced) {
+  const species = placedSpecies([MAIN, L(1), ...symbols], { stem: STAYS });
+  species.rules.P = () => ({ action: 'grow', produce: () => produced.map((symbol) => ({ ...symbol })) });
+  species.rules.Y = () => ({ action: 'leaf', produce: () => [leafOf()] });
   const plant = engine.createPlant(species, 1);
-  const bed = createBed(engine, species);
-  run(engine, plant, { ...species, energy: { ...species.energy, store_max: 0 } }, bed, 3);
-  assert.ok(plant.settled);
   plant.energy = 0;
-  put(engine, plant, 0, [T(0.2, 1, 0.4)]);
-  for (let k = 0; k < 10; k++) {
-    feed(engine, plant, species, bed);
-    assert.ok(checkBlades(engine, plant, species, bed, `step ${k}`) >= 1);
+  step(engine, plant, species, createBed(engine, species));
+  return engine.openProjects(plant).map(({ action }) => action);
+}
+
+test('a stem piece is refused in the middle of a shoot, and taken at its end or in a side shoot', async () => {
+  const engine = await loadEngine();
+  const [open, shut] = [{ kind: '[' }, { kind: ']' }];
+  const S1 = shootSymbol(1, [0, 0, 0], 0, 0.2);
+  const [P, Y] = [{ kind: 'P' }, { kind: 'Y' }];
+  const piece = [T(0.1, 0, 0), Y];
+  for (const [symbols, follows] of [
+    [[P, L(1)], 'a symbol L'], [[P, X], 'a symbol X'], [[P, T(0.1, 0, 0)], 'a symbol T'],
+    [[P, open, S1, L(1), shut], 'a side shoot'], [[open, S1, L(1), P, X, shut], 'a symbol X'],
+  ]) {
+    assert.throws(() => firstOffer(engine, symbols, piece), (error) => {
+      assert.ok(error instanceof engine.SpeciesError, String(error));
+      assert.equal(error.message, 'species test grass: rules.P (grow) makes a stem piece in the middle of a shoot, ' +
+        `where ${follows} follows its place; put the piece in brackets, as a side shoot [ S T ... ], or the place ` +
+        'last on its shoot');
+      return true;
+    });
   }
+  const inBrackets = [open, S1, ...piece, shut];
+  for (const [symbols, produced] of [
+    [[P], piece], [[X, P], piece], [[P, L(1)], inBrackets], [[P, X], inBrackets],
+    // At the end of a side shoot, after which the main shoot goes on.
+    [[open, S1, L(1), P, shut, L(1), X], piece],
+  ]) assert.ok(firstOffer(engine, symbols, produced).includes('grow for leaf'));
+  // A leaf may grow in the middle, and what the build brings itself may stand before its piece.
+  assert.ok(firstOffer(engine, [P, X], [leafOf()]).includes('grow'));
+  assert.ok(firstOffer(engine, [P], [X, ...piece]).includes('grow for leaf'));
 });
 
 test('leaves on a stem are enclosed only by older ones on their own piece, also with no sheath', async () => {
@@ -244,6 +268,7 @@ test('whole lives of plants that grow stems keep books, slots, light map and rec
         checkBooks(engine, plant, before, result, result.water, what);
         checkSlots(engine, plant, what);
         checkSites(what, seen);
+        noteSheaths(plant);
         if (i % 3 === 0) checkRecords(engine, plant, now, what);
         if (!plant.dead && !dark && (plant.pieces.length < 40 || i % 5 === 0)) {
           seen.onStems += checkBlades(engine, plant, now, bed, what);
@@ -890,8 +915,8 @@ test('a plant with a growing piece does not rest, a resting one uses the upkeep 
   };
   run(engine, plant, species, bed, 60);
   assert.equal(turn().decided, false, 'without a piece it rests');
-  put(engine, plant, 0, [T(0.1, 0, 0, 0.5), X], 0.25);
-  put(engine, plant, 0, [smallLeaf()], 0.5);
+  put(engine, plant, 1, [T(0.1, 0, 0, 0.5), X], 0.25);
+  put(engine, plant, 1, [smallLeaf()], 0.5);
   plant.rest.species = null;
   let resting;
   for (let k = 0; ; k++) {

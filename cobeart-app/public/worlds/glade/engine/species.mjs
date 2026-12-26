@@ -121,7 +121,9 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
 
 /**
  * What a place offers: one leaf, flower or stem piece, of the same kind in every placement, whose size sets what it
- * costs. A stem piece is worth what the places it brings would offer on it, so without any it is never built.
+ * costs. A stem piece is worth what the places it brings would offer on it, so without any it is never built. It grows
+ * in a side shoot of its own, in brackets, or at the end of its shoot: on the shoot of its place it is refused if an
+ * organ, a place or a side shoot follows the place there (GF28).
  * @typedef {object} Build
  * @property {string} action
  * @property {(draw: () => number) => PlantSymbol[]} produce one possible placement: the symbols that replace the
@@ -392,6 +394,22 @@ export function checkOptions(species, builds, field) {
   if (new Set(actions).size === actions.length) return;
   throw new SpeciesError(species.name, field, `returned options with the actions ${actions.join(', ')}; give each ` +
     'its own');
+}
+
+/**
+ * Throws unless a place that builds a stem piece on its own shoot is the last symbol of that shoot (GF28).
+ * @param {Species} species
+ * @param {PlantSymbol[]} symbols the plant's string
+ * @param {SpeciesSymbol} place
+ * @param {string} name the rule and action, for the error
+ * @throws {SpeciesError}
+ */
+export function checkEndsShoot(species, symbols, place, name) {
+  const next = symbols[symbols.indexOf(place) + 1];
+  if (next === undefined || next.kind === ']') return;
+  throw new SpeciesError(species.name, name, 'makes a stem piece in the middle of a shoot, where ' +
+    `${next.kind === '[' ? 'a side shoot' : `a symbol ${next.kind}`} follows its place; put the piece in brackets, ` +
+    'as a side shoot [ S T ... ], or the place last on its shoot');
 }
 
 /** Difference in size that is rounding. */

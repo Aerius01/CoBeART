@@ -93,16 +93,18 @@ const smoothstep = (x) => {
 };
 
 /**
- * Where every organ and place of the string starts and its axis, from the string alone: base, azimuth, splay and the
- * number of the stretch of shoot it stands on, 0 where no stem piece is below it. `clock` Infinity gives full length.
- * @returns {Map<object, {base: number[], azimuth: number, splay: number, stretch: number}>}
+ * Where every organ and place of the string starts and its axis, from the string alone: base, azimuth, splay, the `S`
+ * of its shoot and the number of the stretch of stem it stands on, 0 where no stem piece is below it. `clock` Infinity
+ * gives full length.
+ * @returns {Map<object, {base: number[], azimuth: number, splay: number, shoot: object, stretch: number}>}
  */
 function standsOf(symbols, clock, elongationAge) {
   const stands = new Map();
   let stretches = 0;
   /** Reads a shoot from its S at `i` on, moved by `lift`, and returns where it ends. */
   const readShoot = (i, lift, under) => {
-    const { base, azimuth, splay } = symbols[i];
+    const shoot = symbols[i];
+    const { base, azimuth, splay } = shoot;
     let end = [...lift];
     let axis = { azimuth, splay };
     let stretch = under;
@@ -115,11 +117,11 @@ function standsOf(symbols, clock, elongationAge) {
       }
       const start = base.map((x, d) => x + end[d]);
       if (symbol.kind !== 'T') {
-        stands.set(symbol, { base: start, ...axis, stretch });
+        stands.set(symbol, { base: start, ...axis, shoot, stretch });
         continue;
       }
       axis = { azimuth: symbol.azimuth, splay: symbol.splay };
-      stands.set(symbol, { base: start, ...axis, stretch });
+      stands.set(symbol, { base: start, ...axis, shoot, stretch });
       const along = [Math.sin(axis.splay) * Math.cos(axis.azimuth), Math.sin(axis.splay) * Math.sin(axis.azimuth),
         Math.cos(axis.splay)];
       const length = symbol.length_m * smoothstep((clock - symbol.birth) / elongationAge);
@@ -139,10 +141,10 @@ const tipOf = ({ base }, { length_m: length, azimuth, splay }) => ({
     base[2] + length * Math.cos(splay)], azimuth, splay,
 });
 
-/** Writes at 0 of `blade` where a leaf or flower lies that stands on `stand`. */
-function placeOn(engine, species, bed, stand, organ, age, enclosing, blade) {
+/** Writes at 0 of `blade` where a leaf or flower lies that stands on `stand`. `sheath` is the longest around a leaf. */
+function placeOn(engine, species, bed, stand, organ, age, sheath, blade) {
   if (organ.kind === 'L') {
-    engine.placeBlade(bed.map, bed.place, stand, organ, Math.min(3, age), enclosing, blade, 0);
+    engine.placeBlade(bed.map, bed.place, stand, organ, Math.min(3, age), sheath, blade, 0);
     return;
   }
   // By hand: a disc of four quarters, each at its centroid.
@@ -162,12 +164,43 @@ function placeOn(engine, species, bed, stand, organ, age, enclosing, blade) {
   }
 }
 
+/** By leaf and by option of a place the longest sheath around it, as noteSheaths found it. */
+const enclosing = new WeakMap();
+
+/**
+ * Notes for every new leaf and option of the plant the longest sheath among the living older leaves on its shoot with
+ * no stem piece between, from the string alone. Those leaves may be gone later, so this must follow every step of a
+ * plant whose blades are checked: what a step kills or drops ends before it opens options, and these open before it
+ * builds.
+ */
+function noteSheaths(plant) {
+  const stands = standsOf(plant.symbols, 0, 1);
+  const longestAround = (at, isOlder) => Math.max(0, ...plant.symbols.filter((other) => {
+    if (other.kind !== 'L' || other.death !== null || !isOlder(other)) return false;
+    const { shoot, stretch } = stands.get(other);
+    return shoot === at.shoot && stretch === at.stretch;
+  }).map(({ sheath_m }) => sheath_m));
+  for (const symbol of plant.symbols) {
+    if (symbol.kind === 'L' && !enclosing.has(symbol)) {
+      enclosing.set(symbol, longestAround(stands.get(symbol), ({ seq }) => seq < symbol.seq));
+    }
+    for (const option of optionsOf(symbol)) {
+      if (enclosing.has(option)) continue;
+      const at = stands.get(symbol);
+      const isEnclosed = option.organ.kind === 'L' && option.piece === null && option.shoot === at.shoot;
+      enclosing.set(option, isEnclosed ? longestAround(at, ({ birth }) => birth < plant.clock) : 0);
+    }
+  }
+}
+
 /**
  * Throws unless the map holds exactly the plant's living blades where they are now, and the blade of every open project
- * lies where it would once all below is grown. Returns how many blades stand on a stem piece.
+ * lies where it would once all below is grown. Returns how many blades stand on a stem piece. Unless it is called after
+ * every step of the plant, noteSheaths must be.
  */
 function checkBlades(engine, plant, species, bed, what) {
   engine.refreshLight(plant, species, bed);
+  noteSheaths(plant);
   const { BLADE_STRIDE } = engine;
   const elongationAge = species.organs.stem.elongation_age;
   const now = standsOf(plant.symbols, plant.clock, elongationAge);
@@ -177,19 +210,20 @@ function checkBlades(engine, plant, species, bed, what) {
   for (const organ of [...plant.leaves, ...plant.flowers]) {
     if (organ.death !== null) continue;
     const stand = now.get(organ);
-    placeOn(engine, species, bed, stand, organ, plant.clock - organ.birth, organ.enclosing_m, blade);
+    placeOn(engine, species, bed, stand, organ, plant.clock - organ.birth, enclosing.get(organ), blade);
     engine.enterBlade(map, blade, 0, 1);
     if (stand.stretch > 0) onStems++;
   }
   assert.ok(Buffer.from(bed.map.shade.buffer).equals(Buffer.from(map.shade.buffer)), `${what}: light map`);
   const grown = standsOf(plant.symbols, Infinity, elongationAge);
   for (const place of plant.symbols) {
-    for (const { organ, shoot, enclosing_m, slot, piece } of optionsOf(place)) {
+    for (const option of optionsOf(place)) {
+      const { organ, shoot, slot, piece } = option;
       const at = piece === null ? grown.get(place) : tipOf(grown.get(place), piece);
       const parent = plant.shoots.find(({ others }) => others.includes(place)).symbol;
       const { azimuth, splay } = shoot === piece?.shoot || shoot === parent ? at : shoot;
       const stand = { base: at.base.map((x, d) => x - parent.base[d] + shoot.base[d]), azimuth, splay };
-      placeOn(engine, species, bed, stand, organ, Infinity, enclosing_m, blade);
+      placeOn(engine, species, bed, stand, organ, Infinity, enclosing.get(option), blade);
       assert.deepEqual([...plant.blades.subarray(slot * BLADE_STRIDE, (slot + 1) * BLADE_STRIDE)], [...blade],
         `${what}: project`);
     }
@@ -272,4 +306,6 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
   return seen;
 }
 
-module.exports = { randomSettings, makeStemmed, stemmedSettings, standsOf, checkBlades, compareRest, smoothstep };
+module.exports = {
+  randomSettings, makeStemmed, stemmedSettings, standsOf, noteSheaths, checkBlades, compareRest, smoothstep,
+};

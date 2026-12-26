@@ -14,7 +14,7 @@ import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, closeProject, takeSlot } from '
 import { createStand, placesOn, standOn } from './stems.mjs';
 import { longestSheath } from './string.mjs';
 import {
-  ENGINE_KINDS, SpeciesError, checkBuild, checkOptions, checkSymbols, flowerOf, isOrgan, stemOf,
+  ENGINE_KINDS, SpeciesError, checkBuild, checkEndsShoot, checkOptions, checkSymbols, flowerOf, isOrgan, stemOf,
 } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -111,8 +111,6 @@ export function placeGrown(species, { map, place }, shoot, below, organ, enclosi
  * @param {number} at
  */
 export function placeOption(species, around, place, { shoot, organ, enclosing_m, piece }, blades, at) {
-  // A piece built further down since may have come below the place.
-  if (piece !== null) piece.below = place.below;
   placeGrown(species, around, shoot, piece ?? place.below, organ, enclosing_m, blades, at);
 }
 
@@ -186,11 +184,13 @@ function plan(plant, species, around, place, shoot, build, field) {
   // Made once, not per candidate: joining strings takes memory.
   const name = `${field} (${build.action})`;
   const draw = drawFrom(plant);
+  let lengthensShoot = false;
   for (let k = 0; k < species.decisions.candidates; k++) {
     const drawn = drawPlacement(species, build, draw, name);
     const { symbols, side, organ } = drawn;
     const on = side ?? shoot.symbol;
     if (organ.kind === 'T') {
+      lengthensShoot ||= side === undefined;
       lookAhead(species, around, place, draw, best, drawn, on, side ? 0 : newestRankOf(shoot));
       continue;
     }
@@ -200,6 +200,7 @@ function plan(plant, species, around, place, shoot, build, field) {
     // All placements of a leaf or flower build make the same kind: one option.
     keepBetter(species, around, place, best, '', option);
   }
+  if (lengthensShoot) checkEndsShoot(species, plant.symbols, place, name);
   return Array.from(best.values(), (chosen) => openOption(plant, species, around, place, build, chosen));
 }
 

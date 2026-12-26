@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Glade grass plant</title>
+<title>Glade plant</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <style>
@@ -43,19 +43,21 @@
 <div id="controls"></div>
 <div id="error" hidden></div>
 <script type="module">
-// Single-plant page of the growth engine: a row of grass plants that grow, starve and recover,
-// with sliders that act on the living plants. window.__plantPage = {advance(seconds), setSupply(x), setShade(index),
-// set(key, value), restart(seed), state()} drives it from a script; advance runs the animation loop's steps without
-// real time.
+// Single-plant page of the growth engine: a row of plants of one species (plant-row.mjs PAGE_SPECIES) that grow,
+// starve and recover, with sliders that act on the living plants. window.__plantPage = {advance(seconds),
+// setSupply(x), setShade(index), set(key, value), restart(seed), state(), parts()} drives it from a script; advance
+// runs the animation loop's steps without real time.
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
+import { FLOWER_FLOATS, STEM_FLOATS } from '../engine/pose-parts.mjs';
 import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
 import { checkVariants } from '../render/organ/leaf-bake.mjs';
 import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../render/organ/leaf-layout.mjs';
 import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
-import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
+import { createPartRenderer } from '../render/organ/part-renderer.mjs';
 import {
-  PLACE, advanceRow, createRow, poseRow, projectCells, readout, rowLeafCount, seedText, setShade,
+  PAGE_SPECIES, PLACE, advanceRow, createRow, hasParts, poseRow, poseRowParts, projectCells, readout, rowLeafCount,
+  seedText, setShade, speciesNamed,
 } from './plant-row.mjs';
 import { OBLIQUE_ELEVATION_DEG, rowPositions, viewMatrix } from './plant-view.mjs';
 
@@ -94,18 +96,21 @@ function windField(places) {
 
 async function start() {
   const assets = await loadLeafAssets(new URL('../assets/organs/', import.meta.url));
-  const values = grassDefaults();
+  /** The species shown: its entry, the values of its sliders, those of the living species and that species. */
+  let entry = PAGE_SPECIES[0];
+  let values = entry.defaults();
   let active = { ...values };
-  let species = createGrass(active);
+  let species = entry.create(active);
   checkVariants(species.organs.leaf.variants, assets.textures.variants);
 
   const canvas = /** @type {HTMLCanvasElement} */ (byId('view'));
   const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: true }));
   if (!gl) throw new Error('WebGL2 is not available in this browser');
   const leaves = createLeafRenderer(gl, assets.vat, assets.textures);
+  const partRenderer = createPartRenderer(gl);
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   const params = {
-    supply: 1, cut: false, shade: 0, speed: 1, seed: 1, plants: 1, shown: 1, autoRestart: false,
+    species: entry.name, supply: 1, cut: false, shade: 0, speed: 1, seed: 1, plants: 1, shown: 1, autoRestart: false,
     wind: false, speed_mps: 2, direction_deg: 30, gust_mps: 4,
     view: 'oblique', zoom: 1, turn_deg: 0, elevation_deg: OBLIQUE_ELEVATION_DEG,
   };
@@ -117,6 +122,7 @@ async function start() {
   let table = createPlantTable(1, maxSize);
   /** Every leaf of the row, written and uploaded each frame, as the row is small. */
   const group = { records: new Float32Array(64 * LEAF_FLOATS), leafCount: 0, version: 0 };
+  let parts = poseRowParts({ plants: [] }, species);
   let windTime = 0;
 
   const layOut = () => {
@@ -139,6 +145,9 @@ async function start() {
   const growBy = (dt) => advanceRow(row, species, dt,
     { supply: params.cut ? 0 : params.supply, autoRestart: params.autoRestart });
 
+  const viewProj = () => viewMatrix(params.view, params.plants, canvas.width / canvas.height, params.zoom,
+    params.turn_deg, params.elevation_deg);
+
   const render = () => {
     const needed = rowLeafCount(row) * LEAF_FLOATS;
     if (needed > group.records.length) group.records = new Float32Array(2 * needed);
@@ -147,16 +156,16 @@ async function start() {
     group.version++;
     leaves.setPlants(table);
     leaves.setLeaves([group]);
-    const uniforms = {
-      viewProj: viewMatrix(params.view, params.plants, canvas.width / canvas.height, params.zoom, params.turn_deg,
-        params.elevation_deg),
-      time: windTime, ...windUniforms(windParams),
-    };
+    parts = poseRowParts(row, species, parts);
+    partRenderer.setPlants(table);
+    partRenderer.setParts(parts);
+    const uniforms = { viewProj: viewProj(), time: windTime, ...windUniforms(windParams) };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     leaves.draw(uniforms);
+    partRenderer.draw(uniforms.viewProj);
   };
 
   const price = (name, p) => `${name.padEnd(8)}${p ? `value ${p.value.toFixed(2)}, interest ${p.interest.toFixed(3)}/s`
@@ -166,6 +175,8 @@ async function start() {
     `living leaves  ${r.livingLeaves}`,
     `fading leaves  ${r.fadingLeaves}`,
     `shoots         ${r.shoots}`,
+    ...(r.flowers ? [`flowers        ${r.flowers.living} living, ${r.flowers.fading} fading`] : []),
+    ...(r.stems ? [`stem pieces    ${r.stems.living} living, ${r.stems.fading} fading`] : []),
     `living area    ${r.size.toFixed(2)} full-size leaves`,
     `water          ${r.water.toFixed(3)} of ${r.waterMax.toFixed(3)}`,
     `water taken    ${r.takenPerS.toFixed(3)} of ${r.uptakePerS.toFixed(3)} water/s`,
@@ -203,7 +214,7 @@ async function start() {
   /** Makes the species of the current values the living one, or keeps the last valid one and shows why. */
   const apply = () => {
     try {
-      species = createGrass(values);
+      species = entry.create(values);
       active = { ...values };
       rejection = '';
     } catch (err) {
@@ -214,8 +225,23 @@ async function start() {
     byId('rejected').hidden = !rejection;
   };
 
+  /** Shows another species: its values at their defaults, its sliders and a new row. */
+  const showSpecies = () => {
+    entry = speciesNamed(params.species);
+    values = entry.defaults();
+    active = { ...values };
+    species = entry.create(active);
+    checkVariants(species.organs.leaf.variants, assets.textures.variants);
+    rejection = '';
+    byId('rejected').hidden = true;
+    params.wind &&= !hasParts(species);
+    showSliders();
+    restart();
+  };
+
   /** What a changed page control sets off, for the panel and for set(). */
   const effects = {
+    species: showSpecies,
     seed: () => restart(),
     shade: () => setShade(row, params.shade),
     plants: () => {
@@ -225,8 +251,9 @@ async function start() {
     },
   };
 
-  const gui = new GUI({ title: 'Grass plant', container: byId('controls'), width: 280 });
+  const gui = new GUI({ container: byId('controls'), width: 280 });
   const page = gui.addFolder('Plant');
+  page.add(params, 'species', PAGE_SPECIES.map(({ name }) => name)).listen().onChange(effects.species);
   page.add(params, 'supply', 0, 1, 0.01).name('water supply (of demand)').listen();
   page.add(params, 'cut').name('cut water').listen();
   page.add(params, 'shade', 0, MAX_SHADE, 0.1).name('shade from above (LAI)').listen().onChange(effects.shade);
@@ -236,22 +263,14 @@ async function start() {
   const shownControl = page.add(params, 'shown', 1, params.plants, 1).name('shown plant').listen();
   page.add(params, 'autoRestart').name('auto restart').listen();
   const rates = (name) => () => {
-    Object.assign(values, GRASS_RATES[name]);
+    Object.assign(values, entry.rates[name]);
     apply();
   };
   const buttons = { standing: rates('standing'), walking: rates('walking'), restart: () => restart() };
   for (const name of Object.keys(buttons)) page.add(buttons, name);
   const speciesFolder = gui.addFolder('Species');
-  for (const [group, specs] of Object.entries(Object.groupBy(GRASS_VALUES, (spec) => spec.group))) {
-    const folder = speciesFolder.addFolder(group).close();
-    for (const spec of specs) {
-      folder.add(values, spec.key, spec.min, spec.max, spec.step)
-        .name(spec.unit ? `${spec.key} (${spec.unit})` : spec.key).listen().onChange(apply)
-        .domElement.title = spec.description;
-    }
-  }
   const wind = gui.addFolder('Wind');
-  wind.add(params, 'wind').name('on').listen();
+  const windControl = wind.add(params, 'wind').name('on').listen();
   wind.add(params, 'speed_mps', 0, 20, 0.1).name('speed (m/s)').listen();
   wind.add(params, 'direction_deg', 0, 360, 1).name('direction (deg)').listen();
   wind.add(params, 'gust_mps', 0, 30, 0.1).name('gust peak (m/s)').listen();
@@ -261,6 +280,24 @@ async function start() {
   view.add(params, 'turn_deg', -180, 180, 1).name('turn (drag, deg)').listen();
   view.add(params, 'elevation_deg', 0, 90, 1).name('elevation (drag, deg)').listen();
   byId('goneRestart').onclick = () => restart();
+
+  /** Makes the sliders, the titles and the wind control those of the species shown. */
+  function showSliders() {
+    const title = `${entry.name[0].toUpperCase()}${entry.name.slice(1)} plant`;
+    gui.title(title);
+    document.title = `Glade ${entry.name} plant`;
+    windControl.enable(!hasParts(species));
+    for (const folder of [...speciesFolder.folders]) folder.destroy();
+    for (const [group, specs] of Object.entries(Object.groupBy(entry.values, (spec) => spec.group))) {
+      const folder = speciesFolder.addFolder(group).close();
+      for (const spec of specs) {
+        folder.add(values, spec.key, spec.min, spec.max, spec.step)
+          .name(spec.unit ? `${spec.key} (${spec.unit})` : spec.key).listen().onChange(apply)
+          .domElement.title = spec.description;
+      }
+    }
+  }
+  showSliders();
 
   // Drag to turn and, in the oblique view, to raise or lower the camera; wheel to zoom.
   canvas.addEventListener('pointerdown', (e) => {
@@ -329,6 +366,10 @@ async function start() {
         values[key] = value;
         apply();
       } else if (Object.hasOwn(params, key)) {
+        if (key === 'species') speciesNamed(value);
+        if (key === 'wind' && value && hasParts(species)) {
+          throw new Error(`set: wind is on; ${entry.name} has stems or flowers, which are drawn without wind`);
+        }
         if (key === 'shown' && !(Number.isInteger(value) && value >= 1 && value <= params.plants)) {
           throw new Error(`set: shown is ${value}; give a whole number from 1 to ${params.plants}`);
         }
@@ -343,6 +384,17 @@ async function start() {
     restart(seed) {
       restart(seed);
       draw();
+    },
+    /** Draws, then returns copies of the records of stem pieces and flowers, the leaf records and the camera. */
+    parts() {
+      draw();
+      return {
+        stems: parts.stems.slice(0, parts.stemCount * STEM_FLOATS),
+        flowers: parts.flowers.slice(0, parts.flowerCount * FLOWER_FLOATS),
+        leaves: group.records.slice(0, group.leafCount * LEAF_FLOATS),
+        table: table.data.slice(0, params.plants * PLANT_FLOATS),
+        viewProj: viewProj(),
+      };
     },
     state() {
       return { rowTime: row.time, rejection, params: { ...params }, values: { ...active },

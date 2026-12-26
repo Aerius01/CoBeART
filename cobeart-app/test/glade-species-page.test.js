@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { expectedPrices } = require('./helpers/glade-engine-species.js');
+const { makeStemmed } = require('./helpers/glade-engine-lives.js');
 
 const load = async () => ({
   ...await import('../public/worlds/glade/engine/plant.mjs'),
@@ -353,4 +354,31 @@ test('reach follows the living species', async () => {
   const wider = m.createGrass({ ...values, root_reach_mm: 100, root_uptake: 1 });
   const r = m.readout(row, wider, 0);
   assert.deepEqual([r.reachMm, r.uptakePerS], [100 * Math.sqrt(plant.units), plant.units]);
+});
+
+test('the page holds the grass, and names what it can show for another name', async () => {
+  const m = await load();
+  assert.deepEqual(m.PAGE_SPECIES.map(({ name }) => name), ['grass']);
+  const grass = m.speciesNamed('grass');
+  const species = grass.create(grass.defaults());
+  assert.equal(m.hasParts(species), false);
+  assert.deepEqual(Object.keys(grass.rates).sort(), ['standing', 'walking']);
+  assert.throws(() => m.speciesNamed('stock'), /species is stock; choose one of grass/);
+});
+
+test('the readout counts flowers and stem pieces only where a species has them', async () => {
+  const { m, species, row, run } = await setUp(1);
+  run(5);
+  const grass = m.readout(row, species, 0);
+  assert.deepEqual([grass.flowers, grass.stems], [null, null]);
+  const stock = makeStemmed();
+  assert.equal(m.hasParts(stock), true);
+  const stocks = m.createRow(stock, { seed: 1, count: 1 });
+  for (let i = 0; i < 600; i++) m.advanceRow(stocks, stock, 0.05, { supply: 1, autoRestart: false });
+  const [{ plant }] = stocks.plants;
+  const r = m.readout(stocks, stock, 0);
+  const alive = (organs) => organs.filter((organ) => organ.death === null).length;
+  assert.deepEqual(r.flowers, { living: alive(plant.flowers), fading: plant.flowers.length - alive(plant.flowers) });
+  assert.deepEqual(r.stems, { living: alive(plant.pieces), fading: plant.pieces.length - alive(plant.pieces) });
+  assert.ok(r.flowers.living > 0 && r.stems.living > 0, JSON.stringify([r.flowers, r.stems]));
 });

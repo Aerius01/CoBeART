@@ -1,4 +1,4 @@
-// The plant page's row of plants: fixed engine steps of plant time, staggered over the plants (GE10), supply, death and
+// The plant page's species and row of plants: fixed engine steps of plant time, staggered over the plants (GE10), supply, death and
 // restart, the shade from above, and the readout of one plant. A finished seed lands at once and leaves the scene:
 // nothing is sown from it. Pure module apart from the plants it steps in place.
 
@@ -6,12 +6,14 @@ import { addCanopy, createLightMap, createOwnIndex } from '../engine/light.mjs';
 import { demand } from '../engine/needs.mjs';
 import { createPlant, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
 import { poseLeaves, writePoseClock } from '../engine/pose.mjs';
+import { createPartRecords, poseLeafBases, poseParts } from '../engine/pose-parts.mjs';
 import { PLANT_CLOCK, PLANT_FLOATS } from '../render/organ/leaf-layout.mjs';
 import { openProjects } from '../engine/projects.mjs';
 import { reachOf, uptakeOf } from '../engine/roots.mjs';
 import { hasRipeSeed, releaseSeed } from '../engine/seeds.mjs';
-import { isAlive } from '../engine/string.mjs';
+import { isAlive, isLivingShoot } from '../engine/string.mjs';
 import { PLANT_STEPS_PER_S } from '../sim/plants.mjs';
+import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
 
 /** Plant time between two engine steps, s. */
 export const STEP_S = 1 / PLANT_STEPS_PER_S;
@@ -22,6 +24,37 @@ const GROUND = { x: [-500, 500], y: [-500, 500], z: [0, 2500] };
 export const PLACE = Object.freeze({ x: 0, y: 0, rotation: 0, mmPerModelMetre: 1000 });
 
 /** @typedef {import('../engine/species.mjs').Species} Species */
+
+/**
+ * A species the page can show.
+ * @typedef {object} PageSpecies
+ * @property {string} name
+ * @property {readonly {key: string, group: string, min: number, max: number, step: number, unit?: string,
+ *   description: string}[]} values its sliders
+ * @property {Readonly<Record<'walking' | 'standing', Readonly<Record<string, number>>>>} rates its preset buttons
+ * @property {() => Record<string, number>} defaults
+ * @property {(values: Record<string, number>) => Species} create
+ */
+
+/** @type {PageSpecies[]} */
+export const PAGE_SPECIES = [
+  { name: 'grass', values: GRASS_VALUES, rates: GRASS_RATES, defaults: grassDefaults, create: createGrass },
+];
+
+/**
+ * @param {string} name
+ * @returns {PageSpecies}
+ */
+export function speciesNamed(name) {
+  const found = PAGE_SPECIES.find((entry) => entry.name === name);
+  if (!found) {
+    throw new Error(`species is ${name}; choose one of ${PAGE_SPECIES.map((entry) => entry.name).join(', ')}`);
+  }
+  return found;
+}
+
+/** @returns {boolean} whether the species has stem pieces or flowers, which are drawn without wind */
+export const hasParts = ({ organs }) => organs.stem !== undefined || organs.flower !== undefined;
 
 /**
  * @typedef {object} RowPlant
@@ -174,7 +207,8 @@ export const alphaOf = (row, entry) => Math.min(1, Math.max(0, stepsAt(row, entr
 export const rowLeafCount = (row) => row.plants.reduce((sum, { plant }) => sum + leafCount(plant), 0);
 
 /**
- * Writes the leaf records of every plant, plant i for row i of the plant table, and its pose clock into that row.
+ * Writes the leaf records of every plant, plant i for row i of the plant table, and its pose clock into that row. The
+ * leaves on stem pieces have their bases at the moment of the pose.
  * @param {Row} row
  * @param {Species} species
  * @param {Float32Array} out at least rowLeafCount(row) records
@@ -184,10 +218,27 @@ export const rowLeafCount = (row) => row.plants.reduce((sum, { plant }) => sum +
 export function poseRow(row, species, out, table) {
   return row.plants.reduce((index, entry, i) => {
     const { plant } = entry;
+    const alpha = alphaOf(row, entry);
     writePoseClock(plant.clock - plant.shownClock, plant.lastClock, plant.lastDt / species.organs.leaf.fade_s,
-      alphaOf(row, entry), table, i * PLANT_FLOATS + PLANT_CLOCK);
-    return poseLeaves(plant, species, i, out, index);
+      alpha, table, i * PLANT_FLOATS + PLANT_CLOCK);
+    const end = poseLeaves(plant, species, i, out, index);
+    poseLeafBases(plant, species, alpha, out, index);
+    return end;
   }, 0);
+}
+
+/**
+ * Writes the records of every plant's stem pieces and flowers at the moment of poseRow.
+ * @param {Row} row
+ * @param {Species} species
+ * @param {import('../engine/pose-parts.mjs').PartRecords} [parts] emptied and filled, so that its arrays are kept
+ * @returns {import('../engine/pose-parts.mjs').PartRecords} `parts`
+ */
+export function poseRowParts(row, species, parts = createPartRecords()) {
+  parts.stemCount = 0;
+  parts.flowerCount = 0;
+  row.plants.forEach((entry, i) => poseParts(entry.plant, species, i, alphaOf(row, entry), parts));
+  return parts;
 }
 
 /**
@@ -235,8 +286,14 @@ export function projectCells({ action, ratio, paidShare, cost, light, atMost }) 
   ];
 }
 
+/** @returns {{living: number, fading: number}} */
+const counted = (organs) => {
+  const living = organs.filter(isAlive).length;
+  return { living, fading: organs.length - living };
+};
+
 /**
- * Sizes and energy are in full-size leaves.
+ * Sizes and energy are in full-size leaves. `flowers` and `stems` are null for a species without them.
  * @param {Row} row
  * @param {Species} species
  * @param {number} index the plant in the row
@@ -253,7 +310,9 @@ export function readout(row, species, index) {
     string: plantString(plant),
     livingLeaves: living.length,
     fadingLeaves: leafCount(plant) - living.length,
-    shoots: plant.shoots.filter((shoot) => shoot.leaves.some(isAlive)).length,
+    shoots: plant.shoots.filter(isLivingShoot).length,
+    flowers: species.organs.flower === undefined ? null : counted(plant.flowers),
+    stems: species.organs.stem === undefined ? null : counted(plant.pieces),
     size: livingSize(plant),
     water: plant.water,
     waterMax: species.water.reserve_max,

@@ -4,12 +4,13 @@
 // (GM38) nothing changes but the time, which the pose clock tells, so its records stay those of its last full step. The
 // 28 floats are the layout of render/organ/leaf-layout.mjs. Allocates nothing per leaf.
 // Reading the leaf objects of thousands of plants costs far more than the arithmetic, so poseLeaves reads the packed
-// copy `plant.pose` of this module. Flowers have no record here: they only count in the lean of their shoot.
+// copy `plant.pose` of this module. Flowers have no record here: they only count in the lean of their shoot, as leaves
+// do that stand before its first stem piece.
 // Where the leaves on stem pieces stand it takes from the objects (liftLeaves), of plants that have pieces.
 
 import { smoothstep } from './blade.mjs';
 import { flowerOf, stemOf } from './species.mjs';
-import { createStand, standOn } from './stems.mjs';
+import { createStand, isOnPieceOf, standOn } from './stems.mjs';
 import { isAlive } from './string.mjs';
 
 /** Floats per leaf record. */
@@ -44,7 +45,7 @@ const LEAF_SHEATH = 6;
 const LEAF_PHASE = 7;
 const LEAF_VARIANT = 8;
 const LEAF_ANGLE_OFFSET = 9;
-/** The leaf's `dropped`. */
+/** The leaf's `dropped`; 2 for all on a stem piece of their shoot, which do not lean and count in no lean either. */
 const LEAF_DROPPED = 10;
 const LEAF_STRIDE = 11;
 
@@ -91,21 +92,21 @@ export function encloserOf(k, sheaths, fades, pieces) {
   return encloser;
 }
 
-/** Writes at `p` the health and fading of a leaf or flower. */
-function writeHealth(pose, p, { fadeStart, prevHealth, health, dropped }) {
+/** Writes at `p` the health and fading of an organ of `shoot`, its `S`, or null in a plant without stem pieces. */
+function writeHealth(pose, p, shoot, { fadeStart, prevHealth, health, dropped, below }) {
   pose[p + LEAF_FADE_START] = fadeStart;
   pose[p + LEAF_PREV_HEALTH] = prevHealth;
   pose[p + LEAF_HEALTH] = health;
-  pose[p + LEAF_DROPPED] = dropped;
+  pose[p + LEAF_DROPPED] = shoot !== null && isOnPieceOf(shoot, below) ? 2 : dropped;
 }
 
-/** Writes the flowers of a shoot from `o` on and returns where they end. */
-function snapshotFlowers(pose, o, flowers) {
+/** Writes the flowers of a shoot from `o` on and returns where they end. `shoot` as for writeHealth. */
+function snapshotFlowers(pose, o, shoot, flowers) {
   let p = o;
   for (const flower of flowers) {
     pose[p + LEAF_BIRTH] = flower.birth;
     pose[p + LEAF_SHEATH] = 1;
-    writeHealth(pose, p, flower);
+    writeHealth(pose, p, shoot, flower);
     p += LEAF_STRIDE;
   }
   return p;
@@ -123,7 +124,9 @@ export function snapshotPose(plant) {
   if (plant.pose.length !== size) plant.pose = new Float64Array(size);
   const { pose } = plant;
   let o = 0;
-  for (const { symbol: { base, azimuth, splay }, leaves, flowers } of plant.shoots) {
+  for (const { symbol, leaves, flowers } of plant.shoots) {
+    const { base, azimuth, splay } = symbol;
+    const shoot = plant.stemmed ? symbol : null;
     pose[o + SHOOT_LEAVES] = leaves.length;
     pose[o + SHOOT_X] = base[0];
     pose[o + SHOOT_Y] = base[1];
@@ -134,7 +137,7 @@ export function snapshotPose(plant) {
     o += SHOOT_STRIDE;
     for (const leaf of leaves) {
       pose[o + LEAF_BIRTH] = leaf.birth;
-      writeHealth(pose, o, leaf);
+      writeHealth(pose, o, shoot, leaf);
       pose[o + LEAF_SCALE] = leaf.scale;
       pose[o + LEAF_AZIMUTH] = leaf.azimuth;
       pose[o + LEAF_SHEATH] = leaf.sheath_m;
@@ -143,14 +146,14 @@ export function snapshotPose(plant) {
       pose[o + LEAF_ANGLE_OFFSET] = leaf.angle_offset;
       o += LEAF_STRIDE;
     }
-    if (flowering) o = snapshotFlowers(pose, o, flowers);
+    if (flowering) o = snapshotFlowers(pose, o, shoot, flowers);
   }
 }
 
 /** Writes from `o` on the health and fading of `organs`, in birth order, up to the oldest living one. */
-function refreshOrgans(pose, o, organs) {
+function refreshOrgans(pose, o, shoot, organs) {
   for (let k = 0; k < organs.length; k++) {
-    writeHealth(pose, o + k * LEAF_STRIDE, organs[k]);
+    writeHealth(pose, o + k * LEAF_STRIDE, shoot, organs[k]);
     if (isAlive(organs[k])) return;
   }
 }
@@ -161,13 +164,14 @@ function refreshOrgans(pose, o, organs) {
  * read.
  * @param {import('./plant.mjs').Plant} plant
  */
-export function refreshHealth({ shoots, pose }) {
+export function refreshHealth({ shoots, stemmed, pose }) {
   let o = 0;
-  for (const { leaves, flowers } of shoots) {
+  for (const { symbol, leaves, flowers } of shoots) {
+    const shoot = stemmed ? symbol : null;
     o += SHOOT_STRIDE;
-    refreshOrgans(pose, o, leaves);
+    refreshOrgans(pose, o, shoot, leaves);
     o += leaves.length * LEAF_STRIDE;
-    refreshOrgans(pose, o, flowers);
+    refreshOrgans(pose, o, shoot, flowers);
     o += flowers.length * LEAF_STRIDE;
   }
 }
@@ -193,7 +197,10 @@ function readMoment({ alpha, sheaths, fades }, plant, first, leafCount, count, e
   }
 }
 
-/** Mean health of the shoot read into `moment`, over its `total` leaves and flowers. */
+/**
+ * Mean health of the shoot read into `moment`, over those of its `total` leaves and flowers that stand before its first
+ * stem piece. When the last of these is dropped, it goes on counting while it withers, so that the lean follows it.
+ */
 function healthAt({ alpha, sheaths, fades }, plant, first, total, elongationAge) {
   const { pose } = plant;
   const clock = plant.clock - (1 - alpha) * plant.lastClock;
@@ -214,7 +221,7 @@ function healthAt({ alpha, sheaths, fades }, plant, first, total, elongationAge)
     const grown = sheath > 0 ? sheaths[k] / sheath : smoothstep((clock - pose[p + LEAF_BIRTH]) / elongationAge);
     const weight = grown * (1 - fades[k]);
     const health = pose[p + LEAF_PREV_HEALTH] + (pose[p + LEAF_HEALTH] - pose[p + LEAF_PREV_HEALTH]) * alpha;
-    if (dropped === 0) {
+    if (dropped === 0 || dropped === 3) {
       weights += weight;
       weighted += weight * health;
       count++;
@@ -332,7 +339,7 @@ function liftLeaves({ shoots, clock }, { elongation_age: elongationAge }, out, i
         out[o] = base[0];
         out[o + 1] = base[1];
         out[o + 2] = base[2];
-        if (below.shoot === symbol) {
+        if (isOnPieceOf(symbol, below)) {
           out[o + 8] = azimuth;
           out[o + 9] = out[o + 10] = out[o + 11] = Math.sin(splay);
         }

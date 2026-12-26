@@ -40,6 +40,29 @@ export function anyGrows(pieces, clock, elongationAge) {
   return false;
 }
 
+/**
+ * @param {Plant} plant
+ * @param {import('./species.mjs').Leaf | import('./species.mjs').Flower} organ
+ * @returns {import('./string.mjs').Shoot} the one it stands on
+ */
+export const shootOf = ({ shoots }, organ) =>
+  shoots.find(({ leaves, flowers }) => leaves.includes(organ) || flowers.includes(organ));
+
+/**
+ * @param {ShootSymbol} shoot the `S` of the shoot of an organ
+ * @param {Stem | null} below that organ's
+ * @returns {boolean} whether it stands on a stem piece of its own shoot, not before the first one
+ */
+export const isOnPieceOf = (shoot, below) => below !== null && below.shoot === shoot;
+
+/**
+ * @param {Plant} plant
+ * @param {Stem} piece
+ * @returns {import('./species.mjs').SpeciesSymbol[]} the places that stand on it with no other piece between
+ */
+export const placesOn = ({ shoots }, piece) =>
+  shoots.flatMap(({ others }) => others.filter(({ below }) => below === piece));
+
 /** The length of a piece, m. */
 const lengthAt = ({ length_m: length, birth }, clock, elongationAge) =>
   length * smoothstep((clock - birth) / elongationAge);
@@ -66,7 +89,7 @@ export function standOn(shoot, below, clock, elongationAge, out) {
   out.base[0] = x;
   out.base[1] = y;
   out.base[2] = z;
-  const { azimuth, splay } = below.shoot === shoot ? below : shoot;
+  const { azimuth, splay } = isOnPieceOf(shoot, below) ? below : shoot;
   out.azimuth = azimuth;
   out.splay = splay;
   return out;
@@ -96,13 +119,13 @@ export function pieceAt(piece, clock, elongationAge, out) {
  * @param {number} [clock] phyllochrons on the plant's clock
  * @returns {Stand}
  */
-export function standOf({ shoots, stemmed, clock: now }, species, organ, clock = now) {
+export function standOf(plant, species, organ, clock = plant.clock) {
+  const { stemmed } = plant;
   const elongationAge = stemmed ? stemOf(species).elongation_age : Infinity;
   const out = createStand();
   if (organ.kind === 'T') {
     pieceAt(organ, clock, elongationAge, out);
     return out;
   }
-  const { symbol } = shoots.find(({ leaves, flowers }) => leaves.includes(organ) || flowers.includes(organ));
-  return standOn(symbol, organ.below, clock, elongationAge, out);
+  return standOn(shootOf(plant, organ).symbol, organ.below, clock, elongationAge, out);
 }

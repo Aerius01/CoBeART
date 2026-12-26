@@ -99,9 +99,10 @@ function referenceLeaves(plant, species, alpha, row, out, index) {
     if (born.length === 0) continue;
     const meanOf = (some) => meanHealth(some.reduce((sum, l) => sum + l.weight, 0),
       some.reduce((sum, l) => sum + l.weight * l.health, 0), some.length, some.reduce((sum, l) => sum + l.health, 0));
-    // Flowers count in the lean as leaves do.
-    const organs = flowers.length === 0 ? born : [...born, ...bornOf(flowers, species.organs.flower.fade_s)];
-    const staying = organs.filter(({ leaf }) => leaf.dropped === 0);
+    // Flowers count in the lean as leaves do, and neither does on a stem piece of the shoot.
+    const organs = (flowers.length === 0 ? born : [...born, ...bornOf(flowers, species.organs.flower.fade_s)])
+      .filter(({ leaf }) => !leaf.below || leaf.below.shoot !== shoot);
+    const staying = organs.filter(({ leaf }) => leaf.dropped === 0 || leaf.dropped === 3);
     const leaning = organs.filter(({ leaf }) => leaf.dropped !== 2);
     let health = meanOf(staying);
     if (leaning.length > staying.length) health = meanOf(leaning) + (health - meanOf(leaning)) * alpha;

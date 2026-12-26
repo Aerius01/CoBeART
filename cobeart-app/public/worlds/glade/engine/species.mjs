@@ -38,7 +38,8 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  * @property {number} prevHealth health before the last step, from 0 to 1
  * @property {number} fadeStart in s on the plant's time; Infinity until it has withered
  * @property {number} wiltRate health a dropped leaf loses per s; 0 for every other leaf
- * @property {0 | 1 | 2} dropped 1 if the plant dropped it in the last step, 2 if before that
+ * @property {0 | 1 | 2 | 3} dropped 1 if the plant dropped it in the last step, 2 if before that; 3 from the drop on if
+ *   it was the last one its shoot had before the first stem piece, whose withering then leans the shoot (pose.mjs)
  * @property {number} slot of its packed numbers in the plant, while it lives
  * @property {boolean} settled its blade in the light map no longer changes with its age
  */
@@ -62,12 +63,12 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  * @property {number} prevHealth
  * @property {number} fadeStart
  * @property {number} wiltRate
- * @property {0 | 1 | 2} dropped
+ * @property {0 | 1 | 2 | 3} dropped
  */
 
 /**
  * A piece of stem. What follows it on its shoot starts at its end. The species gives the fields up to `size`, the
- * others are the engine's. It lives until its plant dies.
+ * others are the engine's. It lives until the plant drops it (GF23) or dies.
  * @typedef {object} Stem
  * @property {'T'} kind
  * @property {number} length_m full length, above 0
@@ -79,8 +80,8 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  * @property {number} seq
  * @property {number} birth
  * @property {number} cost energy paid for it
- * @property {number | null} death
- * @property {number} fadeStart
+ * @property {number | null} death as for a leaf
+ * @property {number} fadeStart in s on the plant's time, set at its death: a dropped piece withers until then
  * @property {Stem | null} below
  * @property {ShootSymbol | null} shoot the `S` of its shoot; null only until it is in the string
  */
@@ -97,9 +98,12 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  * @property {SpeciesSymbol} place
  * @property {Project | null} next the place's next option; null for the last, so for the only one, and once it is paid
  * @property {PlantSymbol[]} symbols the chosen placement, which will replace the place
- * @property {ShootSymbol} shoot the shoot its organ stands on
- * @property {Leaf | Flower | Stem} organ as produced, without the engine's fields
- * @property {number} enclosing_m as for a leaf, when the placement was chosen; 0 for any other organ
+ * @property {ShootSymbol} shoot the shoot `organ` stands on
+ * @property {Leaf | Flower} organ as produced, without the engine's fields: what it builds or, for a stem piece, the
+ *   leaf or flower the piece is for, which is only imagined and forgotten once the piece is built
+ * @property {number} enclosing_m as for a leaf, when the placement was chosen; 0 for a flower or on a new stem piece
+ * @property {Omit<Stem, 'seq' | 'cost' | 'death' | 'fadeStart'> | null} piece the stem piece it builds as if it stood
+ *   already, full grown; null if it builds a leaf or flower
  */
 
 /**
@@ -115,7 +119,8 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  */
 
 /**
- * What a place offers: one leaf, flower or stem piece, whose size sets what it costs.
+ * What a place offers: one leaf, flower or stem piece, of the same kind in every placement, whose size sets what it
+ * costs. A stem piece is worth what the places it brings would offer on it, so without any it is never built.
  * @typedef {object} Build
  * @property {string} action
  * @property {(draw: () => number) => PlantSymbol[]} produce one possible placement: the symbols that replace the
@@ -155,7 +160,7 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', 'T', '[', ']']);
  * @typedef {object} StemOrgan
  * @property {number} cost energy
  * @property {number} upkeep energy per s
- * @property {number} fade_s seconds a piece takes to fade once its plant is dead
+ * @property {number} fade_s seconds a withered piece takes to fade, or one whose plant died
  * @property {number} elongation_age in phyllochrons, at which it has its full length
  */
 

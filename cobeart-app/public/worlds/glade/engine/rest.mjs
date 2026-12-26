@@ -34,9 +34,10 @@ const DRINK_TOLERANCE = 1e-6;
  * @property {number} extinction of its light map
  * @property {import('./slots.mjs').PlantProject | null} seed the one it held, which a release takes away
  * @property {number} leafShade shadeSum of its leaves
- * @property {number} projectShade shadeSum of the leaves its places could build, all options included. A flower they
- *   could build needs no light itself. What it would take from the plant's leaves changes with the light those get,
- *   which `leafShade` watches
+ * @property {number} projectShade shadeSum of the leaves its places could build, all options included, and of those its
+ *   stem options are for. A flower they could build needs no light itself. What it would take from the plant's leaves
+ *   changes with the light those get, which `leafShade` watches. A stem piece with nothing living on it needs no watch
+ *   of its own: only an option worth paying keeps one that costs upkeep or gives energy back, and then no plant rests
  * @property {import('./light.mjs').TileBox} tiles where those leaves and projects lie in the light map
  * @property {number} lightSeen `changes` of the light map when the two sums were last found to hold
  * @property {number} fullWater what its leaves and flowers could use, as fullWater of needs.mjs. This, `need` and
@@ -56,6 +57,10 @@ export const createRestMemo = () => ({
   upkeep: 0.5, waterValue: 0.5, energyValue: 0.5, rootGain: 0.5, tiles: { x0: 0, x1: -1, y0: 0, y1: -1 }, lightSeen: 0,
 });
 
+/** The shade above the leaves the plant's places could build, on a new stem piece or without one. */
+const projectShade = ({ blades, stemmed, index: { projectSlots, stemLeafSlots } }, map) =>
+  shadeSum(map, blades, projectSlots) + (stemmed ? shadeSum(map, blades, stemLeafSlots) : 0);
+
 /**
  * Notes what a decision that did nothing saw, unless the leaves that pay for photosynthesis cannot make the upkeep
  * again. At a full store a leaf photosynthesizes only once the upkeep has left room for all it would make, whichever
@@ -70,7 +75,7 @@ export const createRestMemo = () => ({
  */
 export function remember(plant, species, { map, supply, supplyOneMore }, prices, caught, potential) {
   const { flows } = species.organs.leaf;
-  const { values, blades, seed, index: { slots, projectSlots } } = plant;
+  const { values, blades, seed, index: { slots, projectSlots, stemLeafSlots } } = plant;
   let income = 0;
   let most = 0;
   let waterPerEnergy = 0;
@@ -90,8 +95,8 @@ export function remember(plant, species, { map, supply, supplyOneMore }, prices,
   memo.extinction = map.extinction;
   memo.seed = seed;
   memo.leafShade = shadeSum(map, blades, slots);
-  memo.projectShade = shadeSum(map, blades, projectSlots);
-  boundTiles(map, blades, [slots, projectSlots], memo.tiles);
+  memo.projectShade = projectShade(plant, map);
+  boundTiles(map, blades, plant.stemmed ? [slots, projectSlots, stemLeafSlots] : [slots, projectSlots], memo.tiles);
   memo.lightSeen = map.changes;
   memo.fullWater = fullWater(plant, species);
   memo.need = steadyWater(plant, species) + (paying > 0 ? Math.min(most, (upkeep * waterPerEnergy) / paying) : 0);
@@ -126,10 +131,12 @@ function energyWorthMoved(plant, species) {
  * Whether the shade above the plant's leaves, and that above its projects, is about what its last full decision found.
  * Most turns answer without a sum, as nothing changed around the plant. Notes in the memo when the sums held.
  */
-function shadeHolds({ blades, rest: memo, index: { slots, projectSlots } }, map) {
+function shadeHolds(plant, map) {
+  const { blades, stemmed, rest: memo, index: { slots, projectSlots, stemLeafSlots } } = plant;
   if (!changedSince(map, memo.tiles, memo.lightSeen)) return true;
+  const couldBuild = projectSlots.length + (stemmed ? stemLeafSlots.length : 0);
   if (Math.abs(shadeSum(map, blades, slots) - memo.leafShade) > REST_SHADE_PER_BLADE * slots.length ||
-      Math.abs(shadeSum(map, blades, projectSlots) - memo.projectShade) > REST_SHADE_PER_BLADE * projectSlots.length) {
+      Math.abs(projectShade(plant, map) - memo.projectShade) > REST_SHADE_PER_BLADE * couldBuild) {
     return false;
   }
   memo.lightSeen = map.changes;

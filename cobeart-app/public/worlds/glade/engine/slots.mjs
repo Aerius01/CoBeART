@@ -1,7 +1,7 @@
 // The slots of a plant: the packed layout of `plant.blades` and `plant.values`, one slot per living leaf or
-// flower or open project (plant.mjs says why; what is not a leaf, a flower or a project of one leaves its blade
-// empty), how a slot is taken and given back, and how a project of the plant itself, its root or its seed, is opened
-// and closed. Pure module.
+// flower or open project (plant.mjs says why; an option for a stem piece has the blade of the organ it is for, the
+// plant's own projects have an empty one), how a slot is taken and given back, and how a project of the plant itself,
+// its root or its seed, is opened and closed. Pure module.
 
 import { BLADE_STRIDE } from './light.mjs';
 
@@ -17,7 +17,7 @@ export const GROWN = 1;
 export const PAID = 1;
 /**
  * Project: its return, as in OpenProject of projects.mjs, and its light: for a leaf as there, for a flower what it
- * would take from the plant's own leaves.
+ * would take from the plant's own leaves; for a stem piece that of the leaf or flower it is for.
  */
 export const RATIO = 2;
 export const LIGHT = 3;

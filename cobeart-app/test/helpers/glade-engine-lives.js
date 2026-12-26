@@ -2,80 +2,89 @@
 // calculation apart from the engine's, and the comparison of resting turns with full decisions. Not a test file.
 const assert = require('node:assert/strict');
 const {
-  STEM, close, createBed, decidedIn, feed, forgetRest, held, makeFlowering, optionsOf, run,
+  STEM, close, createBed, decidedIn, feed, forgetRest, makeFlowering, makeSpecies, optionsOf, run,
 } = require('./glade-engine-species.js');
 
-/** Water, light and energy of the species and of its flowers, each drawn from half to twice its usual value. */
-function randomSettings(random) {
-  const around = (value) => value * 2 ** (2 * random() - 1);
+const around = (random, value) => value * 2 ** (2 * random() - 1);
+
+/** Water, light and energy of a species and of its flowers, each drawn from half to twice its usual value. */
+function randomValues(random) {
   const values = {
-    uptake: around(0.15), water: around(0.0075), photoShare: random(), reserve: around(0.1), wiltWater: around(1),
-    income: around(1.225), upkeep: around(0.07), store: around(20), wiltEnergy: around(20), seedWater: 0.1,
-    recover: random(), candidates: 1 + Math.floor(3 * random()), phyllochron: around(0.33), base: around(0.17),
-    hunger: around(0.1), horizon: around(3), rootUpkeep: around(0.02), fade: around(1),
-    seedWorth: random() < 0.5 ? 0 : around(3.6), energyFloor: around(0.3),
+    uptake: around(random, 0.15), water: around(random, 0.0075), photoShare: random(), reserve: around(random, 0.1),
+    wiltWater: around(random, 1), income: around(random, 1.225), upkeep: around(random, 0.07),
+    store: around(random, 20), wiltEnergy: around(random, 20), seedWater: 0.1, recover: random(),
+    candidates: 1 + Math.floor(3 * random()), phyllochron: around(random, 0.33), base: around(random, 0.17),
+    hunger: around(random, 0.1), horizon: around(random, 3), rootUpkeep: around(random, 0.02), fade: around(random, 1),
+    seedWorth: random() < 0.5 ? 0 : around(random, 3.6), energyFloor: around(random, 0.3),
   };
   const flower = {
-    cost: around(4), flows: { water: around(0.004), upkeep: around(0.15) }, worth: around(3), fade_s: around(0.7),
+    cost: around(random, 4), flows: { water: around(random, 0.004), upkeep: around(random, 0.15) },
+    worth: around(random, 3), fade_s: around(random, 0.7),
   };
+  return { values, flower };
+}
+
+/** makeFlowering with such values and any size of flower. */
+function randomSettings(random) {
+  const { values, flower } = randomValues(random);
   return makeFlowering(values, flower, 0.3 + 0.7 * random());
 }
 
+/** The largest tilt of a stem piece of makeStemmed, rad. */
+const MOST_SPLAY = 0.7;
+/** Pieces of its longest stems. */
+const MOST_PIECES = 4;
+
 /**
- * `species` with random stem pieces, larger flowers and slower opening. What an apex marked `bare` builds has no
- * sheath, and neither has what follows.
+ * makeSpecies whose plants grow stems by the economy alone: the main shoot goes on by a leaf or a stem piece, buds of
+ * its leaves by a stem of their own. A piece brings three places: X for one leaf or flower, D for a branch and N for
+ * the next piece, the last two unless the stem ends there, which keeps the plants small enough to test many. `values`,
+ * `flower` and `stem` replace values of the species and its organs.
  */
-function withStems(species, random) {
-  const around = (value) => value * 2 ** (2 * random() - 1);
-  species.organs.stem = {
-    cost: around(STEM.cost), upkeep: around(STEM.upkeep), fade_s: around(1), elongation_age: around(3),
+function makeStemmed(values = {}, flower = {}, stem = {}) {
+  const species = makeFlowering(values, flower);
+  species.name = 'test stock';
+  species.organs.stem = { ...STEM, ...stem };
+  const leafOnStem = (draw) => ({
+    kind: 'L', rank: 1, size: 0.5, azimuth: 2 * Math.PI * draw(), angle_offset: 0.2 * (draw() - 0.5), scale: 0.7,
+    sheath_m: draw() < 0.5 ? 0 : 0.03, phase: draw(), variant: 0,
+  });
+  const piece = (draw, n = 1) => [
+    { kind: 'T', length_m: 0.05 + 0.03 * draw(), thickness_m: 0.002, azimuth: 2 * Math.PI * draw(),
+      splay: MOST_SPLAY * draw(), size: 0.6 },
+    { kind: 'X' }, ...(n < MOST_PIECES ? [{ kind: 'D' }, { kind: 'N', n: n + 1 }] : []),
+  ];
+  const branch = ({ shoot: { order, base } }) => ({
+    action: 'branch',
+    produce: (draw) => [{ kind: '[' },
+      { kind: 'S', order: order + 1, base: base.map((x) => x + 0.004 * (draw() - 0.5)), azimuth: 6 * draw(),
+        splay: 0.2 }, ...piece(draw), { kind: ']' }],
+  });
+  const stemOn = (n) => ({ action: 'stem', produce: (draw) => piece(draw, n) });
+  const { A: leafOf } = makeSpecies(values).rules;
+  species.rules = {
+    A: (apex, ctx) => (apex.rank < 3 ? leafOf(apex, ctx) : [leafOf(apex, ctx), stemOn(1)]),
+    B: (bud, ctx) => (ctx.newestRank - bud.rank < 1 ? null : branch(ctx)),
+    X: () => [{ action: 'leaf', produce: (draw) => [leafOnStem(draw)] },
+      { action: 'flower', produce: (draw) => [{ kind: 'F', rank: 1, size: 0.5, azimuth: 6 * draw(), phase: draw() }] }],
+    D: (_, ctx) => (ctx.shoot.order > 1 ? null : branch(ctx)),
+    N: ({ n }) => stemOn(n),
   };
-  Object.assign(species.organs.flower, { radius_m: around(0.02), opening_age: around(2) });
-  const { A: offer } = species.rules;
-  const bared = (symbol) => {
-    if (symbol.kind === 'A') return { ...symbol, bare: true };
-    return symbol.kind === 'L' ? { ...symbol, sheath_m: 0 } : symbol;
-  };
-  species.rules.A = (apex, ctx) => (apex.bare ?
-    offer(apex, ctx).map(({ action, produce }) => ({ action, produce: (draw) => produce(draw).map(bared) })) :
-    offer(apex, ctx));
   return species;
 }
 
-const pieceSymbol = (random) => ({
-  kind: 'T', length_m: 0.02 + 0.08 * random(), thickness_m: 0.002, azimuth: 2 * Math.PI * random(),
-  splay: 0.9 * random(), size: 0.3 + 0.7 * random(),
-});
-
 /**
- * Builds a stem piece at a random place that nothing is paid into, in the stead of the economy, which values none yet:
- * an apex goes on after it, a bud gets a branch. Returns whether the plant had the energy, which it pays.
+ * makeStemmed with the random values of randomSettings and as random ones of its stems. In one species of four a bare
+ * stem piece costs nothing and gives nothing back, so that it stays.
  */
-function growPiece(engine, plant, species, random) {
-  const { PAID, VALUE_STRIDE } = engine;
-  const places = plant.symbols.filter((symbol) => symbol.project !== undefined &&
-    optionsOf(symbol).every(({ slot }) => plant.values[slot * VALUE_STRIDE + PAID] === 0));
-  if (plant.dead || places.length === 0) return false;
-  const place = places[Math.floor(random() * places.length)];
-  const piece = pieceSymbol(random);
-  const cost = species.organs.stem.cost * piece.size;
-  if (plant.energy < cost) return false;
-  const before = held(engine, plant);
-  plant.energy -= cost;
-  for (const option of optionsOf(place)) engine.closeProject(plant, option);
-  place.project = null;
-  const tip = { kind: 'A', rank: place.kind === 'A' ? place.rank : 1, bare: random() < 0.5 };
-  const { symbol: shoot } = plant.shoots.find(({ others }) => others.includes(place));
-  const symbols = place.kind === 'A' ? [piece, tip] : [
-    { kind: '[' },
-    { kind: 'S', order: shoot.order + 1, base: shoot.base.map((x) => x + 0.004 * random()), azimuth: 6 * random(),
-      splay: random() },
-    piece, tip, { kind: ']' },
-  ];
-  engine.buildAt(plant, [{ place, symbols, cost }]);
-  plant.rest.species = null;
-  close(engine.plantEnergy(plant), before.energy, 'the piece is worth what it cost', 1e-11);
-  return true;
+function stemmedSettings(random) {
+  const { values, flower } = randomValues(random);
+  const idle = random() < 0.25;
+  if (idle) values.recover = 0;
+  return makeStemmed(values, { ...flower, radius_m: around(random, 0.02), opening_age: around(random, 2) }, {
+    cost: around(random, STEM.cost), upkeep: idle ? 0 : around(random, STEM.upkeep), fade_s: around(random, 1),
+    elongation_age: around(random, 3),
+  });
 }
 
 const smoothstep = (x) => {
@@ -124,6 +133,12 @@ function standsOf(symbols, clock, elongationAge) {
   return stands;
 }
 
+/** The stand of what would grow on `piece`, full grown, if it stood on `stand`. */
+const tipOf = ({ base }, { length_m: length, azimuth, splay }) => ({
+  base: [base[0] + length * Math.sin(splay) * Math.cos(azimuth), base[1] + length * Math.sin(splay) * Math.sin(azimuth),
+    base[2] + length * Math.cos(splay)], azimuth, splay,
+});
+
 /** Writes at 0 of `blade` where a leaf or flower lies that stands on `stand`. */
 function placeOn(engine, species, bed, stand, organ, age, enclosing, blade) {
   if (organ.kind === 'L') {
@@ -169,15 +184,14 @@ function checkBlades(engine, plant, species, bed, what) {
   assert.ok(Buffer.from(bed.map.shade.buffer).equals(Buffer.from(map.shade.buffer)), `${what}: light map`);
   const grown = standsOf(plant.symbols, Infinity, elongationAge);
   for (const place of plant.symbols) {
-    for (const { kind, organ, shoot, enclosing_m, slot } of optionsOf(place)) {
-      if (kind === 'T') continue;
-      const { base, azimuth, splay } = grown.get(place);
+    for (const { organ, shoot, enclosing_m, slot, piece } of optionsOf(place)) {
+      const at = piece === null ? grown.get(place) : tipOf(grown.get(place), piece);
       const parent = plant.shoots.find(({ others }) => others.includes(place)).symbol;
-      const stand = shoot === parent ? { base, azimuth, splay } :
-        { ...shoot, base: base.map((x, d) => x - parent.base[d] + shoot.base[d]) };
+      const { azimuth, splay } = shoot === piece?.shoot || shoot === parent ? at : shoot;
+      const stand = { base: at.base.map((x, d) => x - parent.base[d] + shoot.base[d]), azimuth, splay };
       placeOn(engine, species, bed, stand, organ, Infinity, enclosing_m, blade);
-      const at = slot * BLADE_STRIDE;
-      assert.deepEqual([...plant.blades.subarray(at, at + BLADE_STRIDE)], [...blade], `${what}: project`);
+      assert.deepEqual([...plant.blades.subarray(slot * BLADE_STRIDE, (slot + 1) * BLADE_STRIDE)], [...blade],
+        `${what}: project`);
     }
   }
   return onStems;
@@ -202,21 +216,22 @@ function decideOnCopy(plant, bed, feedIt) {
 const paidInto = (engine, plant) => engine.openProjects(plant).reduce((sum, { paid }) => sum + paid, plant.rootEnergy);
 
 /**
- * Lives `lives` plants of random settings for 40 s and then through 120 turns in the surroundings `around(k)` gives,
- * a leaf area index overhead and the share of its water. Where a plant rests, a copy decides. Counts the resting turns
- * and those in which the copy dropped or paid something, with the best return then. Throws if anything else happened.
- * `settings` draws a species, `grow` lives the first 40 s.
+ * Lives `lives` plants of random settings for 40 s and then through 120 turns in the surroundings that
+ * `driftOf(random)` gives turn by turn, a leaf area index overhead and the share of its water. Where a plant rests, a
+ * copy decides. Counts the resting turns and those in which the copy dropped or paid something, with the best return
+ * then. Throws if anything else happened. `settings` draws a species.
  */
-function compareRest(engine, random, lives, around, settings = randomSettings, grow = run) {
+function compareRest(engine, random, lives, driftOf, settings = randomSettings) {
   const seen = {
-    rested: 0, withFlowers: 0, withOptions: 0, withPieces: 0, plants: 0, decided: 0, dropped: 0, paid: 0, bestRatio: 0,
+    rested: 0, withFlowers: 0, withOptions: 0, withPieces: 0, withStemOptions: 0, withBare: 0, plants: 0, decided: 0,
+    dropped: 0, paid: 0, bestRatio: 0,
   };
   for (let life = 0; life < lives; life++) {
     const species = settings(random);
     const plant = engine.createPlant(species, life);
     const bed = createBed(engine, species, { widens: random() < 0.5 });
-    grow(engine, plant, species, bed, 40);
-    const drift = around(random);
+    run(engine, plant, species, bed, 40);
+    const drift = driftOf(random);
     let shade = 0;
     const options = seen.withOptions;
     for (let k = 0; k < 120 && !plant.dead; k++) {
@@ -243,7 +258,10 @@ function compareRest(engine, random, lives, around, settings = randomSettings, g
       seen.rested++;
       if (plant.index.flowers.length > 0) seen.withFlowers++;
       if (plant.index.flowers.length > 0 && plant.index.choices > 0) seen.withOptions++;
-      if (plant.index.flowers.length > 0 && plant.pieces.length > 0) seen.withPieces++;
+      if (plant.pieces.length > 0) seen.withPieces++;
+      if (plant.index.stemProjects.length > 0) seen.withStemOptions++;
+      const organs = [...plant.leaves, ...plant.flowers, ...plant.pieces];
+      if (plant.pieces.some((piece) => organs.every(({ below }) => below !== piece))) seen.withBare++;
       if (result.drops > 0) seen.dropped++;
       if (paidInto(engine, copy) === before) continue;
       seen.paid++;
@@ -254,14 +272,4 @@ function compareRest(engine, random, lives, around, settings = randomSettings, g
   return seen;
 }
 
-/** run, with a chance of `perStep` for a new stem piece before each step, up to `most`. */
-const runWithPieces = (random, perStep, most) => (engine, plant, species, bed, seconds) => {
-  for (let i = 0; i < Math.round(seconds * 6); i++) {
-    if (plant.pieces.length < most && random() < perStep) growPiece(engine, plant, species, random);
-    feed(engine, plant, species, bed);
-  }
-};
-
-module.exports = {
-  randomSettings, withStems, growPiece, standsOf, checkBlades, compareRest, runWithPieces, smoothstep,
-};
+module.exports = { randomSettings, makeStemmed, stemmedSettings, standsOf, checkBlades, compareRest, smoothstep };

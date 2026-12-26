@@ -171,8 +171,8 @@ for (const [preset, target] of Object.entries(PRESETS)) {
       highest_m: Math.max(...grown.map(({ top_m }) => top_m)),
     };
     const shown = JSON.stringify(found);
-    assert.ok(found.stems >= 3.9 && found.stems <= 6, shown);
-    assert.ok(found.flowers >= 10 && found.perStem >= 3.3 && found.perStem <= 5 && found.threeToSeven >= 0.7, shown);
+    assert.ok(found.stems >= 4.1 && found.stems <= 6, shown);
+    assert.ok(found.flowers >= 10 && found.perStem >= 3.7 && found.perStem <= 5 && found.threeToSeven >= 0.7, shown);
     assert.ok(found.bare <= target.bare, shown);
     assert.ok(found.top_m >= 0.15 && found.top_m <= 0.25 && found.highest_m <= 0.4, shown);
     assert.ok(grown.every((plant) => plant.stems.some((flowers) => flowers > 0)), 'a plant without a flower');

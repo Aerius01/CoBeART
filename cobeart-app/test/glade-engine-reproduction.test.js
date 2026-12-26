@@ -251,6 +251,23 @@ test('seeds are paid only while a flower is open, no faster than flowers can mak
     assert.ok(seen.paid > 500 && seen.limited > 100 && seen.scarce > 20, JSON.stringify(seen));
   });
 
+test('flowers that could make many seeds at once save up the pace of at most one', async () => {
+  const engine = await loadEngine();
+  // So wished for that no flower is dropped.
+  const sown = sownWith(engine, { reproduction: { wish: 10 } });
+  const { species, plant, bed } = sown;
+  for (const aside of [0.3, -0.3]) putFlower(engine, sown, aside);
+  plant.energy = 15;
+  run(engine, plant, species, bed, 1);
+  const open = engine.openFlowerSize(plant, species);
+  assert.ok(open > 0 && plant.seed !== null && !engine.hasRipeSeed(plant));
+  const eager = { ...species, reproduction: { ...species.reproduction, seed_rate: 100 } };
+  plant.energy = species.energy.store_max;
+  engine.paySeed(plant, eager, open, engine.upkeepOf(plant, species), DT);
+  assert.ok(engine.hasRipeSeed(plant));
+  assert.equal(plant.seedPace, 1);
+});
+
 test('a plant that rests at a full store drops a leaf as soon as there is room for what comes back of it', async () => {
   const engine = await loadEngine();
   let dropped = 0;

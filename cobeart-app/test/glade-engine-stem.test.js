@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const {
   DT, L, SEEDS, FLOWER, STEM, SEEDLESS, loadEngine, addFlower, fixedSpecies, shootSymbol, createBed, isBare, setRoof,
   coverOrgan, step, feed, run, optionsOf, checkSlots, checkSizes, close, held, checkBooks, liveThrough, seededRandom,
-  decidedIn,
+  decidedIn, forgetRest,
 } = require('./helpers/glade-engine-species.js');
 const {
   makeStemmed, stemmedSettings, standsOf, centreOf, noteSheaths, checkBlades, compareRest, smoothstep,
@@ -847,6 +847,85 @@ test('a bare piece is kept by the best that could grow on it less what it uses, 
     }
   }
   assert.ok(kept > 20 && dropped > 20 && closest < 0.02, `${kept} kept, ${dropped} dropped, closest ${closest}`);
+});
+
+test('of two bare pieces the second is kept although a flower was begun on the first, which goes with it', async () => {
+  const engine = await loadEngine();
+  const side = [{ kind: '[' }, shootSymbol(1, [0, 0, 0], 0, 0.2), X, { kind: ']' }];
+  const species = placedSpecies([MAIN, L(1), ...side, ...side], {
+    values: { recover: 0 }, reproduction: {}, stem: { ...STAYS, cost: 2 },
+  });
+  species.rules.Y = () => offerFlower;
+  const plant = engine.createPlant(species, 1);
+  const bed = createBed(engine, species);
+  // The first is so large that it costs more than any flower on it is worth.
+  for (const size of [40, 0.5]) put(engine, plant, 0, [{ ...PIECE, size }, { kind: 'Y' }], 1);
+  plant.energy = 15;
+  feed(engine, plant, species, bed);
+  const [first, second] = plant.index.flowerProjects;
+  plant.values[first.slot * engine.VALUE_STRIDE + engine.PAID] = 1;
+  plant.values[second.slot * engine.VALUE_STRIDE + engine.PAID] = 0;
+  const [large, small] = plant.pieces;
+  const used = { water: 0, upkeep: 0.05 };
+  // From now on a piece costs to keep and gives back half of its cost of 1.
+  const costly = {
+    ...species, organs: { ...species.organs, stem: { ...species.organs.stem, flows: used } },
+    decisions: { ...species.decisions, recover_share: 0.5 },
+  };
+  plant.energy = 15;
+  forgetRest(plant);
+  assert.equal(feed(engine, plant, costly, bed).drops, 1);
+  assert.deepEqual([large.death, small.death], [plant.time, null]);
+
+  const { usual } = plant;
+  const slot = plant.index.flowerProjects[0].slot;
+  assert.equal(engine.takenLight(bed, plant.blades, slot * engine.BLADE_STRIDE), 0);
+  const lit = litByHand(engine, bed, plant, slot);
+  const [perEnergy] = worthAt(usual).map((at) => at(0));
+  const keeping = (need) => flowerWorthByHand(costly, usual, { need, lit, size: 0.8, delay: species.phyllochron_s }) -
+    0.8 * FLOWER.cost * usual.energy.value - 0.5 * used.upkeep * perEnergy;
+  const back = 0.5 * 1;
+  assert.ok(keeping(1) > back, `${keeping(1)} with the need open`);
+  const counted = engine.needToBloom(plant, species, 0.8);
+  assert.ok(keeping(counted) < back, `${keeping(counted)} with the lost flower counted`);
+});
+
+/**
+ * A bare piece with a flower to build on it, valued at dear energy, and other prices at which the flower is worth
+ * paying.
+ */
+function valuedPiece(engine) {
+  const options = { values: { recover: 0 }, stem: { ...STAYS, cost: 2 } };
+  const { species, plant, bed } = barePiece(engine, offerFlower, options);
+  plant.energy = 0;
+  feed(engine, plant, species, bed);
+  const [{ slot }] = plant.index.flowerProjects;
+  plant.values[slot * engine.VALUE_STRIDE + engine.PAID] = 0;
+  const dear = { energy: { value: 2, interest: 0.5 }, water: { value: 2, interest: 0.5 } };
+  const cheap = { energy: { value: 0.3, interest: 0.17 }, water: { value: 0.3, interest: 0.17 } };
+  engine.valueProjects(plant, species, bed, dear);
+  return { species, plant, bed, slot, cheap };
+}
+
+test('what could grow on a piece is valued wholly at the prices asked for, also after other ones', async () => {
+  const engine = await loadEngine();
+  const { species, plant, bed, slot, cheap } = valuedPiece(engine);
+  assert.equal(engine.takenLight(bed, plant.blades, slot * engine.BLADE_STRIDE), 0);
+  const lit = litByHand(engine, bed, plant, slot);
+  const worth = flowerWorthByHand(species, cheap, { lit, size: 0.8, delay: species.phyllochron_s });
+  const expected = worth - 0.8 * FLOWER.cost * cheap.energy.value;
+  assert.ok(expected > 0, `${expected}`);
+  close(engine.prospectAtPrices(plant, species, bed, plant.pieces[0], cheap), expected, 'prospect', 1e-9);
+});
+
+test('valuing what could grow on a piece at other prices leaves the light of the options as it was', async () => {
+  const engine = await loadEngine();
+  const { species, plant, bed, slot, cheap } = valuedPiece(engine);
+  // A mark that no valuation would write.
+  plant.values[slot * engine.VALUE_STRIDE + engine.LIGHT] = 123;
+  const before = [...plant.values];
+  assert.ok(engine.prospectAtPrices(plant, species, bed, plant.pieces[0], cheap) > 0);
+  assert.deepEqual([...plant.values], before);
 });
 
 /** A leaf on a shoot of its own, which feeds the plant while the main shoot has what a test puts at X. */

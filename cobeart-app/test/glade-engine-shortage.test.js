@@ -4,7 +4,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   DT, L, SEEDS, SEEDLESS, STEM, loadEngine, addFlower, fixedSpecies, shootSymbol, createBed, isBare, step,
-  feed, run, optionsOf, checkSlots, checkSizes, close, held, checkBooks, seededRandom, decidedIn,
+  feed, run, optionsOf, checkSlots, checkSizes, close, held, checkBooks, seededRandom, decidedIn, coverOrgan,
+  forgetRest, leafSymbol,
 } = require('./helpers/glade-engine-species.js');
 const {
   makeStemmed, randomSettings, stemmedSettings, litByHand, compareRest,
@@ -481,4 +482,32 @@ test('through droughts of random depth and length a resting plant misses only wh
     assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
     assert.ok(seen.dropped + seen.paid <= 0.01 * seen.rested && seen.bestRatio < 1.03, JSON.stringify(seen));
   }
+});
+
+test('in the turn after its birth a leaf is served by the light it will catch full grown', async () => {
+  const engine = await loadEngine();
+  const species = addFlower(fixedSpecies([MAIN, L(), X], { seedWater: 0.1, recover: 0 }), {}, SEEDLESS);
+  species.rules.X = () => null;
+  const plant = engine.createPlant(species, 1);
+  const bed = createBed(engine, species);
+  run(engine, plant, species, bed, 5);
+  const [old] = plant.leaves;
+  coverOrgan(engine, bed, plant, old, 1);
+  const place = plant.symbols.find(({ kind }) => kind === 'X');
+  engine.buildAt(plant, [{ place, symbols: [leafSymbol(() => 0.5, 2, 1)], cost: 1 }]);
+  const born = plant.leaves[1];
+  forgetRest(plant);
+  // Enough for one of the two.
+  plant.water = (engine.steadyWater(plant, species) * DT) / 2;
+  step(engine, plant, species, bed);
+  assert.equal(born.birth, plant.clock - plant.lastClock);
+  assert.equal(engine.bladeArea(plant.blades, born.slot * engine.BLADE_STRIDE), 0, 'it had a blade');
+  const grown = new Int32Array(engine.BLADE_STRIDE);
+  engine.placeBlade(bed.map, bed.place, plant.shoots[0].symbol, born, engine.MATURE_AGE, born.enclosing_m, grown, 0);
+  const light = engine.caughtArea(bed.map, grown, 0, false) / engine.fullLeafArea(bed.place.mmPerModelMetre);
+  const worthOf = (leaf, lit) => worthByHand(engine, species, plant.usual, true, leaf, lit);
+  const [ofOld, ofBorn] = [worthOf(old, engine.potential[0]), worthOf(born, light)];
+  assert.ok(ofBorn > ofOld && ofOld > worthOf(born, 0), `${ofBorn}, ${ofOld}, ${worthOf(born, 0)} without light`);
+  assert.equal(born.health, 1, 'the one worth more went without');
+  assert.ok(old.health < 1, 'the one worth less was served');
 });

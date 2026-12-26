@@ -85,6 +85,10 @@ export function openOwnProject(plant, project, action, cost) {
  * @returns {number} the energy paid into it
  */
 export function closeProject(plant, { slot }) {
+  const o = slot * VALUE_STRIDE + PAID;
+  const paid = plant.values[o];
+  // A list of the index may hold it until it is refilled, and must not count it as begun.
+  plant.values[o] = 0;
   releaseSlot(plant, slot);
-  return plant.values[slot * VALUE_STRIDE + PAID];
+  return paid;
 }

@@ -4,12 +4,13 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GF`. Scope: a first flowering species, Virginia stock, that lives by the economy of the grass and shares the meadow with it. It is the template for flowering species, as the grass is for the others. Decisions are numbered `GF1`, `GF2` and so on.
 
-**Status (2026-12-26):** Phase 1 complete (branch `gf-1-organs`). Next: Phase 2, from the head of `main` once Phase 1 is merged. Its WPs are written at its start.
+**Status (2026-12-26):** Phase 1 merged. Phase 2 under way on `gf-2-life`, from `aa395f0`.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour.
 - **Photo of the plant:** `/home/david-james/Downloads/IMG_20230430_112222.jpg`, taken on the coast of southern Albania. Most likely *Malcolmia maritima*; the lookalike *M. flexuosa* cannot be excluded without ripe pods, which makes no difference here.
 - **One-plant simulation:** `/home/david-james/Desktop/CoBeART/implementation/glade/flowering_simulation/one_plant.mjs` (local, gitignored, so read it by absolute path from a worktree). Throwaway: no water, no neighbours, no geometry. `run('derived')` holds the formulas behind GF5 to GF7.
+- **Prototype of Phase 2:** `/home/david-james/Desktop/CoBeART/implementation/glade/flowering_prototype/` (local, gitignored): a throwaway copy of the world with the flowering species in it, the tools that measured it, and `FINDINGS.md`. It shows the formulas; its code is not to be copied as it stands.
 - **Completed roadmaps**, local, in `implementation/glade/archive/`: `METABOLISM_ROADMAP.md` (`GM`, the economy; its Phase 4, tuning, waits for the arena), `ENGINE_ROADMAP.md` (`GE`), `GRASS_ROADMAP.md` (`GG`), `PLANTS_ROADMAP.md` (`GP`), `GLADE_ROADMAP.md` (`GL`). Quote what a brief needs.
 
 ## The idea
@@ -61,7 +62,7 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
 
 **The plant and its look**
 - **GF13 Stems grow, branch and are drawn.** The first leaves form a low tuft; stems rise from it.
-- **GF14 A stem's sites offer a leaf and a flower until the stem has made its first flower, then only flowers.** Worth decides when.
+- **GF14 replaced by GF29.** It let a stem make only flowers after its first one.
 - **GF15 A flower is a bud that opens and then stays open** until it wilts. No pods; seeds stay invisible.
 - **GF16 Flowers are drawn 2 to 3 times real size,** with a slider; leaves and stems at real size. A real flower of 2 cm covers 4 to 7 pixels.
 - **GF17 Flowers shade by their drawn size,** their own plant included.
@@ -86,6 +87,17 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
   - Losing every leaf is not death. A plant without any lives on from its stores and grows again when that pays; no rule says when a new shoot may come. It is dead when nothing is left alive that could grow. No rule protects the last leaf.
   - Phase 1 does not build this, as it rests on the worth of reproduction. Until then a plant with stems dies with its last leaf or flower, which it may drop itself.
 - **GF28 A stem piece is built at the end of its shoot or in a side shoot of its own, never below what stands already.** The engine refuses such a build with an error: the leaves above would have to leave their sheaths, and no planned species grows that way.
+
+**Shape, shortage and seeds (grill of Phase 2, 2026-12-26)**
+- **GF29 A flower ends its stem** (the user). The tip of a stem offers a leaf, after which the stem can go on and a bud stays in the leaf's axil, or a flower, after which nothing follows. Clusters come from stems that branch below their flowers, as in the photo. Without it one stem carried a quarter to a third of a plant's flowers. No bonus for height: it put half the flowers back on one stem and delayed the first bloom to about 50 leaves.
+- **GF30 Flowers seek light as leaves do** (the user), with the same light map and reading: a flower is worth its share of what is seen of it from above, by the share of its disc that is lit.
+- **GF31 A stem piece costs more the further out it stands,** by the square of its place counted from the ground, up to a full size. Without it single plants reached 70 cm.
+- **GF32 A stem may branch at any of its leaves once something younger stands above,** whenever a branch pays.
+- **GF33 A flower stands on a short stalk, tilted at random by up to 25 degrees around the direction of its stem,** with a slider (settles GF26). The light map takes it as level.
+- **GF34 What a plant drops on purpose is judged by usual prices,** those of the last seconds smoothed over `memory_s`, so that a short drought does not strip it. What it builds and pays follows the prices of the moment.
+- **GF35 A plant wishes for seeds by the leaves it has now** (the user). A flower uses about 0.7 of the water of a full-size leaf, so in a drought flowers go before leaves without a rule for it, as in a real plant.
+- **GF36 A plant is dead when its last leaf, flower and stem piece has withered.** Until then it lives from its stores and grows again when that pays. A tuft without stems dies with its last leaf.
+- **GF37 Seeds are paid only from what the store holds beyond the plant's own upkeep for the next `horizon_s`,** so a plant does not die of seeding (GF12).
 
 ## Values and reference numbers
 
@@ -168,34 +180,125 @@ Interfaces settled by the orchestrator:
 
 ## Phase 2: The flowering plant's life
 
-At the end of this phase the flowering species lives in the simulation and on the page for single plants, with simple stand-in shapes. WPs are written at its start, with what Phase 1 left behind. Contents:
+At the end of this phase the flowering species lives in the simulation and on the page for single plants, with simple stand-in shapes. The world still shows only grass, whose growth stays bit for bit as it is.
 
-- **The species** (new `species/stock.mjs`): its rules for tuft, stems, branching and flowers (GF13, GF14), and its values with slider ranges, for standing and walking.
-- **Reproduction** (GF5 to GF9): the need and its curve in `engine/economy.mjs` or beside it, worth of energy derived from it, seeds that need an open flower.
-- **Worth through the network, upkeep of water for stems, shortage by worth, life without leaves** (GF27, GF11), and **blind seeds** (GF10), for this species.
-- **First step, before the WPs:** port the one-plant simulation's formulas into a branch of the real engine and repeat its sweeps with water, neighbours and geometry, in both modes. The results set the targets.
-- **Left by 1.1:** an unpaid option stays open even when its rule would no longer offer it, so GF14 needs leaf options already open on a stem to be withdrawn at its first flower. The need to reproduce becomes an input the rest gate must watch. `flowerWorth` in `engine/economy.mjs` is the one function to replace. Many flower options share one return and cross 1 together: inside the rest gate's 2% on prices a plant then waited with 32 energy it would have paid at a return of 1.008.
-- **Left by 1.2:** a side shoot's `base` is in plant coordinates as if there were no pieces, so a rule adds its offset to the parent's `base`, as the grass does; the pieces then move the shoot. A species whose seedling starts with pieces states `seedling.stem_size`. `pieceAt` and `standOf` in `engine/stems.mjs` give a renderer the place of a piece or organ. While a piece grows, every blade above it is placed again at each turn, so measure the step with flowering plants. A flower's shade is charged from the moment it is built, before it is open.
-- **Left by 1.3,** all seen with a test species, to be judged with the real one:
-  - Watered, it blooms after 4 to 5 s at 12 leaves, but then carries over 100 flowers after 60 s: only their upkeep limits them until the need to reproduce exists (GF6).
-  - About 5% of the pieces are dropped within 0.8 s of being built, likely as paying for them made energy dearer.
-  - Only the oldest leaf or flower of a shoot is judged for dropping, so a worthless flower high on a stem waits behind an older healthy leaf and holds the stem up. A side shoot without pieces never drops its last one, which holds its stem piece too. Water by worth (GF11) reaches the same code.
-  - In a drought plants with stems shed their leaves within about 2 s, where grass took 8 s.
-  - `dropOrgans` judges a leaf or flower on a growing piece by the light it takes from the plant's own leaves where it is now, not where it will stand. With stems that lengthen over 12 phyllochrons or more (the test species: 2), a plant can build a flower that pays and drop it one or two phyllochrons later. The light it catches is already read at its full height (`readRisen`).
-  - A turn of a growing plant with stems (on average 91 pieces and 54 leaves at the end) costs about 37 to 40 microseconds once the code is warm and about 70 in the first seconds of a process, against 8 for a grass plant.
-- **For GF27:** `waterPrice` divides by what leaves and flowers could use, so a plant without any gets an infinite price ratio, or NaN when it holds no water either; the water its stems need must enter it. `retire` in `engine/losses.mjs` holds the present condition of death. The rest gate assumes that a bare piece that costs upkeep is kept only by an option worth paying.
-- **First commits of GF27, from the structure review of Phase 1** (behaviour kept, the grass bit for bit):
-  - One definition each of a living shoot and a living plant. Today the index (two mirrored conditions), `retire`, `mayDrop` and `hasLivingPiece` each have their own and must agree. The index should also link its shoot `s` to the `Shoot`, filled only for plants with flowers or stems.
-  - `index.stemSize` is summed only in `indexPlant`, not in `indexOrgans` as the leaf area is. Once pieces wither, a dead piece could go on being charged upkeep, and the energy books would still balance.
-  - `Project.organ` of a stem option is the imagined leaf or flower, not what is built. Two fields with one meaning each: `builds` (its price and kind) and `serves` (what it is valued by).
-  - `organs.stem.flows = { water, upkeep }` as for leaves and flowers, and one function for the present value of keeping an organ, used by the stem options and by the dropping of pieces.
-  - To decide first: whether a stem piece gets a slot and a place in the order in which organs are served.
-- **When organs wither by worth instead of age** (GF11, GF27), `addFaded` and `ageOrgans` in `engine/losses.mjs` and `refreshOrgans` in `engine/pose.mjs` no longer hold: they stop at the first living leaf or flower of a shoot, as today these end from the oldest on. That saves the grass 3 to 4% of a step, so keep it for what still ends in that order.
-- **For its grill:** how a plant sees past a passing drought without being told that rain will come; whether a plant counts its chance of survival, so that new leaves lose worth when death is likely while seeds, which outlive it, keep theirs, and whether it may then die of seeding (against GF12); the tilt of flowers, at random around the direction of their stem (in the photo the outer ones lean outwards with it), branching, a project the user wants this species to have (when a stem may branch, at which angles, how a branch competes with a longer stem), and the look of the whole plant, few long stems or bushy.
-- **To check, from GF8:** over a wide range of flower and seed prices no lone, watered plant blooms with fewer than about 4 leaves, and every one blooms within its life. Seedlings under a dense canopy may stay without flowers.
-- **Renderer records** for stems and flowers, in a layout of their own; the leaf layout stays (moved here from Phase 1).
-- **Tilt of a flower** (GF26): a new field of `F` with its slider. The light map takes a flower as level; decide whether the tilt counts there too (at 30 degrees a disc shows 13% less area from above).
-- **`dev/plant.html`** shows the species, its need to reproduce, and what a flower is worth.
+**Targets,** from the prototype (lone watered plants, model scale, standing after 45 s, walking after 20 s; means of 10 plants). They guide the starting values; the user judges the number of flowers at the gate.
+
+| | standing | walking |
+|---|---|---|
+| Leaves (0.4 of the grass's length) | 42 | 44 |
+| Flowers | 9.5 | 9.5 |
+| First bloom, fewest leaves | 15 | 8 |
+| Highest leaf or flower, mean and most | 15 and 27 cm | 13 and 23 cm |
+| Leaves and flowers left after 1.5 s without water | 20 of 43, 3 of 9 | dead |
+| The same after 8 s with 0.4 of the water it asks for | 29 of 43, 5 of 9 | 17 of 45, 5 of 9 |
+
+- Every plant bloomed, never with fewer than 6 leaves, with flower prices x0.25 to x16, seed prices x0.3 to x8, half the income, `rate_base` x0.3 to x3, both modes. GF8 asks for at least 4.
+- In a meadow of flowers alone 97 to 99% of the blind seeds were lost, and a step took 23 ms standing (3670 plants) and 37 ms walking (2632), with hardly any turn at rest, as seeds are paid for all the time. WP 2.6 answers this.
+
+**Facts:**
+- `flowerWorth` in `engine/economy.mjs` is where a flower's worth enters; `organs.flower.worth`, a constant, is the stand-in to remove. No shipped species has a flower or a stem, only the test species do.
+- `price()` gives energy a value that falls to `value_min.energy` with plenty. The need to reproduce leaves it as it is, by dividing all worths by what energy buys at most in reproduction (GF5): a flower at an unmet need is then worth its whole cost for ever, `cost + (upkeep + seed_rate * seed cost) / interest`, in energy at price 1.
+- Many flower options share one return and cross 1 together, so a plant without a further rule begins several at once.
+- `waterPrice` divides by what leaves and flowers could use, so a plant without any gets Infinity or NaN.
+- `addFaded` and `ageOrgans` in `engine/losses.mjs` and `refreshOrgans` in `engine/pose.mjs` stop at the first living leaf or flower of a shoot, as organs of the grass end from the oldest on. That saves the grass 3 to 4% of a step. It does not hold once organs wither by worth.
+- While a stem piece grows, every blade above it is placed again at each turn.
+
+Interfaces settled by the orchestrator:
+
+- **Which rules a plant lives by:** a species with `reproduction` lives by GF5 to GF11 and GF27 to GF37; one without, the grass, by today's rules until Phase 5. A species with `organs.flower` must state `reproduction`, and the constant `organs.flower.worth` goes. `seeds.worth` is stated only without `reproduction`.
+- `species.reproduction = { wish, steepness, offset, least, seed_rate, memory_s }`: seeds per s wished for per full-size leaf of living area; the S-curve's `a`, `b` and `min` (GF6); seeds per s an open flower of size 1 can make; s over which prices are smoothed into usual ones (GF34).
+- `species.decisions.leaf_size`: area in full-size leaves of the leaf the plant wants energy for per phyllochron. Required; the grass states 1.
+- `species.organs.stem = { cost, flows: { water, upkeep }, fade_s, elongation_age }`, with `flows` as for a flower. `flows.water` above 0 for a species with `reproduction`.
+- `F` gains `splay` (rad from vertical; with `azimuth` the direction its axis faces, in plant coordinates), `turn` (rad about that axis) and `stalk_m` (length of the stalk along the axis, from the place the flower grows at). The disc in the light map lies level at the end of the stalk.
+- A stem piece has no slot and no blade; it takes part in the order in which organs are served through a list of living organs, not through the light map.
+- `species/stock.mjs` exports `STOCK_VALUES`, `STOCK_RATES` (`walking`, `standing`), `stockDefaults()`, `createStock(values)`, with the meaning the grass's exports have.
+
+### 2.1 One meaning each, and the flower's stalk (Opus, wave 1)
+
+- **Owns:** `engine/` (all), `species/grass.mjs`, `cobeart-app/test/glade-engine-*.test.js`, `glade-economy`, `glade-light`, `glade-roots`, `glade-seeds`, `glade-species-grass`, `glade-species-page` tests, `cobeart-app/test/helpers/`
+- **Why Opus:** definitions that must agree are merged without the grass changing in any bit.
+- **Scope,** behaviour kept except where a new field says otherwise:
+  - One definition each of a living shoot and a living plant. Today the index (two mirrored conditions), `retire`, `mayDrop` and `hasLivingPiece` each have their own. The index links its shoot `s` to the `Shoot`, filled only for plants with flowers or stems.
+  - `index.stemSize` counts living pieces wherever the leaf area is counted, also in `indexOrgans`.
+  - `Project.organ` splits into `builds` (what is built: its price and kind) and `serves` (the leaf or flower it is valued by; the same object where they agree).
+  - `organs.stem.flows`, and one function for the present value of keeping a stem piece, used by the stem options and by the dropping of pieces. Stem pieces use their water: it enters steady, full and demanded water and the books, and is paid before the leaves' and flowers' for now (2.3 sets the order).
+  - The new fields of `F` with their checks, and the disc at the end of the stalk.
+- **Must pass:**
+  - growth fingerprint equal to the base's; step at most 3% slower (median of at least 8 alternating runs)
+  - both balances after every step for the test species with stems, over random settings and whole lives, with stem water above 0
+  - after every step, the index's leaf area, flower size and stem size equal sums taken over the string by a check of its own
+  - a tilted flower's disc lies within 1 mm of an independent calculation, on a branched and growing stem
+
+### 2.2 Stand-in shapes on the plant page (Sonnet, wave 2)
+
+- **Owns:** new `engine/pose-parts.mjs`, new `render/organ/part-*.mjs`, `dev/plant.html`, `dev/plant-row.mjs`, `dev/plant-view.mjs`, `cobeart-app/test/glade-species-page.test.js`, new `cobeart-app/test/glade-part-*.test.js`
+- **Uses:** 2.1 (`F` with `splay`, `turn`, `stalk_m`), `pieceAt` and `standOf` in `engine/stems.mjs`, the interpolation between steps of `engine/pose.mjs`, `GLSL_WIND`
+- **Scope:**
+  - Records for stem pieces and flowers, in a layout of their own; the leaf layout and `engine/pose.mjs` stay. A stem record holds base, direction, present length, thickness and fade; a flower record the end of its stalk, axis, turn, radius as opened, stalk, health and fade. Ends move smoothly between two engine steps, and a flower or leaf stays on the end of its piece.
+  - A plain renderer for them: a stem as a thin tube or camera-facing strip, a flower as four flat petals with a pale centre and its stalk, pink, greying as it wilts. Both take part in the depth test with the leaves and fade as leaves do. Wind may be left out for them; then the page's wind stays off for such species. No bakes, no textures (Phase 3).
+  - The page can show more than one species: a list of `{ name, values, rates, defaults, create }`, holding only the grass for now, with a choice on the page and through `set('species', name)`; a change starts the row again, and sliders, preset buttons and title follow. The readout counts flowers and stem pieces where a species has them.
+- **Must pass:** the records of a test species with branched stems agree within 1 mm with `standOf` and `pieceAt` at several times between steps; one record per organ, living or fading, none after it is gone; a screenshot in headless Chromium of the page with a temporary test species (kept in the scratchpad, not committed) shows stems joined to leaves and flowers, from above and oblique, without errors in the console; the page with the grass looks and reads as before; in that screenshot's view the pixel where the check projects each flower's centre, and the middle of each stem piece not hidden, has that part's colour.
+
+### 2.3 Reproduction and blind seeds (Opus, wave 2)
+
+- **Owns:** `engine/` except `pose-parts.mjs`, `species/grass.mjs`, `sim/seeding.mjs`, `sim/step.mjs`, `cobeart-app/test/glade-engine-*.test.js`, `glade-economy`, `glade-light`, `glade-roots`, `glade-seeds`, `glade-step`, `glade-species-grass` tests, `cobeart-app/test/helpers/`
+- **Uses:** 2.1
+- **Why Opus:** a new input of every decision, which the rest gate must see.
+- **Scope,** for species with `reproduction`:
+  - **Need** (GF6, GF35): `x = seed_rate * (size of the other flowers) / (wish * leaf area)`; `need(x) = least + (1 - least) * (1 + exp(-offset)) / (1 + exp(steepness * x - offset))`, 1 at `x = 0`. Other flowers are the living ones and those begun (paid above 0), not the one judged. Without living leaves the need is `least`.
+  - **Worth of a flower,** discounted from when it could stand: `need(x) * lit * (cost + (upkeep + seed_rate * C) / energy interest) * size`, less `perEnergy * (upkeep + seed_rate * C) * size`, its water and what it takes from the plant's own leaves. `C` is the whole cost of a seed. `lit` is the share of its disc that is lit in the map, its own shade left out (GF30). The upkeep is taken off once.
+  - Building, keeping (`dropOrgans`) and stem options use this one worth. Candidates for a flower are compared by the light they would catch less what they take.
+  - At most one new flower or stem piece for a flower begins per decision, the one with the best return.
+  - **Seeds** (GF9, GF37): a seed is paid only while a flower is open, at most `C * seed_rate * open flower size` per s, and only from what the store holds beyond the plant's upkeep for `horizon_s`. It needs no worth of its own. A flower is open once `opening_age` has passed. A started seed waits while none is open.
+  - **Blind seeds** (GF10): `sow` tries one place; a seed that finds no room or leaves the arena is lost with its energy, which is booked. The grass's seeds stay as they are.
+  - `decisions.leaf_size` in the energy demand.
+  - The rest gate watches the need and all other new inputs, or the report says why not.
+- **Must pass:**
+  - growth fingerprint equal; step at most 3% slower
+  - both balances over random settings and whole lives, in the plant and in the whole glade with lost seeds counted
+  - the rest comparison of 1.1 with the new species kind
+  - tests against independent numbers for `need` and the worth of a flower; a test that fails if the upkeep is taken twice
+  - no plant without an open flower ever pays for a seed; a plant left with an empty income never falls short of upkeep because of a seed it paid for
+  - lone watered plants of the test species bloom with at least 4 leaves, all of them, over flower and seed prices x0.25 to x8
+
+### 2.4 Shortage by worth, withering stems and life without leaves (Opus, wave 3)
+
+- **Owns:** as 2.3, without `sim/`
+- **Uses:** 2.1, 2.3
+- **Why Opus:** the order in which organs are served meets withering, death and the bookkeeping.
+- **Scope,** for species with `reproduction`:
+  - **Usual prices** (GF34): value and interest of water and energy, smoothed over `memory_s`, or over the plant's age while that is shorter. `dropOrgans` and `dropPieces` judge by them.
+  - **Who is served first** (GF11, GF27): in a shortage of water, organs are served by worth per water at usual prices; in one of energy, by worth per energy of upkeep. A leaf counts its income at the light it would catch full grown, a flower its share of the need, a stem piece the most of what it could still grow and of what stands on it, so that it comes before the first organ it carries. The order is reckoned only in a turn with a shortage. Photosynthesis takes the same order when water for it is short.
+  - **Withering:** each organ loses health by the share it missed itself, water over `water.wilt_s` and energy over `energy.wilt_s`, stem pieces too, which gain `health`. An organ at 0 dies. A piece at 0 dies once nothing living stands on it, so none is left in the air. Missed upkeep is no longer spread evenly.
+  - Every leaf and flower is judged for dropping, not only the oldest of a shoot. One on a growing piece is judged by the light it takes from the plant's own leaves where it will stand, not where it is now, or a plant drops what it just built. No rule protects the last leaf (GF27).
+  - **Death** (GF36): no living leaf, flower or stem piece. A plant without leaves pays water and energy for its pieces, keeps their places, is asked what it would grow, and grows again when that pays. `waterPrice` stays finite.
+  - `addFaded`, `ageOrgans` and `refreshOrgans` no longer stop at the first living organ for these species, and still do for the grass.
+- **Must pass:**
+  - growth fingerprint equal; step at most 3% slower
+  - both balances and the rest comparison as in 2.3, with droughts of random depth and length; no NaN or Infinity in prices or stores
+  - in a shortage no organ goes without while one worth less per unit is served, checked by an independent ordering
+  - a plant stripped of all leaves by a drought, with stem pieces alive and energy left, grows leaves again once water returns; one without pieces is dead
+  - bare ends wither before pieces that carry something; never does a living organ stand on a dead piece
+  - a 1 s gap in the water costs a grown test plant less than half its leaves
+
+### 2.5 The species and its page (Opus, wave 4)
+
+- **Owns:** new `species/stock.mjs`, new `cobeart-app/test/glade-species-stock.test.js`, `dev/plant.html`, `dev/plant-row.mjs`, `cobeart-app/test/glade-species-page.test.js`
+- **Uses:** all before
+- **Why Opus:** the values must meet the targets without rules or caps that force them.
+- **Scope:**
+  - The rules (GF13, GF29, GF31 to GF33). Tuft: the next leaf at the tip, a stem from the axil of each leaf that has at least `tuft_leaves` younger ones. Stem: a piece whose end offers a leaf, with its bud and the next tip, or a flower. Bud: a side stem once something younger stands above. Angles and sizes as in the prototype's `species/stock.mjs`, with leaves narrow and small.
+  - Values with units, ranges and descriptions as in `species/grass.mjs`, in groups, and rates for `walking` and `standing`. Starting values: those of the prototype, adjusted to the targets where the real engine differs.
+  - On the page: the species in the list; its need to reproduce and what a flower is worth now, usual prices, and the reason why a seed waits.
+- **Must pass:** tests, over 10 seeds and both modes: every lone watered plant blooms, none with fewer than 6 leaves; leaves, flowers and mean height within 25% of the targets; no stem carries more than one flower at its end; in a drought the share of flowers left falls below the share of leaves left; the sweep of prices above with at least 4 leaves; two plants of one seed are equal. The report names each target missed, with numbers. Screenshots of 6 plants per mode, from the side and above.
+
+### 2.6 Speed (Opus, wave 5)
+
+- **Owns:** `engine/`, `sim/`, `dev/step-bench.mjs`, their tests
+- **Uses:** all before
+- **Scope:** `dev/step-bench.mjs` gains the species as an option. Then avoid needless work in a meadow of flowers alone (the user: tricks that skip work, no cut in quality), first among plants that do nothing but pay for seeds, which should rest, and blades placed again while a piece grows. Aim: 8 ms or less per step in the full standing meadow of flowers.
+- **Must pass:** growth fingerprint equal and the grass no slower; the rest comparison; lone flowering plants grow the same, and what a saving changes is named with numbers; profile before and after in the report. An aim missed is reported, not forced.
 
 **For the user at the gate:** single plants on the plant page, in both modes. Structure and number of flowers are the question, not looks.
 

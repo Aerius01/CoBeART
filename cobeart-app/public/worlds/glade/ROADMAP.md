@@ -300,6 +300,8 @@ Interfaces settled by the orchestrator:
 - **Owns:** `engine/`, `sim/`, `dev/step-bench.mjs`, their tests
 - **Uses:** all before
 - **Scope:** `dev/step-bench.mjs` gains the species as an option. Then avoid needless work in a meadow of flowers alone (the user: tricks that skip work, no cut in quality), first among plants that do nothing but pay for seeds, which should rest, and blades placed again while a piece grows. Aim: 8 ms or less per step in the full standing meadow of flowers.
+- **From 2.5:** `species/stock.mjs` is committed; standing `root_uptake` is 0.0625, above the grass's 0.055, and has been judged on lone plants only.
+- **From 2.4:** a turn of a flowering plant that could rest also runs `wouldDrop`, which has not been timed.
 - **From 2.3:** a plant holds one seed at a time and pays once per turn, so a walking plant makes about 3 seeds per s where its flowers allow 5, though they are valued at the full pace. Whatever pays for seeds in a resting plant should carry the unused pace over to the next seed.
 - **Must pass:** growth fingerprint equal and the grass no slower; the rest comparison; lone flowering plants grow the same, and what a saving changes is named with numbers; profile before and after in the report. An aim missed is reported, not forced.
 

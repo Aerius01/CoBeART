@@ -308,6 +308,8 @@ Interfaces settled by the orchestrator:
 
 **For the user at the gate:** single plants on the plant page, in both modes. Structure and number of flowers are the question, not looks.
 
+- **Result of 2.6:** the full standing meadow of flowers takes 5.9 ms per step (17.4 before), as four of five turns rest while they pay for seeds. While it fills the slowest 5 s take 23 ms, and walking takes 22 ms, both far above the aim of 8: there most turns really build or drop something, at about 0.1 ms each. In the walking meadow 40 to 60% of turns build and 40% drop, a churn of values or rules, to be looked at again with the structure of 2.7. `node dev/step-bench.mjs [grass|stock] [standing|walking]`. A plant now carries the unused pace of its seeds over (walking 77 seeds in 20 s instead of 59).
+
 ### 2.7 The stock's real structure (Opus, wave 6)
 
 - **Owns:** `species/stock.mjs`, `dev/plant-row.mjs`, `dev/plant.html`, `test/glade-species-stock.test.js`, `test/glade-species-page.test.js`. Engine changes are not expected: the prototype needed none.

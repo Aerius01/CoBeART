@@ -169,6 +169,46 @@ test('a stem piece needs its numbers, a size up to 1, a length and a direction a
   }
 });
 
+test('a build whose placements differ in kind is refused, on the shoot and on a new stem piece', async () => {
+  const engine = await loadEngine();
+  /** A build that makes the organs of `cycle` in turn. */
+  const mixed = (cycle) => {
+    let k = 0;
+    return { action: 'grow', produce: () => [{ ...cycle[k++ % cycle.length] }] };
+  };
+  const grownBy = (rule, pieceOn) => {
+    const species = makeFlowering();
+    species.organs.stem = STEM;
+    species.rules = { A: pieceOn ? () => producing(PIECE, { kind: 'C' }) : rule, B: () => null, C: rule };
+    const plant = engine.createPlant(species, 1);
+    // Nothing to pay with, so that every option stays open.
+    plant.energy = 0;
+    step(engine, plant, species, createBed(engine, species));
+    return engine.openProjects(plant).map(({ action }) => action);
+  };
+  for (const [cycle, kinds] of [
+    [[LEAF, BLOOM], 'a leaf and a flower'], [[BLOOM, LEAF], 'a flower and a leaf'],
+    [[LEAF, LEAF, BLOOM], 'a leaf and a flower'], [[LEAF, PIECE], 'a leaf and a stem piece'],
+    [[PIECE, LEAF], 'a stem piece and a leaf'], [[PIECE, BLOOM], 'a stem piece and a flower'],
+  ]) {
+    for (const [pieceOn, rule] of [[false, 'A'], [true, 'C']]) {
+      // One build for the life of the plant, alone and as one of several options.
+      const build = mixed(cycle);
+      for (const offer of [build, [producing(LEAF), build]]) {
+        assert.throws(() => grownBy(() => offer, pieceOn), (error) => {
+          assert.ok(error instanceof engine.SpeciesError, String(error));
+          assert.equal(error.message, `species test flower: rules.${rule} (grow) makes ${kinds} in different ` +
+            'placements; give each kind a build of its own');
+          return true;
+        }, `${kinds}, ${pieceOn ? 'on a new stem piece' : 'on the shoot'}`);
+      }
+    }
+  }
+  const each = () => [producing(LEAF), { ...producing(BLOOM), action: 'flower' }];
+  assert.deepEqual(grownBy(each, false).slice(0, 2), ['leaf', 'flower']);
+  assert.deepEqual(grownBy(each, true).slice(0, 2), ['leaf for leaf', 'leaf for flower']);
+});
+
 test('a bad axiom is rejected as the axiom', async () => {
   const engine = await loadEngine();
   for (const [symbols, message] of [

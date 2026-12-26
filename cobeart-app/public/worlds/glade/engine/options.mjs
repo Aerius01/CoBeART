@@ -45,11 +45,25 @@ function keepBetter(species, around, place, best, key, option) {
   if (!best.has(key) || option.light > best.get(key).light) best.set(key, option);
 }
 
-/** One placement a build draws, its symbols checked. `name` says for an error what produced them. */
-function drawPlacement(species, build, draw, name) {
+const ORGAN_NAMES = { L: 'a leaf', F: 'a flower', T: 'a stem piece' };
+
+/**
+ * One placement a build draws, its symbols checked. `name` says for an error what produced them. `kinds` holds under
+ * `key` the kind of organ the build made first. Another one is refused: placements of different kinds cannot be
+ * compared, and a flower beside a leaf would never be offered.
+ */
+function drawPlacement(species, build, draw, name, kinds, key) {
   const symbols = build.produce(draw);
   checkSymbols(species, symbols, name);
-  return { symbols, side: symbols.find((s) => s.kind === 'S'), organ: symbols.find(isOrgan) };
+  const organ = symbols.find(isOrgan);
+  const first = kinds.get(key);
+  if (first === undefined) {
+    kinds.set(key, organ.kind);
+  } else if (first !== organ.kind) {
+    throw new SpeciesError(species.name, name, `makes ${ORGAN_NAMES[first]} and ${ORGAN_NAMES[organ.kind]} in ` +
+      'different placements; give each kind a build of its own');
+  }
+  return { symbols, side: symbols.find((s) => s.kind === 'S'), organ };
 }
 
 /** The places that `symbols`, which build a stem piece, put onto that piece. */
@@ -68,11 +82,12 @@ function placesBehind(symbols, organ) {
  * @param {SpeciesSymbol} place that would build the piece
  * @param {() => number} draw
  * @param {Map<string, Placement>} best by place on the piece and build, changed in place
+ * @param {Map<string, Project['kind']>} kinds that each of those builds makes, by the same keys, changed in place
  * @param {ReturnType<typeof drawPlacement>} drawn the placement of the piece
  * @param {ShootSymbol} on the shoot of the piece
  * @param {number} newestRank of the leaves and flowers of that shoot; 0 for a new one
  */
-function lookAhead(species, around, place, draw, best, drawn, on, newestRank) {
+function lookAhead(species, around, place, draw, best, kinds, drawn, on, newestRank) {
   const { symbols, organ: produced } = drawn;
   // As if it stood already, full grown.
   const piece = { ...produced, birth: -Infinity, below: place.below, shoot: on };
@@ -84,7 +99,7 @@ function lookAhead(species, around, place, draw, best, drawn, on, newestRank) {
       // The same place and build on every placement of the piece.
       const key = JSON.stringify([position, tip.kind, build.action]);
       for (let k = 0; k < species.decisions.candidates; k++) {
-        const { side, organ } = drawPlacement(species, build, draw, name);
+        const { side, organ } = drawPlacement(species, build, draw, name, kinds, key);
         if (organ.kind === 'T') break;
         const option = {
           symbols, shoot: side ?? on, organ, enclosing_m: 0, piece, light: 0, builtFor: build.action,
@@ -104,23 +119,25 @@ function lookAhead(species, around, place, draw, best, drawn, on, newestRank) {
 function plan(plant, species, around, place, shoot, build, field) {
   /** @type {Map<string, Placement>} */
   const best = new Map();
+  /** @type {Map<string, Project['kind']>} */
+  const kinds = new Map();
   // Made once, not per candidate: joining strings takes memory.
   const name = `${field} (${build.action})`;
   const draw = drawFrom(plant);
   let lengthensShoot = false;
   for (let k = 0; k < species.decisions.candidates; k++) {
-    const drawn = drawPlacement(species, build, draw, name);
+    const drawn = drawPlacement(species, build, draw, name, kinds, '');
     const { symbols, side, organ } = drawn;
     const on = side ?? shoot.symbol;
     if (organ.kind === 'T') {
       lengthensShoot ||= side === undefined;
-      lookAhead(species, around, place, draw, best, drawn, on, side ? 0 : newestRankOf(shoot));
+      lookAhead(species, around, place, draw, best, kinds, drawn, on, side ? 0 : newestRankOf(shoot));
       continue;
     }
     const enclosing_m = side || organ.kind === 'F' ? 0 :
       longestSheath(shoot.leaves, shoot.leaves.length, place.below);
     const option = { symbols, shoot: on, organ, enclosing_m, piece: null, light: 0, builtFor: null };
-    // All placements of a leaf or flower build make the same kind: one option.
+    // All placements of a build make the same kind: one option.
     keepBetter(species, around, place, best, '', option);
   }
   if (lengthensShoot) checkEndsShoot(species, plant.symbols, place, name);

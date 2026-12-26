@@ -4,23 +4,11 @@
 
 import { BLADE_M, ELONGATION_AGE, SHEATH_M } from '../engine/blade.mjs';
 import { SpeciesError, validateSpecies } from '../engine/species.mjs';
+import { M_PER_MM, VARIANTS, checkValues, defaultsOf, group, presetsOf, rad, spread } from './values.mjs';
 
 /** @typedef {import('../engine/species.mjs').Species} Species */
 /** @typedef {import('../engine/species.mjs').PlantSymbol} PlantSymbol */
 /** @typedef {import('../engine/species.mjs').ShootSymbol} ShootSymbol */
-
-/**
- * @typedef {object} ValueSpec
- * @property {string} key
- * @property {number} default
- * @property {number} min
- * @property {number} max
- * @property {number} step
- * @property {string} unit
- * @property {string} description
- * @property {'water' | 'energy and light' | 'reproduction' | 'decisions' | 'shape'} group
- * @property {boolean} integer whether it must be a whole number
- */
 
 /**
  * @typedef {{
@@ -37,10 +25,6 @@ import { SpeciesError, validateSpecies } from '../engine/species.mjs';
  *   spike_mm: number, flower_mm: number, stalk_mm: number, stalk_lean_deg: number, flower_tilt_deg: number
  * }} StockValues  one number per STOCK_VALUES entry, keyed by `key`
  */
-
-/** A group's entries from [key, default, min, max, step, unit, description, integer?]. */
-const group = (name, ...entries) => entries.map(([key, def, min, max, step, unit, description, integer = false]) =>
-  Object.freeze({ key, default: def, min, max, step, unit, description, group: name, integer }));
 
 /**
  * Energy is counted in full-size leaves of the grass: `leaf` is what one costs. A leaf of this species has the area,
@@ -128,24 +112,13 @@ export const STOCK_VALUES = Object.freeze([
   ),
 ]);
 
-const WALKING_RATES = Object.freeze({
+/** The values that differ between the two presets; `standing` equals the defaults. */
+export const STOCK_RATES = presetsOf(STOCK_VALUES, {
   root_uptake: 0.5, root_upkeep: 0.08, leaf_water: 0.075, photo_share: 0, flower_water: 0.03125, stem_water: 0.032,
   leaf_income: 7, leaf_upkeep: 0.5, flower_upkeep: 0.135, stem_upkeep: 0.32, wish: 4.5, seed_rate: 0.35,
   rate_base: 0.85, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
 });
 
-/** The values that differ between the two presets; `standing` equals the defaults. */
-export const STOCK_RATES = Object.freeze({
-  standing: Object.freeze(Object.fromEntries(
-    Object.keys(WALKING_RATES).map((key) => [key, STOCK_VALUES.find((spec) => spec.key === key).default]),
-  )),
-  walking: WALKING_RATES,
-});
-
-/** Texture variants in variants.json order: those of the grass, until the species has its own (Phase 3). */
-const VARIANTS = Object.freeze(['pointed', 'split_tip', 'frayed', 'torn']);
-const M_PER_MM = 0.001;
-const rad = (deg) => (deg * Math.PI) / 180;
 /** The angle between leaves that follow each other. */
 const GOLDEN_RAD = rad(137.5);
 
@@ -182,11 +155,8 @@ const STEM_ELONGATION_AGE = 2;
 
 /** @returns {StockValues} every value at its default */
 export function stockDefaults() {
-  return /** @type {StockValues} */ (Object.fromEntries(STOCK_VALUES.map((spec) => [spec.key, spec.default])));
+  return /** @type {StockValues} */ (defaultsOf(STOCK_VALUES));
 }
-
-/** A uniform number in [-half, half). */
-const spread = (draw, half) => half * (2 * draw() - 1);
 
 /** Length of the tuft leaf of rank `rank` in reference leaves. */
 const tuftLength = (rank, { leaf_mm: full }) =>
@@ -233,6 +203,7 @@ function pieceWithSite(draw, { rank, place, azimuth, splay }, values, extra = 0)
   return [
     {
       kind: 'T', length_m: length_mm * M_PER_MM * (1 + spread(draw, STEM_LENGTH_JITTER)),
+      // At the limit of stem_start the sum can round to just above 1.
       thickness_m: STEM_THICKNESS_M, azimuth, splay, size: Math.min(1, size + extra / values.stem_cost),
     },
     { kind: 'C', rank, place, azimuth, splay },
@@ -319,41 +290,16 @@ function tuftOffers({ rank, azimuth }, values) {
 }
 
 /**
- * Throws unless `values` holds exactly the STOCK_VALUES keys, each finite, in range and whole where it must be, a
- * new plant's energy fits its store and the extra cost of a stem's start is at most that of a full piece.
+ * checkValues, and that the extra cost of a stem's start fits its first piece: that has the size of place 1 plus
+ * stem_start / stem_cost, and no piece is larger than 1.
  */
-function checkValues(values) {
-  const fail = (field, problem) => {
-    throw new SpeciesError('stock', field, problem);
-  };
-  if (values === null || typeof values !== 'object') {
-    fail('values', `is ${String(values)}; give an object with one number per STOCK_VALUES key`);
-  }
-  for (const key of Object.keys(values)) {
-    if (!STOCK_VALUES.some((spec) => spec.key === key)) {
-      fail(key, `is not a value of the stock (given ${JSON.stringify(values[key])}); remove it`);
-    }
-  }
-  for (const spec of STOCK_VALUES) {
-    const given = values[spec.key];
-    if (!Object.hasOwn(values, spec.key)) fail(spec.key, `is missing; the default is ${spec.default}`);
-    if (!Number.isFinite(given) || given < spec.min || given > spec.max) {
-      fail(spec.key, `is ${String(given)}; give a finite number from ${spec.min} to ${spec.max} ${spec.unit}`.trim());
-    }
-    if (spec.integer && !Number.isInteger(given)) {
-      fail(spec.key, `is ${given}; give a whole number from ${spec.min} to ${spec.max}`);
-    }
-  }
-  const { seed_store: seed, energy_cap: cap } = values;
-  if (seed > cap) {
-    fail('seed_store', `is ${seed}, above energy_cap ${cap}; lower seed_store to ${cap} or raise energy_cap to ` +
-      `${seed}`);
-  }
-  // The size of a piece is at most 1, so more would be cut off.
-  const { stem_start: start, stem_cost: cost } = values;
-  if (start > cost) {
-    fail('stem_start', `is ${start}, above stem_cost ${cost}; lower stem_start to ${cost} or raise stem_cost to ` +
-      `${start}`);
+function checkStock(values) {
+  checkValues('stock', STOCK_VALUES, values);
+  const { stem_start: start, stem_cost: cost, carry_ref: ref } = values;
+  const limit = cost * (1 - (1 / ref) ** CARRY_POWER);
+  if (start > limit) {
+    throw new SpeciesError('stock', 'stem_start', `is ${start}, above ${limit}, which is stem_cost * (1 - (1 / ` +
+      `carry_ref) ** ${CARRY_POWER}); lower stem_start to ${limit} or raise stem_cost`);
   }
 }
 
@@ -364,7 +310,7 @@ function checkValues(values) {
  * @throws {SpeciesError} naming the value and the fix
  */
 export function createStock(values) {
-  checkValues(values);
+  checkStock(values);
   const v = Object.freeze({ ...values });
   return validateSpecies({
     name: 'stock',

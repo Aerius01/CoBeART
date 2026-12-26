@@ -2,23 +2,11 @@
 // no DOM, no WebGL.
 
 import { BLADE_M, ELONGATION_AGE } from '../engine/blade.mjs';
-import { SpeciesError, validateSpecies } from '../engine/species.mjs';
+import { validateSpecies } from '../engine/species.mjs';
+import { M_PER_MM, VARIANTS, checkValues, defaultsOf, group, presetsOf, rad, spread } from './values.mjs';
 
 /** @typedef {import('../engine/species.mjs').Species} Species */
 /** @typedef {import('../engine/species.mjs').PlantSymbol} PlantSymbol */
-
-/**
- * @typedef {object} ValueSpec
- * @property {string} key
- * @property {number} default
- * @property {number} min
- * @property {number} max
- * @property {number} step
- * @property {string} unit
- * @property {string} description
- * @property {'water' | 'energy and light' | 'decisions' | 'shape'} group
- * @property {boolean} integer whether it must be a whole number
- */
 
 /**
  * @typedef {{
@@ -31,10 +19,6 @@ import { SpeciesError, validateSpecies } from '../engine/species.mjs';
  *   fade_s: number, shoot_lean_deg: number, leaf_rise_mm: number, crown_spacing_mm: number
  * }} GrassValues  one number per GRASS_VALUES entry, keyed by `key`
  */
-
-/** A group's entries from [key, default, min, max, step, unit, description, integer?]. */
-const group = (name, ...entries) => entries.map(([key, def, min, max, step, unit, description, integer = false]) =>
-  Object.freeze({ key, default: def, min, max, step, unit, description, group: name, integer }));
 
 /** Energy is counted in full-size leaves: `leaf` is what one costs. @type {readonly Readonly<ValueSpec>[]} */
 export const GRASS_VALUES = Object.freeze([
@@ -83,21 +67,12 @@ export const GRASS_VALUES = Object.freeze([
   ),
 ]);
 
-const WALKING_RATES = Object.freeze({
+/** The values that differ between the two presets; `standing` equals the defaults. */
+export const GRASS_RATES = presetsOf(GRASS_VALUES, {
   root_uptake: 0.5, root_upkeep: 0.08, leaf_water: 0.075, photo_share: 0, leaf_income: 8.75, leaf_upkeep: 0.5,
   rate_base: 1, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
 });
 
-/** The values that differ between the two presets; `standing` equals the defaults (GE39). */
-export const GRASS_RATES = Object.freeze({
-  standing: Object.freeze(Object.fromEntries(
-    Object.keys(WALKING_RATES).map((key) => [key, GRASS_VALUES.find((spec) => spec.key === key).default]),
-  )),
-  walking: WALKING_RATES,
-});
-
-/** Texture variants in variants.json order. */
-const VARIANTS = Object.freeze(['pointed', 'split_tip', 'frayed', 'torn']);
 /** The renderer's reference leaf (dev/organ): the plateau sizes, and the age at which a leaf is full size. */
 const REFERENCE = Object.freeze({ sheath_m: 0.08, blade_m: BLADE_M, elongation_age: ELONGATION_AGE });
 const RANK_PLATEAU = 5;
@@ -111,8 +86,6 @@ const ROUND_RANKS_MAIN = 4;
 const ROUND_RANKS_SIDE = 2;
 /** A round stands this many crown spacings further out than the one before, so that its stems stay clear. */
 const ROUND_STEP = 0.5;
-const M_PER_MM = 0.001;
-const rad = (deg) => (deg * Math.PI) / 180;
 const SPLAY_RAD = rad(12);
 const SPLAY_JITTER_RAD = rad(4);
 const SPREAD_RAD = rad(50);
@@ -124,15 +97,12 @@ const SHEATH_JITTER = 0.15;
 
 /** @returns {GrassValues} every value at its default */
 export function grassDefaults() {
-  return /** @type {GrassValues} */ (Object.fromEntries(GRASS_VALUES.map((spec) => [spec.key, spec.default])));
+  return /** @type {GrassValues} */ (defaultsOf(GRASS_VALUES));
 }
 
 /** Linear from rank 1 to RANK_PLATEAU, flat after. */
 const rankValue = (rank, atRank1, atPlateau) =>
   atRank1 + (atPlateau - atRank1) * Math.min(1, Math.max(0, (rank - 1) / (RANK_PLATEAU - 1)));
-
-/** A uniform number in [-half, half). */
-const spread = (draw, half) => half * (2 * draw() - 1);
 
 /** The angle in [-pi, pi]. */
 const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -198,46 +168,13 @@ function sideShoot({ rank, azimuth }, ctx, spacing_m, leafRise_m) {
 }
 
 /**
- * Throws unless `values` holds exactly the GRASS_VALUES keys, each finite, in range and whole where it must be, and a
- * new plant's energy fits its store.
- */
-function checkValues(values) {
-  const fail = (field, problem) => {
-    throw new SpeciesError('grass', field, problem);
-  };
-  if (values === null || typeof values !== 'object') {
-    fail('values', `is ${String(values)}; give an object with one number per GRASS_VALUES key`);
-  }
-  for (const key of Object.keys(values)) {
-    if (!GRASS_VALUES.some((spec) => spec.key === key)) {
-      fail(key, `is not a grass value (given ${JSON.stringify(values[key])}); remove it`);
-    }
-  }
-  for (const spec of GRASS_VALUES) {
-    const given = values[spec.key];
-    if (!Object.hasOwn(values, spec.key)) fail(spec.key, `is missing; the default is ${spec.default}`);
-    if (!Number.isFinite(given) || given < spec.min || given > spec.max) {
-      fail(spec.key, `is ${String(given)}; give a finite number from ${spec.min} to ${spec.max} ${spec.unit}`.trim());
-    }
-    if (spec.integer && !Number.isInteger(given)) {
-      fail(spec.key, `is ${given}; give a whole number from ${spec.min} to ${spec.max}`);
-    }
-  }
-  const { seed_store: seed, energy_cap: cap } = values;
-  if (seed > cap) {
-    const fix = `lower seed_store to ${cap} or raise energy_cap to ${seed}`;
-    fail('seed_store', `is ${seed}, above energy_cap ${cap}; ${fix}`);
-  }
-}
-
-/**
  * The grass species with the given values. A plant may be stepped with another such species at any time.
  * @param {GrassValues} values
  * @returns {Species}
  * @throws {SpeciesError} naming the value and the fix
  */
 export function createGrass(values) {
-  checkValues(values);
+  checkValues('grass', GRASS_VALUES, values);
   const v = Object.freeze({ ...values });
   const leafRise_m = v.leaf_rise_mm * M_PER_MM;
   const spacing_m = v.crown_spacing_mm * M_PER_MM;

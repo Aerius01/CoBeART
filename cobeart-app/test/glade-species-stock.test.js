@@ -134,8 +134,11 @@ test('a wrong value is refused by name', async () => {
   refuses({ tuft_leaves: 2.5 }, 'tuft_leaves', /is 2\.5; give a whole number/);
   refuses({ petals: 5 }, 'petals', /is not a value of the stock \(given 5\); remove it/);
   refuses({ seed_store: 19, energy_cap: 10 }, 'seed_store', /is 19, above energy_cap 10; lower seed_store to 10/);
-  refuses({ stem_start: 3, stem_cost: 2 }, 'stem_start', /is 3, above stem_cost 2; lower stem_start to 2/);
-  m.createStock({ ...m.stockDefaults(), stem_start: 2, stem_cost: 2 });
+  // A piece at place 1 already has 1 / 64 of the size of a full one at carry_ref 8.
+  const atRef8 = { stem_cost: 2, carry_ref: 8 };
+  refuses({ ...atRef8, stem_start: 2 }, 'stem_start',
+    /is 2, above 1\.96875, which is stem_cost \* \(1 - \(1 \/ carry_ref\) \*\* 2\); lower stem_start to 1\.96875/);
+  m.createStock({ ...m.stockDefaults(), ...atRef8, stem_start: 1.96875 });
   const { wish, ...rest } = m.stockDefaults();
   assert.throws(() => m.createStock(rest), new RegExp(`wish is missing; the default is ${wish}`));
   assert.throws(() => m.createStock(null), /values is null; give an object/);

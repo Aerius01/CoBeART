@@ -106,7 +106,7 @@ test('values that are missing, unknown, not finite, out of range or not whole ar
     (err) => err.name === 'SpeciesError' && pattern.test(err.message));
   const { fade_s: _, ...missing } = values;
   assert.throws(() => m.createGrass(missing), /fade_s is missing; the default is 1/);
-  rejects({ colour: 1 }, /colour is not a grass value.*remove it/);
+  rejects({ colour: 1 }, /colour is not a value of the grass \(given 1\); remove it/);
   rejects({ leaf_income: 0 }, /leaf_income is 0; give a finite number from 0.1 to 20/);
   rejects({ root_uptake: NaN }, /root_uptake is NaN/);
   rejects({ fade_s: '1' }, /fade_s is 1; give a finite number/);

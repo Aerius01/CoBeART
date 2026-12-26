@@ -56,7 +56,7 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
 - **GF8 Dear enough, not too dear** (the user): a plant must neither bloom from one leaf and wait, nor never bloom.
 - **GF9 Seeds need an open flower,** and each seed is a decision of its own. In the simulation a flower that had to make seeds all the time drained the plant when seeds were dear.
 - **GF10 A parent sends its seeds out blindly** (the user). It cannot know whether one will root; a seed that lands on dry or taken ground or outside the arena is lost with its energy. The flowering species does this from the start, the grass from Phase 5.
-- **GF11 The economy decides what goes without water.** In a shortage every leaf and flower drinks in the order of its worth per water, instead of the youngest leaf first. The flowering species from the start, the grass from Phase 5.
+- **GF11 The economy decides what goes without water.** In a shortage every leaf and flower drinks in the order of its worth per water, instead of the youngest leaf first; stem pieces too (GF27). The flowering species from the start, the grass from Phase 5.
 - **GF12 A plant survives blooming and seeding.** It dies only of shortage, as the grass does; GF27 says when.
 
 **The plant and its look**
@@ -71,17 +71,20 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
 
 **Stems and choices (grill of Phase 1, 2026-12-26)**
 - **GF21 A stem piece is an organ of its own, with a project of its own** (the user). Its candidates differ in direction, within what the species allows. It yields nothing itself: it is worth the leaf or flower that could grow from its site, less its upkeep, so it seeks the light for them.
-- **GF22 A stem piece costs energy to build and a little energy to keep** (the user). No water.
-- **GF23 A stem piece cannot be dropped while a living leaf, flower or stem stands on it. Otherwise it is dropped once keeping it is worth less than what comes back of its cost,** by the same `recover_share` as a leaf. No rule for bare stems is needed: a bare piece is worth the best piece or branch that could still grow from it, and without one it only costs. Stems do not wilt from shortage.
+- **GF22 A stem piece costs energy to build and a little energy to keep** (the user). No water in Phase 1; from Phase 2 on water too (GF27).
+- **GF23 A stem piece cannot be dropped while a living leaf, flower or stem stands on it. Otherwise it is dropped once keeping it is worth less than what comes back of its cost,** by the same `recover_share` as a leaf. No rule for bare stems is needed: a bare piece is worth the best piece or branch that could still grow from it, and without one it only costs. Stems do not wilt from shortage in Phase 1; from Phase 2 on they do (GF27).
 - **GF24 A site never grows again what it has lost** (the user). Leaf and flower count as one type here, a stem piece as the other. So a piece that lost its leaf grows no other leaf or flower at that site, but may still grow a further piece or a branch, which can carry one; where a piece was dropped, no new piece grows. This needs no memory: building uses a place up for good, and the other places of a piece belong to the piece and outlive its leaf or flower. On a shoot without pieces, as in the grass, the places after a leaf still go with it (GM13).
 - **GF25 A place with several options keeps all of them open and values each; the first payment decides,** and the others are given up. With the choice fixed at the first offer, a tip could wait for ever on a leaf that no longer pays and never flower.
 
 **Look (the user, 2026-12-26)**
 - **GF26 Each flower is turned and tilted at random within a set tolerance,** so that plants look individual; in the photo no two face the same way. The species draws both with the plant's own randomness, and a slider sets the largest tilt. Drawn from Phase 2 on.
-- **GF27 Losing every leaf is not death** (the user). Every leaf and flower on a shoot with stem pieces is judged by the same sum, the last one too. A plant without any lives on from its store while it has a place left to grow from, and grows again when that pays; no rule says when a new shoot may come. It is dead when no such place is left, or when it has no leaf or flower and cannot pay its upkeep.
-  - Water is priced for a plant without leaves as if it had one full-size leaf. Its demand would otherwise be 0, and water would look plentiful in a drought.
-  - What a bare stem piece could still carry is valued with water at its price in plenty, as a drought may end. Its upkeep is paid in energy, which gets dearer as the store empties, so the plant gives up its stems from their ends inwards.
-  - A shoot without pieces still never drops its last leaf (GM13), so the grass is unchanged until Phase 5.
+- **GF27 A plant tries to stay whole, and worth comes from reproduction through the network of its organs** (the user, 2026-12-26). The basis of Phase 2:
+  - Every organ costs energy and water to keep, stem pieces too; roots from Phase 5.
+  - A flower is worth the seeds it can make, a leaf the energy it supplies for them, a stem piece what it carries or could still carry.
+  - In a shortage of water or energy, what is worth most for what it uses is served first. What gets nothing withers, stem pieces too: a bare end early, one that carries a flower late.
+  - An organ is dropped on purpose only if it takes more from the rest than it gives, such as a leaf in lasting shade. Today each is judged alone at the prices of the moment as if they lasted for ever, so in a drought a plant sheds all it has.
+  - Losing every leaf is not death. A plant without any lives on from its stores and grows again when that pays; no rule says when a new shoot may come. It is dead when nothing is left alive that could grow. No rule protects the last leaf.
+  - Phase 1 does not build this, as it rests on the worth of reproduction. Until then a plant with stems dies with its last leaf or flower, which it may drop itself.
 
 ## Values and reference numbers
 
@@ -168,7 +171,7 @@ At the end of this phase the flowering species lives in the simulation and on th
 
 - **The species** (new `species/stock.mjs`): its rules for tuft, stems, branching and flowers (GF13, GF14), and its values with slider ranges, for standing and walking.
 - **Reproduction** (GF5 to GF9): the need and its curve in `engine/economy.mjs` or beside it, worth of energy derived from it, seeds that need an open flower.
-- **Water by worth** (GF11) and **blind seeds** (GF10), for this species.
+- **Worth through the network, upkeep of water for stems, shortage by worth, life without leaves** (GF27, GF11), and **blind seeds** (GF10), for this species.
 - **First step, before the WPs:** port the one-plant simulation's formulas into a branch of the real engine and repeat its sweeps with water, neighbours and geometry, in both modes. The results set the targets.
 - **Left by 1.1:** an unpaid option stays open even when its rule would no longer offer it, so GF14 needs leaf options already open on a stem to be withdrawn at its first flower. The need to reproduce becomes an input the rest gate must watch. `flowerWorth` in `engine/economy.mjs` is the one function to replace. Many flower options share one return and cross 1 together: inside the rest gate's 2% on prices a plant then waited with 32 energy it would have paid at a return of 1.008.
 - **Left by 1.2:** a side shoot's `base` is in plant coordinates as if there were no pieces, so a rule adds its offset to the parent's `base`, as the grass does; the pieces then move the shoot. A species whose seedling starts with pieces states `seedling.stem_size`. `pieceAt` and `standOf` in `engine/stems.mjs` give a renderer the place of a piece or organ. While a piece grows, every blade above it is placed again at each turn, so measure the step with flowering plants. A flower's shade is charged from the moment it is built, before it is open.
@@ -178,7 +181,8 @@ At the end of this phase the flowering species lives in the simulation and on th
   - Only the oldest leaf or flower of a shoot is judged for dropping, so a worthless flower high on a stem waits behind an older healthy leaf and holds the stem up. A side shoot without pieces never drops its last one, which holds its stem piece too. Water by worth (GF11) reaches the same code.
   - In a drought plants with stems shed their leaves within about 2 s, where grass took 8 s.
   - A turn of a growing plant with stems costs about 10 times that of a grass plant (78 against 8 microseconds), a full decision of a grown one 13 to 16 against 9.
-- **For its grill:** whether a plant counts its chance of survival, so that new leaves lose worth when death is likely while seeds, which outlive it, keep theirs, and whether it may then die of seeding (against GF12); the tilt of flowers, at random around the direction of their stem (in the photo the outer ones lean outwards with it), branching, a project the user wants this species to have (when a stem may branch, at which angles, how a branch competes with a longer stem), and the look of the whole plant, few long stems or bushy.
+- **For GF27:** `waterPrice` divides by what leaves and flowers could use, so a plant without any gets an infinite price ratio, or NaN when it holds no water either; the water its stems need must enter it. `retire` in `engine/plant.mjs` holds the present condition of death. The rest gate assumes that a bare piece that costs upkeep is kept only by an option worth paying.
+- **For its grill:** how a plant sees past a passing drought without being told that rain will come; whether a plant counts its chance of survival, so that new leaves lose worth when death is likely while seeds, which outlive it, keep theirs, and whether it may then die of seeding (against GF12); the tilt of flowers, at random around the direction of their stem (in the photo the outer ones lean outwards with it), branching, a project the user wants this species to have (when a stem may branch, at which angles, how a branch competes with a longer stem), and the look of the whole plant, few long stems or bushy.
 - **To check, from GF8:** over a wide range of flower and seed prices no lone, watered plant blooms with fewer than about 4 leaves, and every one blooms within its life. Seedlings under a dense canopy may stay without flowers.
 - **Renderer records** for stems and flowers, in a layout of their own; the leaf layout stays (moved here from Phase 1).
 - **Tilt of a flower** (GF26): a new field of `F` with its slider. The light map takes a flower as level; decide whether the tilt counts there too (at 30 degrees a disc shows 13% less area from above).
@@ -211,7 +215,7 @@ WPs are written at its start. Contents:
 
 ## Phase 5: The grass follows
 
-The grass takes over blind seeds (GF10), water by worth (GF11) and reproduction as its goal (GF5), so that all species share one set of rules. It also takes over GF27: a grass plant may lose every leaf and grow again from its tips and side buds. New shoots come whenever they pay, in a healthy plant or a dying one, without a rule for either (the user). To settle in its grill: which places of a grass shoot outlive its leaves (today they go with the leaf, and the last leaf never drops, GM13), and what a leafless shoot costs, as it has no stem piece whose upkeep would end it. This changes how it grows on purpose:
+The grass takes over blind seeds (GF10), water by worth (GF11) and reproduction as its goal (GF5), so that all species share one set of rules. It also takes over GF27: a grass plant may lose every leaf and grow again from its tips and side buds. New shoots come whenever they pay, in a healthy plant or a dying one, without a rule for either (the user). To settle in its grill: which places of a grass shoot outlive its leaves (today they go with the leaf, and the last leaf never drops, GM13), and what a leafless shoot costs, as it has no stem piece whose upkeep would end it. Roots cost water to keep from here on (GF27). This changes how it grows on purpose:
 
 - **Expected:** it spreads more slowly, as lost seeds must be paid again; plants in a full meadow keep paying for seeds, so fewer of them rest and a step takes longer. Measure both before building.
 - The user agrees to the new reference numbers. The old rules are then removed from the engine.

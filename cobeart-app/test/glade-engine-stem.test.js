@@ -383,16 +383,18 @@ const flowerShoot = (base) => [{ kind: '[' }, shootSymbol(1, base, 0, 0), bloom(
 test('a flower option over the best leaf of its plant returns less than the same beside it, by the light it takes',
   async () => {
     const engine = await loadEngine();
-    const { species, plant, bed } = sowLowLeaf(engine, {
-      offer: () => [['over', OVER], ['beside', BESIDE]].map(([action, base]) =>
-        ({ action, produce: () => flowerShoot(base) })),
+    const [{ species, plant, bed }, other] = [OVER, BESIDE].map((base) => {
+      const sown = sowLowLeaf(engine, { offer: () => ({ action: 'flower', produce: () => flowerShoot(base) }) });
+      for (let k = 0; k < 15; k++) {
+        // Its last income says that energy is plentiful, or the flower would not be worth paying anyhow and what it
+        // takes not be asked. There is next to none to pay with.
+        Object.assign(sown.plant, { energy: 0, income: k < 14 ? 0 : 100 });
+        feed(engine, sown.plant, sown.species, sown.bed);
+      }
+      return sown;
     });
-    for (let k = 0; k < 15; k++) {
-      plant.energy = 0;
-      feed(engine, plant, species, bed);
-    }
-    const [over, beside] = engine.openProjects(plant);
-    assert.deepEqual([over.action, beside.action], ['over', 'beside']);
+    const [[over], [beside]] = [plant, other.plant].map((each) => engine.openProjects(each));
+    assert.ok(beside.ratio > 1, `${beside.ratio}`);
     assert.ok(over.light < -0.1 && beside.light === 0, `${over.light} and ${beside.light}`);
     const { energy } = plant.prices;
     const later = (1 + energy.interest) ** -species.phyllochron_s / energy.interest;
@@ -874,8 +876,8 @@ test('a bare stem goes from its end, one piece at a time, and gives back a share
       for (const left of [2, 1, 0]) {
         const upkeep = engine.upkeepOf(plant, species) * DT;
         const flowerGoes = left === 2;
-        // The leaf makes more than the small room can take, so it makes nothing.
-        plant.energy = room === Infinity ? 5 : 20 - room + upkeep;
+        // The leaf makes all it can and leaves the small room.
+        plant.energy = room === Infinity ? 5 : 20 - room + upkeep - plant.income * DT;
         const before = held(engine, plant);
         const result = feed(engine, plant, species, bed);
         checkBooks(engine, plant, before, result, result.water, `${left} left`);
@@ -889,6 +891,23 @@ test('a bare stem goes from its end, one piece at a time, and gives back a share
       assert.equal(plant.dead, false);
     }
   });
+
+test('a plant does not rest with a bare piece that it drops once there is room for what comes back of it', async () => {
+  const engine = await loadEngine();
+  const species = placedSpecies(LEAF_ASIDE,
+    { values: { recover: 1, upkeep: 0.01, uptake: 1, store: 200 }, stem: STAYS });
+  const plant = engine.createPlant(species, 1);
+  const bed = createBed(engine, species);
+  // Its leaf grows up first, which then keeps the store full.
+  run(engine, plant, species, bed, 5);
+  put(engine, plant, 0, [PIECE, X], 0.8);
+  for (let k = 0; k < 60; k++) {
+    plant.energy = species.energy.store_max;
+    assert.equal(feed(engine, plant, species, bed).drops, 0);
+  }
+  plant.energy -= 2;
+  assert.equal(feed(engine, plant, species, bed).drops, 1);
+});
 
 test('a dropped piece withers, fades and stays while a flower on it has not faded', async () => {
   const engine = await loadEngine();
@@ -1102,6 +1121,7 @@ test('a plant that grows stems rests only where a full decision would do nothing
   const seen = compareRest(engine, seededRandom(8), 32, () => () => ({ shade: 0, share: 1 }), stemmedSettings);
   assert.ok(seen.withPieces > 300 && seen.withStemOptions > 100 && seen.withBare > 100,
     `too few such turns: ${JSON.stringify(seen)}`);
+  assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
   assert.ok(seen.dropped === 0 && seen.paid <= 0.01 * seen.rested && seen.bestRatio < 1.03, JSON.stringify(seen));
 });
 
@@ -1117,5 +1137,6 @@ test('where light and ground drift, a resting plant with stems misses only what 
     };
   }, stemmedSettings);
   assert.ok(seen.withPieces > 50 && seen.decided > 1000, `too few such turns: ${JSON.stringify(seen)}`);
+  assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
   assert.ok(seen.dropped + seen.paid <= 0.03 * seen.rested && seen.bestRatio < 1.15, JSON.stringify(seen));
 });

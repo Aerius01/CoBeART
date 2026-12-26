@@ -61,8 +61,11 @@ export const isOnPieceOf = (shoot, below) => below !== null && below.shoot === s
  * @param {Stem} piece
  * @returns {import('./species.mjs').SpeciesSymbol[]} the places that stand on it with no other piece between
  */
-export const placesOn = ({ shoots }, piece) =>
-  shoots.flatMap(({ others }) => others.filter(({ below }) => below === piece));
+export function placesOn({ shoots }, piece) {
+  const places = [];
+  for (const { others } of shoots) for (const place of others) if (place.below === piece) places.push(place);
+  return places;
+}
 
 /** The length of a piece, m. */
 const lengthAt = ({ length_m: length, birth }, clock, elongationAge) =>

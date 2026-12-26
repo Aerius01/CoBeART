@@ -155,10 +155,11 @@ export function indexShoots(symbols, shoots = []) {
  * The string without the `S` and brackets of shoots that hold no organ and no species symbol. Their side shoots stay
  * where they are, so the symbols around them keep their shoot.
  * @param {PlantSymbol[]} symbols
+ * @param {Shoot[]} [shoots] scratch, as indexShoots takes it
  * @returns {PlantSymbol[]}
  */
-export function dropEmptyShoots(symbols) {
-  const empty = new Set(indexShoots(symbols)
+export function dropEmptyShoots(symbols, shoots = []) {
+  const empty = new Set(indexShoots(symbols, shoots)
     .filter(({ leaves, flowers, others, pieces }) =>
       leaves.length + flowers.length + others.length + pieces.length === 0)
     .map((shoot) => shoot.symbol));

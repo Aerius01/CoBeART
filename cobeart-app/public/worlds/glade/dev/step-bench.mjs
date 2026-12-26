@@ -1,25 +1,50 @@
-// Times the simulation step in a full standing glade: node dev/step-bench.mjs. The foot rests in the middle of a
-// 6 x 6 m arena for 30 s; the figures are of the last 3 s, and of the slowest 5 s from 10 s on, when the glade grows
-// fastest. Run it with nothing else on the machine.
+// Times the simulation step in a full glade of one species: node dev/step-bench.mjs [grass|stock] [standing|walking],
+// by default the grass, standing. The arena is 6 x 6 m; standing, the foot rests in its middle, walking, it moves on a
+// winding path. The figures are of the last 3 s, and of the slowest 5 s from 10 s on, when the glade grows fastest. Run
+// it with nothing else on the machine.
 import { PRESETS } from '../params.mjs';
 import { decay, deposit, diffuse, spill } from '../sim/field.mjs';
 import { engineInterval, feed, isDue } from '../sim/plants.mjs';
 import { sow, spawn } from '../sim/seeding.mjs';
 import { resetState, step } from '../sim/step.mjs';
 import { createGrass } from '../species/grass.mjs';
+import { STOCK_RATES, createStock, stockDefaults } from '../species/stock.mjs';
 
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000], z: [0, 2500] };
-const FOOT = { x: 0, y: 0, z: 100 };
-const SECONDS = 30;
 const MEASURED_S = 3;
 const STRETCH_S = 5;
 const STRETCHES_FROM_S = 10;
+const PROGRESS_S = 5;
 
-const params = PRESETS.standing;
-const species = createGrass(params.grass);
+/** By name how to make the species at a preset, as the params hold the values of the grass only, and the seconds to a
+ * full glade. */
+const SPECIES = {
+  grass: { create: (preset) => createGrass(PRESETS[preset].grass), seconds: { standing: 30, walking: 30 } },
+  stock: {
+    create: (preset) => createStock({ ...stockDefaults(), ...STOCK_RATES[preset] }),
+    seconds: { standing: 80, walking: 30 },
+  },
+};
+/** By preset where the foot is after `t` seconds. */
+const FEET = {
+  standing: () => ({ x: 0, y: 0, z: 100 }),
+  walking: (t) => ({ x: 2200 * Math.sin(0.35 * t), y: 2200 * Math.sin(0.5 * t), z: 60 }),
+};
+
+const [name = 'grass', preset = 'standing'] = process.argv.slice(2);
+if (!Object.hasOwn(SPECIES, name)) {
+  throw new Error(`species is ${name}; choose one of ${Object.keys(SPECIES).join(', ')}`);
+}
+if (!Object.hasOwn(FEET, preset)) {
+  throw new Error(`preset is ${preset}; choose one of ${Object.keys(FEET).join(', ')}`);
+}
+
+const params = PRESETS[preset];
+const species = SPECIES[name].create(preset);
 const { state, scratch } = resetState(params, ARENA);
-const steps = Math.round(SECONDS / params.dt);
+const steps = Math.round(SPECIES[name].seconds[preset] / params.dt);
 const measured = Math.round(MEASURED_S / params.dt);
+const footAt = (k) => FEET[preset](k * params.dt);
 
 /** Runs `work` and returns the ms it took. */
 const time = (work) => {
@@ -30,13 +55,27 @@ const time = (work) => {
 
 const meanOf = (values) => values.reduce((sum, ms) => sum + ms, 0) / values.length;
 
-const all = Array.from({ length: steps }, () => time(() => step(state, FOOT, params, species, scratch)));
+/** How many plants live and what each has on average. */
+function census() {
+  const living = state.plants.plant.filter(({ dead }) => !dead);
+  const per = (key) => (living.reduce((sum, { index }) => sum + index[key].length, 0) / living.length).toFixed(1);
+  return `${living.length} living plants, ${per('leaves')} leaves and ${per('flowers')} flowers each`;
+}
+
+const progress = Math.round(PROGRESS_S / params.dt);
+const all = [];
+for (let k = 0; k < steps; k++) {
+  all.push(time(() => step(state, footAt(k), params, species, scratch)));
+  if ((k + 1) % progress === 0) {
+    const recent = meanOf(all.slice(-progress)).toFixed(2);
+    console.log(`${((k + 1) * params.dt).toFixed(0)} s: ${census()}, step ${recent} ms`);
+  }
+}
 const times = all.slice(-measured);
 const sorted = times.toSorted((a, b) => a - b);
-const mean = meanOf(times);
 const leaves = state.plants.plant.reduce((sum, plant) => sum + plant.leaves.length, 0);
 console.log(`${state.count} plants, ${leaves} leaves`);
-console.log(`step: mean ${mean.toFixed(2)} ms, median ${sorted[measured >> 1].toFixed(2)} ms, ` +
+console.log(`step: mean ${meanOf(times).toFixed(2)} ms, median ${sorted[measured >> 1].toFixed(2)} ms, ` +
   `worst ${sorted.at(-1).toFixed(2)} ms`);
 
 const stretch = Math.round(STRETCH_S / params.dt);
@@ -56,7 +95,7 @@ let turns = 0;
 let rested = 0;
 for (let k = 0; k < measured; k++) {
   split.ground += time(() => {
-    deposit(state.grid, FOOT, params, scratch.field);
+    deposit(state.grid, footAt(steps + k), params, scratch.field);
     diffuse(state.grid, params, scratch.field);
     spill(state.grid, params, scratch.field);
     decay(state.grid, params);
@@ -73,4 +112,5 @@ for (let k = 0; k < measured; k++) {
 }
 console.log(`split, mean ms: ${Object.entries(split).map(([part, ms]) => `${part} ${(ms / measured).toFixed(2)}`)
   .join(', ')}`);
-console.log(`turns rested: ${((100 * rested) / turns).toFixed(1)}%`);
+console.log(`turns rested: ${((100 * rested) / turns).toFixed(1)}%, ${((1000 * split.plants) / turns).toFixed(1)} us ` +
+  'per turn');

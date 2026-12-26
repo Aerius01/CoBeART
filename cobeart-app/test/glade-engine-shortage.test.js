@@ -488,6 +488,7 @@ test('through droughts of random depth and length a resting plant misses only wh
     }, settings);
     assert.ok(seen.rested > 500 && seen.decided > 500, `too few such turns: ${JSON.stringify(seen)}`);
     // Prices may move by 2% before a plant decides.
+    assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
     assert.ok(seen.dropped + seen.paid <= 0.01 * seen.rested && seen.bestRatio < 1.03, JSON.stringify(seen));
   }
 });

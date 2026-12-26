@@ -66,7 +66,8 @@ export function payWater(plant, species, dt, books) {
 
 /**
  * Lets each leaf photosynthesize, in the given order, if that is worth its extra water, the water is there and the
- * store can still take the energy (GM4, GM5). Notes the plant's `income` and `need`.
+ * store can still take the energy (GM4, GM5). With the need to reproduce the last one makes the part that still fits,
+ * so that a store that seeds are paid from fills to the top, as it does at rest. Notes the plant's `income` and `need`.
  * @param {Plant} plant changed in place, its water already paid
  * @param {Species} species
  * @param {Prices} prices
@@ -83,10 +84,14 @@ export function photosynthesize(plant, species, prices, order, dt, books) {
   let need = steadyWater(plant, species);
   for (const k of order) {
     if (k >= slots.length) continue;
-    const extra = flows.photoWater * values[slots[k] * VALUE_STRIDE + SIZE];
+    let extra = flows.photoWater * values[slots[k] * VALUE_STRIDE + SIZE];
     if (!paysPhoto(prices, flows, potential[k], extra)) continue;
-    const energy = flows.income * caught[k] * dt;
-    if (made + energy > room) continue;
+    let energy = flows.income * caught[k] * dt;
+    if (made + energy > room) {
+      if (species.reproduction === undefined || made >= room) continue;
+      extra *= (room - made) / energy;
+      energy = room - made;
+    }
     need += extra;
     if (missedWater[k] > 0 || extra * dt > plant.water * (1 + SHARE_TOLERANCE)) continue;
     const spent = Math.min(extra * dt, plant.water);

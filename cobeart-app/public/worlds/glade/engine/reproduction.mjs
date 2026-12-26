@@ -51,14 +51,17 @@ export function needToBloom({ index: { leafArea } }, { reproduction }, others) {
 const usedBy = (species) =>
   flowerOf(species).flows.upkeep + species.reproduction.seed_rate * seedCostOf(species);
 
+/** Its cost as a flow without end. */
+const costFlow = (species, interest) => flowerOf(species).cost * interest;
+
 /**
- * What a fully lit flower of size 1 yields per s at an unmet need: its cost as a flow without end and all the energy it
- * uses, in energy at price 1 (GF5).
+ * What a fully lit flower of size 1 yields per s at an unmet need: its cost as a flow and all the energy it uses, in
+ * energy at price 1 (GF5).
  * @param {Species} species with `reproduction`
  * @param {number} interest of energy, 1/s
  * @returns {number}
  */
-export const bloomFlow = (species, interest) => flowerOf(species).cost * interest + usedBy(species);
+export const bloomFlow = (species, interest) => costFlow(species, interest) + usedBy(species);
 
 /**
  * Present value of a flower. Seeds have no worth of their own: a fully lit flower at an unmet need is worth just what
@@ -74,9 +77,10 @@ export const bloomFlow = (species, interest) => flowerOf(species).cost * interes
  * @returns {number}
  */
 export function flowerWorth(species, { energy }, { perEnergy, perWater }, size, need, lit, lost) {
+  const used = usedBy(species);
   // The cost as a flow, so that all of it is discounted alike.
-  const met = need * lit * bloomFlow(species, energy.interest) * (perEnergy / energy.value);
-  return (met - perEnergy * usedBy(species) - perWater * flowerOf(species).flows.water) * size - perEnergy * lost;
+  const met = need * lit * (costFlow(species, energy.interest) + used) * (perEnergy / energy.value);
+  return (met - perEnergy * used - perWater * flowerOf(species).flows.water) * size - perEnergy * lost;
 }
 
 /**

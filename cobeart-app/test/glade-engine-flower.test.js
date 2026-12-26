@@ -50,7 +50,7 @@ test('whole lives with flowers and options over random settings keep books, slot
     const steps = (function* steps() {
       for (let k = 0; k < 60; k++) yield feed(engine, plant, k % 20 < 10 ? species : dearer, bed);
       yield* liveThrough(engine, plant, species, bed);
-      for (let k = 0; k < 1000 && !plant.gone; k++) yield feed(engine, plant, species, bed, 0);
+      for (let k = 0; k < 2000 && !plant.gone; k++) yield feed(engine, plant, species, bed, 0);
     })();
     let choices = new Map();
     for (const result of steps) {
@@ -301,6 +301,7 @@ test('a plant with flowers and unpaid options rests only where a full decision w
   const seen = compareRest(engine, seededRandom(5), 40, () => () => ({ shade: 0, share: 1 }));
   assert.ok(seen.withOptions > 300 && seen.plants >= 5, `too few such turns: ${JSON.stringify(seen)}`);
   // The gate lets prices move by 2%. In one life a leaf at 0.99 passes 1 that way, while the plant's water rises.
+  assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
   assert.ok(seen.dropped === 0 && seen.paid <= 0.01 * seen.rested && seen.bestRatio < 1.03, JSON.stringify(seen));
 });
 
@@ -319,6 +320,7 @@ test('where light and ground drift, a resting plant misses only what the toleran
   assert.ok(seen.withOptions > 50 && seen.decided > 1000, `too few such turns: ${JSON.stringify(seen)}`);
   // Prices may move by 2% and the mean shade by 0.03 before a plant decides. In 400 such lives of 6594 resting turns a
   // copy dropped a leaf in 8, about as often as without flowers, and paid in 2, for returns up to 1.01.
+  assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
   assert.ok(seen.dropped + seen.paid <= 0.03 * seen.rested && seen.bestRatio < 1.15, JSON.stringify(seen));
 });
 

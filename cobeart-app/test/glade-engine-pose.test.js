@@ -139,7 +139,7 @@ test('over whole lives in both presets the records give what the CPU posed at ev
 test('the records of shoots that also hold flowers have their leaves only, leaning by leaves and flowers', async () => {
   const engine = await loadEngine();
   const seen = { onlyFlowersLive: 0, flowersWilt: 0, flowersFade: 0 };
-  for (const seed of SEEDS) {
+  for (let seed = 1; seed <= 60; seed++) {
     // With next to no reserve they wither before they are dropped.
     const species = makeFlowering({ reserve: 1e-3 }, { cost: seed % 2 ? 1 : 4 });
     const plant = engine.createPlant(species, seed);

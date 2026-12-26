@@ -208,7 +208,7 @@ test('of two candidates for a flower the one in more light is kept', async () =>
   }
 });
 
-test('seeds are paid only while a flower is open, no faster than it can make them, and never from the upkeep',
+test('seeds are paid only while a flower is open, no faster than flowers can make them, and never from the upkeep',
   async () => {
     const engine = await loadEngine();
     const random = seededRandom(5);
@@ -220,6 +220,8 @@ test('seeds are paid only while a flower is open, no faster than it can make the
       const bed = createBed(engine, species, { widens: true });
       let before = held(engine, plant);
       let [paidBefore, cost] = [0, 0];
+      // By hand: the share of the next seed its flowers could have made before, one seed at most.
+      let pace = 0;
       for (const result of liveThrough(engine, plant, species, bed)) {
         const what = `life ${life} at ${plant.time}`;
         checkBooks(engine, plant, before, result, result.water, what);
@@ -227,17 +229,20 @@ test('seeds are paid only while a flower is open, no faster than it can make the
         if (plant.dead) break;
         const open = plant.flowers.filter(({ death, birth }) => death === null &&
           plant.clock - birth >= species.organs.flower.opening_age).reduce((sum, { size }) => sum + size, 0);
+        const now = rate * open * (plant.time - before.time);
         if (paid > 0) {
           cost = plant.values[plant.seed.slot * engine.VALUE_STRIDE + engine.SIZE];
           const dt = plant.time - before.time;
           assert.ok(open > 0, `${what}: paid without an open flower`);
-          assert.ok(paid <= cost * rate * open * dt * (1 + 1e-9), `${what}: ${paid} in ${dt} s`);
+          assert.ok(paid <= cost * (pace + now) * (1 + 1e-9), `${what}: ${paid} in ${dt} s`);
           assert.ok(plant.energy >= engine.upkeepOf(plant, species) * horizon - 1e-9, `${what}: the upkeep is spent`);
           seen.paid++;
-          if (paid > 0.999 * cost * rate * open * dt) seen.limited++;
+          if (paid > 0.999 * cost * now) seen.limited++;
+          pace = Math.min(1, pace + now - paid / cost);
         } else if (plant.seed !== null && !engine.hasRipeSeed(plant)) {
           if (open === 0) seen.closed++;
           else seen.scarce++;
+          pace = Math.min(1, pace + now);
         }
         if (plant.seed !== null && open === 0 && paidBefore > 0) seen.held++;
         if (engine.hasRipeSeed(plant)) engine.releaseSeed(plant);
@@ -247,6 +252,80 @@ test('seeds are paid only while a flower is open, no faster than it can make the
     }
     assert.ok(seen.paid > 500 && seen.limited > 100 && seen.scarce > 20, JSON.stringify(seen));
   });
+
+test('a plant that rests at a full store drops a leaf as soon as there is room for what comes back of it', async () => {
+  const engine = await loadEngine();
+  let dropped = 0;
+  for (let shade = 0; shade < 2; shade += 0.1) {
+    const [resting, deciding] = [true, false].map((mayRest) => {
+      // With so large a store the price of energy does not see that some is missing.
+      const species = addFlower(fixedSpecies([MAIN, L(), L()],
+        { seedWater: 0.1, recover: 1, upkeep: 0.01, uptake: 1, photoShare: 0.5, store: 200 }));
+      const plant = engine.createPlant(species, 1);
+      const bed = createBed(engine, species);
+      engine.addCanopy(bed.map, shade);
+      for (let k = 0; k < 120; k++) {
+        plant.energy = species.energy.store_max;
+        feed(engine, plant, species, bed);
+      }
+      const rested = plant.rest.species !== null;
+      if (!mayRest) plant.rest.species = null;
+      plant.energy -= 2;
+      return { rested, drops: feed(engine, plant, species, bed).drops };
+    });
+    assert.equal(resting.drops, deciding.drops, `under ${shade}`);
+    if (resting.rested) dropped += resting.drops;
+  }
+  assert.ok(dropped > 0, 'no resting plant had a leaf to drop');
+});
+
+test('leaves of a flowering plant make the part of their energy that still fits its store, those of others none of it',
+  async () => {
+    const engine = await loadEngine();
+    for (const flowering of [true, false]) {
+      const species = fixedSpecies([MAIN, L()], { seedWater: 0.1 });
+      if (flowering) addFlower(species);
+      const plant = engine.createPlant(species, 1);
+      const bed = createBed(engine, species);
+      run(engine, plant, species, bed, 10);
+      const { energy: { store_max: most }, organs: { leaf: { flows } } } = species;
+      const upkeep = engine.upkeepOf(plant, species) * DT;
+      plant.energy = most - 1;
+      plant.rest.species = null;
+      const whole = feed(engine, plant, species, bed);
+      plant.energy = most + upkeep - 0.25 * whole.energyMade;
+      plant.rest.species = null;
+      const result = feed(engine, plant, species, bed);
+      const share = flowering ? 0.25 : 0;
+      close(result.energyMade, share * whole.energyMade, 'made');
+      close(result.waterUsed, (flows.water + share * flows.photoWater) * DT, 'water');
+    }
+  });
+
+test('a plant with energy makes as many seeds as its flowers can, up to one per turn, resting or not', async () => {
+  const engine = await loadEngine();
+  // Seeds per turn: a pace that fits no whole number of turns, and one no plant can keep up with.
+  for (const [perTurn, expected] of [[0.4, 48], [0.7, 84], [1.6, 120]]) {
+    for (const mayRest of [true, false]) {
+      const sown = sownWith(engine, { values: { recover: 0 }, reproduction: { seed_rate: perTurn / DT } });
+      const { species, plant, bed } = sown;
+      putFlower(engine, sown);
+      let [seeds, rested] = [0, 0];
+      // The first turns let the flower open.
+      for (let k = -60; k < 120; k++) {
+        if (k === 0) [seeds, rested] = [0, 0];
+        plant.energy = species.energy.store_max;
+        if (!mayRest) plant.rest.species = null;
+        if (!decidedIn(plant, () => feed(engine, plant, species, bed))) rested++;
+        if (!engine.hasRipeSeed(plant)) continue;
+        engine.releaseSeed(plant);
+        seeds++;
+      }
+      assert.ok(mayRest ? rested > 100 : rested === 0, `${perTurn}: ${rested} turns rested`);
+      assert.ok(Math.abs(seeds - expected) <= 1, `${perTurn}, ${rested} rested: ${seeds} seeds, not ${expected}`);
+    }
+  }
+});
 
 test('a plant that paid for seeds and then loses all its light does not fall short of its upkeep for the horizon',
   async () => {

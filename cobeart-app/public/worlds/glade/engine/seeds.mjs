@@ -6,7 +6,7 @@
 
 import { upkeepOf } from './needs.mjs';
 import { FIRST_UNIT_WORTH } from './roots.mjs';
-import { flowerOf, priceOf } from './species.mjs';
+import { flowerOf, stemOf } from './species.mjs';
 import { PAID, SIZE, VALUE_STRIDE, closeProject, openOwnProject } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -18,7 +18,7 @@ import { PAID, SIZE, VALUE_STRIDE, closeProject, openOwnProject } from './slots.
  */
 export function bodyWorth(species) {
   const { leaf_area: leafArea, stem_size: stemSize } = species.seedling;
-  return leafArea + FIRST_UNIT_WORTH + (stemSize === undefined ? 0 : priceOf(species, { kind: 'T', size: stemSize }));
+  return leafArea + FIRST_UNIT_WORTH + (stemSize === undefined ? 0 : stemOf(species).cost * stemSize);
 }
 
 /**
@@ -41,10 +41,11 @@ export function openFlowerSize({ clock, index: { flowers } }, species) {
 /**
  * @param {Plant} plant
  * @param {Species} species with `reproduction`
+ * @param {number} [upkeep] the plant's, energy per s
  * @returns {number} energy it can spend on seeds: what its store holds beyond its own upkeep for `horizon_s` (GF37)
  */
-export const spareForSeeds = (plant, species) =>
-  Math.max(0, plant.energy - upkeepOf(plant, species) * species.decisions.horizon_s);
+export const spareForSeeds = (plant, species, upkeep = upkeepOf(plant, species)) =>
+  Math.max(0, plant.energy - upkeep * species.decisions.horizon_s);
 
 /**
  * Opens a seed if the plant has none, unless seeds are worth nothing or need an open flower that it lacks. Its cost is

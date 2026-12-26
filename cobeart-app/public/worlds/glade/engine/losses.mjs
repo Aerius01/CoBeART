@@ -7,10 +7,9 @@
 
 import { presentValues, stemBurden, yieldWorth } from './economy.mjs';
 import { BLADE_STRIDE, bladeArea, enterBlade, fullLeafArea, takenFromOwn } from './light.mjs';
-import { upkeepOf } from './needs.mjs';
-import { indexOrgans, indexPlant, isLivingPlant, livesByWorth, rewrite } from './plant-index.mjs';
+import { barePieces, indexOrgans, indexPlant, isLivingPlant, livesByWorth, rewrite } from './plant-index.mjs';
 import { litOnceGrown, potential, readLight, takenOnceGrown } from './plant-light.mjs';
-import { loseOwnProjects, prospectOf } from './projects.mjs';
+import { loseOwnProjects, prospectOf, valuedProspect } from './projects.mjs';
 import { bloomSize, flowerWorth, needToBloom } from './reproduction.mjs';
 import { loseRoots } from './roots.mjs';
 import { SIZE, VALUE_STRIDE, closeProject, releaseSlot } from './slots.mjs';
@@ -69,6 +68,24 @@ function addLoosePieces(gone, { pieces, leaves, flowers }, last) {
   return true;
 }
 
+/** The `fadeStart` up to which organs of a kind that fades for `fade_s` have finished it. */
+const fadedFrom = ({ time }, { fade_s }) => time - fade_s + TIME_TOLERANCE;
+
+/**
+ * @param {Plant} plant
+ * @param {Species} species
+ * @returns {boolean} whether any of its organs has finished fading, so that removeFaded has something to look at
+ */
+export function hasFaded(plant, species) {
+  const isPast = (organs, last) => {
+    for (const { fadeStart } of organs) if (fadeStart <= last) return true;
+    return false;
+  };
+  return isPast(plant.leaves, fadedFrom(plant, species.organs.leaf)) ||
+    (plant.flowering && isPast(plant.flowers, fadedFrom(plant, flowerOf(species)))) ||
+    (plant.stemmed && isPast(plant.pieces, fadedFrom(plant, stemOf(species))));
+}
+
 /**
  * Removes leaves, flowers and stem pieces that have finished fading, then the shoots this empties.
  * @param {Plant} plant changed in place
@@ -76,8 +93,8 @@ function addLoosePieces(gone, { pieces, leaves, flowers }, last) {
  */
 export function removeFaded(plant, species) {
   const { shoots, flowering, stemmed } = plant;
-  const lastLeaf = plant.time - species.organs.leaf.fade_s + TIME_TOLERANCE;
-  const lastFlower = flowering ? plant.time - flowerOf(species).fade_s + TIME_TOLERANCE : -Infinity;
+  const lastLeaf = fadedFrom(plant, species.organs.leaf);
+  const lastFlower = flowering ? fadedFrom(plant, flowerOf(species)) : -Infinity;
   const inOrder = !livesByWorth(plant);
   const gone = [];
   for (let s = 0; s < shoots.length; s++) {
@@ -85,14 +102,14 @@ export function removeFaded(plant, species) {
     if (flowering) addFaded(gone, shoots[s].flowers, lastFlower, inOrder);
   }
   const organs = gone.length;
-  const piecesFaded = stemmed && addLoosePieces(gone, plant, plant.time - stemOf(species).fade_s + TIME_TOLERANCE);
+  const piecesFaded = stemmed && addLoosePieces(gone, plant, fadedFrom(plant, stemOf(species)));
   if (gone.length === 0 && !piecesFaded) return;
   const goes = (symbol) => gone.includes(symbol);
   const remains = (symbol) => !gone.includes(symbol);
   retain(plant.symbols, remains);
   if (gone.length > organs || shoots.some(({ leaves, flowers, others, pieces }) =>
     others.length === 0 && pieces.length === 0 && leaves.every(goes) && flowers.every(goes))) {
-    rewrite(plant, dropEmptyShoots(plant.symbols));
+    rewrite(plant, dropEmptyShoots(plant.symbols, shoots));
     plant.gone = plant.leaves.length + plant.flowers.length + plant.pieces.length === 0;
     return;
   }
@@ -408,46 +425,58 @@ export function dropLeaves(plant, species, around, prices, books) {
   if (!plant.dead) readLight(plant, species, around);
 }
 
+/** What dropByWorth returns, as the last leastWorthKeeping found it. */
+let dropRoom = 0;
+
 /**
  * The living leaf or flower whose keeping falls the furthest short of what comes back of it at usual prices, null if
  * none does. One that is worth keeping at the prices of the moment is passed over: a plant builds by these, and while
  * its usual prices still tell of a dearer time, as after a drought, it would drop what it has just built.
  * What still grows is judged where it will lie. A leaf without a blade yet, newborn or still inside a sheath, is not
- * judged. `held` is what the store holds, which can take back the rest.
+ * judged. Notes in `dropRoom` what a plant at rest must know.
  */
-function leastWorthKeeping(plant, species, around, usual, now, held) {
-  const { blades, index: { leaves, flowers } } = plant;
+function leastWorthKeeping(plant, species, around, now) {
+  const { blades, usual, index: { leaves, flowers } } = plant;
   const { flows } = species.organs.leaf;
+  const { recover_share: share } = species.decisions;
   const usualWorth = presentValues(usual, 0);
   const worthNow = presentValues(now, 0);
   const bloom = flowers.length > 0 ? bloomSize(plant) : 0;
   let least = null;
   let shortfall = 0;
-  const judge = (organ, keeping, keepingNow) => {
-    const back = returnOf(held, species, paidFor(organ));
+  dropRoom = Infinity;
+  /** Judges one that is not worth all that could come back of it now. */
+  const judge = (organ, keepingNow, keeping) => {
+    dropRoom = Math.min(dropRoom, Math.max(0, keepingNow / now.energy.value));
+    const back = returnOf(plant.energy, species, paidFor(organ));
     const beyond = keeping - back * usual.energy.value;
     if (beyond >= shortfall || keepingNow >= back * now.energy.value) return;
     shortfall = beyond;
     least = organ;
   };
   let k = 0;
-  for (const shoot of plant.shoots) {
-    const { symbol } = shoot;
-    for (const leaf of shoot.leaves) {
+  for (const { symbol, leaves: ofShoot, flowers: blooms } of plant.shoots) {
+    for (const leaf of ofShoot) {
       if (!isAlive(leaf)) continue;
       const entry = k++;
       if (!leaf.settled && bladeArea(blades, leaf.slot * BLADE_STRIDE) === 0) continue;
+      const { size } = leaf;
       const light = potential[entry] - takenOnceGrown(plant, species, around, symbol, leaf, entry);
-      judge(leaf, yieldWorth(usualWorth, flows, light, leaf.size), yieldWorth(worthNow, flows, light, leaf.size));
+      const keepingNow = yieldWorth(worthNow, flows, light, size);
+      if (keepingNow < share * size * now.energy.value) {
+        judge(leaf, keepingNow, yieldWorth(usualWorth, flows, light, size));
+      }
     }
-    for (const flower of shoot.flowers) {
+    for (const flower of blooms) {
       if (!isAlive(flower)) continue;
       const { size } = flower;
       const need = needToBloom(plant, species, bloom - size);
       const lit = litOnceGrown(plant, species, around, symbol, flower);
       const lost = flows.income * takenOnceGrown(plant, species, around, symbol, flower, leaves.length);
-      judge(flower, flowerWorth(species, usual, usualWorth, size, need, lit, lost),
-        flowerWorth(species, now, worthNow, size, need, lit, lost));
+      const keepingNow = flowerWorth(species, now, worthNow, size, need, lit, lost);
+      if (keepingNow < share * flower.cost * now.energy.value) {
+        judge(flower, keepingNow, flowerWorth(species, usual, usualWorth, size, need, lit, lost));
+      }
     }
   }
   return least;
@@ -462,45 +491,36 @@ function leastWorthKeeping(plant, species, around, usual, now, held) {
  * @param {Surroundings} around its `own` filled with the plant's blades
  * @param {Prices} now
  * @param {StepResult} books changed in place
+ * @returns {number} energy: with no more room than this in the store, every leaf and flower left is worth keeping at
+ *   the prices of the moment. Infinity if each is worth all that could come back of it, 0 if usual prices alone keep
+ *   one, which go on changing in a resting plant
  */
 export function dropByWorth(plant, species, around, now, books) {
   for (;;) {
-    const organ = leastWorthKeeping(plant, species, around, plant.usual, now, plant.energy);
-    if (organ === null) return;
+    const organ = leastWorthKeeping(plant, species, around, now);
+    if (organ === null) return dropRoom;
     const removed = [];
     dropOrgan(plant, species, around.map, organ, removed, books);
     endWitheredPieces(plant, species, removed, books);
     removeSymbols(plant, removed);
     retire(plant, species, books);
-    if (plant.dead) return;
+    if (plant.dead) return 0;
     readLight(plant, species, around);
   }
 }
 
-/** The living stem pieces of the plant with nothing living on them. */
-function barePieces({ pieces, index: { leaves, flowers } }) {
-  const bearing = new Set();
-  for (const { below } of leaves) bearing.add(below);
-  for (const { below } of flowers) bearing.add(below);
-  for (const piece of pieces) if (isAlive(piece)) bearing.add(piece.below);
-  return pieces.filter((piece) => isAlive(piece) && !bearing.has(piece));
-}
-
 /**
  * Whether a bare stem piece is worth less than what comes back of it (GF23): what could still grow from its places,
- * less what it uses for ever. `held` as for leastWorthKeeping.
+ * `prospect`, less what it uses for ever.
  */
-function isPieceWorthless(plant, species, around, prices, held, piece) {
-  const keeping = prospectOf(plant, species, around, piece, prices) -
-    stemBurden(presentValues(prices, 0), stemOf(species), piece.size);
-  return keeping < returnOf(held, species, paidFor(piece)) * prices.energy.value;
-}
+const isWorthless = (species, piece, prospect, prices, back) =>
+  prospect - stemBurden(presentValues(prices, 0), stemOf(species), piece.size) < back * prices.energy.value;
 
 /**
  * Drops the bare stem pieces that are not worth keeping (GF23), by a species with `reproduction` neither at the prices
  * of the moment nor at usual ones, as leaves and flowers. Only the last living piece of a shoot can be bare, so stems
  * go from their ends inwards, one piece per shoot and decision, and with it those below that had withered already.
- * @param {Plant} plant changed in place
+ * @param {Plant} plant changed in place, its projects valued at `now`
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
  * @param {Prices} now
@@ -511,8 +531,11 @@ export function dropPieces(plant, species, around, now, books) {
   const removed = [];
   let drops = 0;
   for (const piece of barePieces(plant)) {
-    if (!isPieceWorthless(plant, species, around, now, plant.energy, piece)) continue;
-    if (livesByWorth(plant) && !isPieceWorthless(plant, species, around, plant.usual, plant.energy, piece)) continue;
+    const back = returnOf(plant.energy, species, paidFor(piece));
+    if (!isWorthless(species, piece, valuedProspect(plant, species, piece, now), now, back)) continue;
+    const { usual } = plant;
+    if (livesByWorth(plant) &&
+        !isWorthless(species, piece, prospectOf(plant, species, around, piece, usual), usual, back)) continue;
     endPiece(plant, species, piece, removed, books);
     piece.fadeStart = plant.time + species.water.wilt_s;
     piece.wiltRate = piece.health / species.water.wilt_s;
@@ -528,18 +551,11 @@ export function dropPieces(plant, species, around, now, books) {
 }
 
 /**
- * Whether anything is not worth keeping at the prices of the moment in a turn that leaves no energy but what the store
- * holds now less the upkeep. Usual prices alone may keep such a thing today, and they go on in a resting plant; how
- * full a turn leaves the store depends on which leaves' energy just fits. A plant without it drops nothing at rest.
- * @param {Plant} plant
+ * @param {Plant} plant its projects valued at `now`
  * @param {Species} species with `reproduction`
- * @param {Surroundings} around as for dropByWorth, left as it was
  * @param {Prices} now
- * @param {number} dt s
- * @returns {boolean}
+ * @returns {boolean} whether every bare stem piece is worth keeping even if all that can come back of it did
  */
-export function wouldDrop(plant, species, around, now, dt) {
-  const held = plant.energy - upkeepOf(plant, species) * dt;
-  return leastWorthKeeping(plant, species, around, now, now, held) !== null || (plant.stemmed &&
-    barePieces(plant).some((piece) => isPieceWorthless(plant, species, around, now, held, piece)));
-}
+export const keepsPieces = (plant, species, now) => !plant.stemmed || barePieces(plant).every((piece) =>
+  !isWorthless(species, piece, valuedProspect(plant, species, piece, now), now,
+    species.decisions.recover_share * paidFor(piece)));

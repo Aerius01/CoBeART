@@ -27,6 +27,7 @@ import { indexShoots, isAlive, isLivingShoot } from './string.mjs';
  * @property {number[]} flowerSlots
  * @property {number} flowerSize their summed size
  * @property {number} stemSize summed size of the living stem pieces
+ * @property {Stem[] | null} bare those of them with nothing living on them, or null until barePieces is asked for them
  * @property {number[]} starts per living shoot (isLivingShoot of string.mjs) the entry in `leaves` of its oldest living
  *   leaf, or where it would stand; then the number of leaves
  * @property {number[]} flowerStarts the same for `flowers`
@@ -51,8 +52,9 @@ import { indexShoots, isAlive, isLivingShoot } from './string.mjs';
 
 /** @returns {PlantIndex} */
 export const createIndex = () => ({
-  leaves: [], slots: [], leafArea: 0, flowers: [], flowerSlots: [], flowerSize: 0, stemSize: 0, starts: [0],
-  flowerStarts: [0], shoots: [], youngest: [], projects: [], projectSlots: [], flowerProjects: [], stemProjects: [],
+  leaves: [], slots: [], leafArea: 0, flowers: [], flowerSlots: [], flowerSize: 0, stemSize: 0, bare: null,
+  starts: [0], flowerStarts: [0], shoots: [], youngest: [], projects: [], projectSlots: [], flowerProjects: [],
+  stemProjects: [],
   otherSlots: [], choices: 0, idle: [], refusedBy: null, appended: false,
 });
 
@@ -117,8 +119,29 @@ export function indexOrgans(plant) {
   youngest.length = count;
   index.leafArea = area;
   if (!leavesOnly) index.shoots.length = living;
-  if (stemmed) index.stemSize = plant.pieces.reduce((sum, piece) => (isAlive(piece) ? sum + piece.size : sum), 0);
+  if (stemmed) {
+    index.stemSize = plant.pieces.reduce((sum, piece) => (isAlive(piece) ? sum + piece.size : sum), 0);
+    index.bare = null;
+  }
   if (flowering) indexFlowers(plant);
+}
+
+/** Scratch of barePieces. @type {Set<Stem | null>} */
+const bearing = new Set();
+
+/**
+ * @param {Plant} plant its index keeps the answer until an organ comes or goes
+ * @returns {readonly Stem[]} its living stem pieces with nothing living on them
+ */
+export function barePieces({ pieces, index }) {
+  if (index.bare !== null) return index.bare;
+  bearing.clear();
+  for (const { below } of index.leaves) bearing.add(below);
+  for (const { below } of index.flowers) bearing.add(below);
+  for (const piece of pieces) if (isAlive(piece)) bearing.add(piece.below);
+  index.bare = pieces.filter((piece) => isAlive(piece) && !bearing.has(piece));
+  bearing.clear();
+  return index.bare;
 }
 
 /**

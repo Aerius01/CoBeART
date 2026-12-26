@@ -44,11 +44,16 @@ function reserveScratch(count) {
  * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around its `own` filled with the plant's blades
  * @param {Blades} blades
  * @param {number} at
+ * @param {number} [least] below which the caller needs no number: it then gets `least`, mostly at a tenth of the work
  * @returns {number} light in full-size leaves that a blade not yet in the map would add to the plant: what it catches,
  *   which for a flower is not income but what is seen of it, less what it takes from the plant's own leaves
  */
-export const addedLight = ({ map, own, place }, blades, at) =>
-  (caughtArea(map, blades, at, false) - takenFromOwn(own, map, blades, at)) / fullLeafArea(place.mmPerModelMetre);
+export function addedLight({ map, own, place }, blades, at, least = -Infinity) {
+  const full = fullLeafArea(place.mmPerModelMetre);
+  const caughtMm2 = caughtArea(map, blades, at, false);
+  if (caughtMm2 / full <= least) return least;
+  return (caughtMm2 - takenFromOwn(own, map, blades, at)) / full;
+}
 
 /**
  * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around as for addedLight

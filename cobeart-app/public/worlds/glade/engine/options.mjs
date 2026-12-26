@@ -39,24 +39,29 @@ let candidate = new Int32Array(BLADE_STRIDE);
 export const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
 
 /**
- * An option in the making: its `key` among those of its place's build, the kind of organ its first placement made, and
- * the best placement so far, null while none was kept.
- * @typedef {{key: string, kind: Project['kind'] | null, best: Placement | null}} Draft
+ * An option in the making: the place on the drawn stem piece, by its position there, and the action of the build it is
+ * for, -1 and empty without a look ahead; the kind of organ its first placement made, and the best placement so far,
+ * null while none was kept.
+ * @typedef {{position: number, tip: string, action: string, kind: Project['kind'] | null,
+ *   best: Placement | null}} Draft
  */
 
-/** The draft of that key, which is added if it is new. A few at most, so that no map pays. */
-function draftOf(drafts, key) {
-  for (let i = 0; i < drafts.length; i++) if (drafts[i].key === key) return drafts[i];
-  const draft = { key, kind: null, best: null };
+/** The draft for a build of a place of kind `tip`, which is added if it is new. A few at most, so that no map pays. */
+function draftOf(drafts, position, tip, action) {
+  for (let i = 0; i < drafts.length; i++) {
+    const draft = drafts[i];
+    if (draft.position === position && draft.tip === tip && draft.action === action) return draft;
+  }
+  const draft = { position, tip, action, kind: null, best: null };
   drafts.push(draft);
   return draft;
 }
 
 /** Fills in the light of `option` and keeps in `draft` the better by light of it and what is there. */
 function keepBetter(species, around, place, draft, option) {
-  placeOption(species, around, place, option, candidate, 0);
-  option.light = addedLight(around, candidate, 0);
   const { best } = draft;
+  placeOption(species, around, place, option, candidate, 0);
+  option.light = addedLight(around, candidate, 0, best?.light);
   if (best !== null && option.light <= best.light) return;
   option.blade = candidate;
   candidate = best === null ? new Int32Array(BLADE_STRIDE) : best.blade;
@@ -112,7 +117,7 @@ function lookAhead(species, around, place, draw, drafts, drawn, on, newestRank) 
     for (const build of Array.isArray(offer) ? offer : [offer]) {
       const name = `rules.${tip.kind} (${build.action})`;
       // The same place and build on every placement of the piece.
-      const draft = draftOf(drafts, JSON.stringify([position, tip.kind, build.action]));
+      const draft = draftOf(drafts, position, tip.kind, build.action);
       for (let k = 0; k < species.decisions.candidates; k++) {
         const { side, organ } = drawPlacement(species, build, draw, name, draft);
         if (organ.kind === 'T') break;
@@ -135,7 +140,7 @@ function lookAhead(species, around, place, draw, drafts, drawn, on, newestRank) 
  */
 function plan(plant, species, around, place, shoot, build, field) {
   /** Of the build itself: its only option, or the stem piece of all of them. @type {Draft} */
-  const own = { key: '', kind: null, best: null };
+  const own = { position: -1, tip: '', action: '', kind: null, best: null };
   /** @type {Draft[]} */
   const drafts = [own];
   // Made once, not per candidate: joining strings takes memory.

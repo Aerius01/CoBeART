@@ -294,18 +294,36 @@ function decideOnCopy(plant, bed, feedIt) {
   return { copy, result };
 }
 
-const paidInto = (engine, plant) => engine.openProjects(plant).reduce((sum, { paid }) => sum + paid, plant.rootEnergy);
+/** Energy paid into the open seed of a plant, and into all else it has not finished. */
+const paidIntoSeed = (engine, { seed, values }) =>
+  (seed === null ? 0 : values[seed.slot * engine.VALUE_STRIDE + engine.PAID]);
+const paidInto = (engine, plant) => engine.openProjects(plant).filter(({ action }) => action !== 'seed')
+  .reduce((sum, { paid }) => sum + paid, plant.rootEnergy);
+
+/** Holds a resting plant against the copy that decided: what is lost fades alike, and seeds are paid alike. */
+function compareSeedAndFading(engine, plant, copy, seen, what) {
+  assert.deepEqual(plant.pose, copy.pose, `${what}: pose`);
+  if ([...plant.leaves, ...plant.flowers, ...plant.pieces].some(({ death }) => death !== null)) {
+    assert.equal(plant.shownClock, copy.shownClock, `${what}: its records are old`);
+    seen.withFading++;
+  }
+  assert.equal(plant.seed === null, copy.seed === null, `${what}: seed`);
+  const [paid, wanted] = [plant, copy].map((each) => paidIntoSeed(engine, each));
+  assert.ok(Math.abs(paid - wanted) < 1e-9, `${what}: ${paid} in its seed, not ${wanted}`);
+}
 
 /**
  * Lives `lives` plants of random settings for 40 s and then through 120 turns in the surroundings that
  * `driftOf(random)` gives turn by turn, a leaf area index overhead and the share of its water. Where a plant rests, a
  * copy decides. Counts the resting turns and those in which the copy dropped or paid something, with the best return
- * then. Throws if anything else happened. `settings` draws a species.
+ * then. A project that is nearly paid returns much more once prices move a little, so that the copy may finish one.
+ * Ripe seeds are taken at once, so that a plant goes on paying for them, at rest just what the copy does. Throws if
+ * anything else happened. `settings` draws a species.
  */
 function compareRest(engine, random, lives, driftOf, settings = randomSettings) {
   const seen = {
     rested: 0, withFlowers: 0, withOptions: 0, withPieces: 0, withStemOptions: 0, withBare: 0, plants: 0, decided: 0,
-    dropped: 0, paid: 0, bestRatio: 0,
+    dropped: 0, paid: 0, bestRatio: 0, withFading: 0, paidSeed: 0,
   };
   for (let life = 0; life < lives; life++) {
     const species = engine.validateSpecies(settings(random));
@@ -316,6 +334,7 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
     let shade = 0;
     const options = seen.withOptions;
     for (let k = 0; k < 120 && !plant.dead; k++) {
+      if (species.reproduction && engine.hasRipeSeed(plant)) engine.releaseSeed(plant);
       const next = drift();
       if (next.shade !== shade) {
         engine.addCanopy(bed.map, -shade);
@@ -324,19 +343,23 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
       }
       const feedIt = (each, where) => feed(engine, each, species, where, next.share);
       const copied = plant.rest.species && decideOnCopy(plant, bed, feedIt);
-      const before = paidInto(engine, plant);
+      const [before, seedBefore] = [paidInto(engine, plant), paidIntoSeed(engine, plant)];
       if (decidedIn(plant, () => feedIt(plant, bed))) {
         seen.decided++;
         continue;
       }
       const { copy, result } = copied;
       const what = `life ${life} turn ${k}`;
-      assert.deepEqual([result.births, result.deaths, copy.units], [0, 0, plant.units], what);
+      assert.deepEqual([result.deaths, copy.units], [0, plant.units], what);
       assert.ok([...copy.leaves, ...copy.flowers].every(({ death, health, prevHealth }) =>
         death !== null || health === prevHealth), `${what}: something wilts`);
       const { stem } = species.organs;
       assert.ok(plant.pieces.every(({ birth }) => plant.clock - birth >= stem.elongation_age), `${what}: it grows`);
+      if (species.reproduction && result.births + result.drops === 0) {
+        compareSeedAndFading(engine, plant, copy, seen, what);
+      }
       seen.rested++;
+      if (paidIntoSeed(engine, plant) > seedBefore) seen.paidSeed++;
       if (plant.index.flowers.length > 0) seen.withFlowers++;
       if (plant.index.flowers.length > 0 && plant.index.choices > 0) seen.withOptions++;
       if (plant.pieces.length > 0) seen.withPieces++;
@@ -344,7 +367,7 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
       const organs = [...plant.leaves, ...plant.flowers, ...plant.pieces];
       if (plant.pieces.some((piece) => organs.every(({ below }) => below !== piece))) seen.withBare++;
       if (result.drops > 0) seen.dropped++;
-      if (paidInto(engine, copy) === before) continue;
+      if (result.births === 0 && paidInto(engine, copy) === before) continue;
       seen.paid++;
       seen.bestRatio = Math.max(seen.bestRatio, ...engine.openProjects(copy).map(({ ratio }) => ratio));
     }

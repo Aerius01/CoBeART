@@ -23,14 +23,14 @@ import {
 
 /**
  * One possible placement of what an option builds, as its Project will keep it, the light by which placements of one
- * option are compared (what a leaf adds, or minus what a flower takes) and, for a stem piece, the action of the build
- * of its organ.
+ * option are compared (what a leaf adds, or minus what a flower takes), the blade its
+ * organ has there once it is kept and, for a stem piece, the action of the build of that organ.
  * @typedef {Pick<Project, 'symbols' | 'shoot' | 'organ' | 'enclosing_m' | 'piece'> &
- *   {light: number, builtFor: string | null}} Placement
+ *   {light: number, blade: Int32Array | null, builtFor: string | null}} Placement
  */
 
-/** Scratch: the blade of the placement in hand. */
-const candidate = new Int32Array(BLADE_STRIDE);
+/** Scratch: the blade of the placement in hand, handed to its option if that is kept. */
+let candidate = new Int32Array(BLADE_STRIDE);
 
 /**
  * @param {Plant} plant
@@ -38,29 +38,45 @@ const candidate = new Int32Array(BLADE_STRIDE);
  */
 export const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
 
-/** Fills in the light of `option` and keeps in `best` under `key` the better by light of it and what is there. */
-function keepBetter(species, around, place, best, key, option) {
+/**
+ * An option in the making: its `key` among those of its place's build, the kind of organ its first placement made, and
+ * the best placement so far, null while none was kept.
+ * @typedef {{key: string, kind: Project['kind'] | null, best: Placement | null}} Draft
+ */
+
+/** The draft of that key, which is added if it is new. A few at most, so that no map pays. */
+function draftOf(drafts, key) {
+  for (let i = 0; i < drafts.length; i++) if (drafts[i].key === key) return drafts[i];
+  const draft = { key, kind: null, best: null };
+  drafts.push(draft);
+  return draft;
+}
+
+/** Fills in the light of `option` and keeps in `draft` the better by light of it and what is there. */
+function keepBetter(species, around, place, draft, option) {
   placeOption(species, around, place, option, candidate, 0);
   option.light = option.organ.kind === 'L' ? addedLight(around, candidate, 0) : -takenLight(around, candidate, 0);
-  if (!best.has(key) || option.light > best.get(key).light) best.set(key, option);
+  const { best } = draft;
+  if (best !== null && option.light <= best.light) return;
+  option.blade = candidate;
+  candidate = best === null ? new Int32Array(BLADE_STRIDE) : best.blade;
+  draft.best = option;
 }
 
 const ORGAN_NAMES = { L: 'a leaf', F: 'a flower', T: 'a stem piece' };
 
 /**
- * One placement a build draws, its symbols checked. `name` says for an error what produced them. `kinds` holds under
- * `key` the kind of organ the build made first. Another one is refused: placements of different kinds cannot be
- * compared, and a flower beside a leaf would never be offered.
+ * One placement a build draws, its symbols checked. `name` says for an error what produced them. An organ of
+ * another kind than the first one of `draft` is refused: placements of different kinds cannot be compared, and a flower
+ * beside a leaf would never be offered.
  */
-function drawPlacement(species, build, draw, name, kinds, key) {
+function drawPlacement(species, build, draw, name, draft) {
   const symbols = build.produce(draw);
   checkSymbols(species, symbols, name);
   const organ = symbols.find(isOrgan);
-  const first = kinds.get(key);
-  if (first === undefined) {
-    kinds.set(key, organ.kind);
-  } else if (first !== organ.kind) {
-    throw new SpeciesError(species.name, name, `makes ${ORGAN_NAMES[first]} and ${ORGAN_NAMES[organ.kind]} in ` +
+  draft.kind ??= organ.kind;
+  if (draft.kind !== organ.kind) {
+    throw new SpeciesError(species.name, name, `makes ${ORGAN_NAMES[draft.kind]} and ${ORGAN_NAMES[organ.kind]} in ` +
       'different placements; give each kind a build of its own');
   }
   return { symbols, side: symbols.find((s) => s.kind === 'S'), organ };
@@ -75,19 +91,18 @@ function placesBehind(symbols, organ) {
 
 /**
  * Looks one organ ahead from a drawn stem piece: asks the places it brings what they would offer on it, draws
- * placements of every leaf and flower among that, and keeps in `best` the better one of each build of each place.
+ * placements of every leaf and flower among that, and keeps in `drafts` the better one of each build of each place.
  * Further pieces do not count.
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
  * @param {SpeciesSymbol} place that would build the piece
  * @param {() => number} draw
- * @param {Map<string, Placement>} best by place on the piece and build, changed in place
- * @param {Map<string, Project['kind']>} kinds that each of those builds makes, by the same keys, changed in place
+ * @param {Draft[]} drafts one for each place on the piece and build, changed in place
  * @param {ReturnType<typeof drawPlacement>} drawn the placement of the piece
  * @param {ShootSymbol} on the shoot of the piece
  * @param {number} newestRank of the leaves and flowers of that shoot; 0 for a new one
  */
-function lookAhead(species, around, place, draw, best, kinds, drawn, on, newestRank) {
+function lookAhead(species, around, place, draw, drafts, drawn, on, newestRank) {
   const { symbols, organ: produced } = drawn;
   // As if it stood already, full grown.
   const piece = { ...produced, birth: -Infinity, below: place.below, shoot: on };
@@ -97,14 +112,14 @@ function lookAhead(species, around, place, draw, best, kinds, drawn, on, newestR
     for (const build of Array.isArray(offer) ? offer : [offer]) {
       const name = `rules.${tip.kind} (${build.action})`;
       // The same place and build on every placement of the piece.
-      const key = JSON.stringify([position, tip.kind, build.action]);
+      const draft = draftOf(drafts, JSON.stringify([position, tip.kind, build.action]));
       for (let k = 0; k < species.decisions.candidates; k++) {
-        const { side, organ } = drawPlacement(species, build, draw, name, kinds, key);
+        const { side, organ } = drawPlacement(species, build, draw, name, draft);
         if (organ.kind === 'T') break;
         const option = {
-          symbols, shoot: side ?? on, organ, enclosing_m: 0, piece, light: 0, builtFor: build.action,
+          symbols, shoot: side ?? on, organ, enclosing_m: 0, piece, light: 0, blade: null, builtFor: build.action,
         };
-        keepBetter(species, around, place, best, key, option);
+        keepBetter(species, around, place, draft, option);
       }
     }
   }
@@ -117,36 +132,35 @@ function lookAhead(species, around, place, draw, best, kinds, drawn, on, newestR
  * @returns {Project[]}
  */
 function plan(plant, species, around, place, shoot, build, field) {
-  /** @type {Map<string, Placement>} */
-  const best = new Map();
-  /** @type {Map<string, Project['kind']>} */
-  const kinds = new Map();
+  /** Of the build itself: its only option, or the stem piece of all of them. @type {Draft} */
+  const own = { key: '', kind: null, best: null };
+  /** @type {Draft[]} */
+  const drafts = [own];
   // Made once, not per candidate: joining strings takes memory.
   const name = `${field} (${build.action})`;
   const draw = drawFrom(plant);
   let lengthensShoot = false;
   for (let k = 0; k < species.decisions.candidates; k++) {
-    const drawn = drawPlacement(species, build, draw, name, kinds, '');
+    const drawn = drawPlacement(species, build, draw, name, own);
     const { symbols, side, organ } = drawn;
     const on = side ?? shoot.symbol;
     if (organ.kind === 'T') {
       lengthensShoot ||= side === undefined;
-      lookAhead(species, around, place, draw, best, kinds, drawn, on, side ? 0 : newestRankOf(shoot));
+      lookAhead(species, around, place, draw, drafts, drawn, on, side ? 0 : newestRankOf(shoot));
       continue;
     }
     const enclosing_m = side || organ.kind === 'F' ? 0 :
       longestSheath(shoot.leaves, shoot.leaves.length, place.below);
-    const option = { symbols, shoot: on, organ, enclosing_m, piece: null, light: 0, builtFor: null };
-    // All placements of a build make the same kind: one option.
-    keepBetter(species, around, place, best, '', option);
+    const option = { symbols, shoot: on, organ, enclosing_m, piece: null, light: 0, blade: null, builtFor: null };
+    keepBetter(species, around, place, own, option);
   }
   if (lengthensShoot) checkEndsShoot(species, plant.symbols, place, name);
-  return Array.from(best.values(), (chosen) => openOption(plant, species, around, place, build, chosen));
+  return drafts.filter(({ best }) => best !== null).map(({ best }) => openOption(plant, species, place, build, best));
 }
 
 /** @returns {Project} that keeps `chosen`, in a slot of its own */
-function openOption(plant, species, around, place, { action }, chosen) {
-  const { symbols, shoot, organ, enclosing_m, piece, builtFor } = chosen;
+function openOption(plant, species, place, { action }, chosen) {
+  const { symbols, shoot, organ, enclosing_m, piece, blade, builtFor } = chosen;
   if (piece !== null) {
     plant.stemmed = true;
   } else if (organ.kind === 'F' && !plant.flowering) {
@@ -156,12 +170,11 @@ function openOption(plant, species, around, place, { action }, chosen) {
   }
   const cost = priceOf(species, piece ?? organ);
   const slot = takeSlot(plant, cost);
-  const project = {
+  plant.blades.set(blade, slot * BLADE_STRIDE);
+  return {
     action: piece === null ? action : `${action} for ${builtFor}`,
     kind: piece === null ? organ.kind : 'T', cost, slot, place, next: null, symbols, shoot, organ, enclosing_m, piece,
   };
-  placeOption(species, around, place, project, plant.blades, slot * BLADE_STRIDE);
-  return project;
 }
 
 /** The rank of the shoot's newest leaf or flower, 0 if it holds stem pieces only. */

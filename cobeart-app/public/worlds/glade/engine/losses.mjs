@@ -36,29 +36,29 @@ function retain(array, keeps) {
   array.length = count;
 }
 
-/** Whether one of `organs` began to fade at `last` or before. A loop, as most turns of a restless plant end here. */
-function anyFaded(organs, last) {
-  for (let k = 0; k < organs.length; k++) if (organs[k].fadeStart <= last) return true;
-  return false;
+/**
+ * Adds to `gone` those of `organs`, the leaves or the flowers of one shoot, that began to fade at `last` or before.
+ * They end from the oldest on, so none after a living one is read, as each lies elsewhere in memory.
+ */
+function addFaded(gone, organs, last) {
+  for (let k = 0; k < organs.length && !isAlive(organs[k]); k++) if (organs[k].fadeStart <= last) gone.push(organs[k]);
 }
 
-/** One for all plants without stem pieces that go. @type {ReadonlySet<Stem>} */
-const NO_PIECES = new Set();
-
 /**
- * The stem pieces that go now: they began to fade at `last` or before, and so did all that stood on them, which would
- * drop to the ground without them. `remains` tells which leaves and flowers stay.
+ * Adds to `gone`, which holds the leaves and flowers that go now, the stem pieces that do: they began to fade at `last`
+ * or before, and so did all that stood on them, which would drop to the ground without them. Returns whether any piece
+ * has faded, also one that still has to bear something.
  */
-function loosePieces({ pieces, leaves, flowers }, last, remains) {
-  const bearing = new Set([...leaves, ...flowers].filter(remains).map(({ below }) => below));
-  const loose = new Set();
+function addLoosePieces(gone, { pieces, leaves, flowers }, last) {
+  if (!pieces.some(({ fadeStart }) => fadeStart <= last)) return false;
+  const bearing = new Set([...leaves, ...flowers].filter((organ) => !gone.includes(organ)).map(({ below }) => below));
   // From the ends inwards: a piece comes after the one it stands on.
   for (let k = pieces.length - 1; k >= 0; k--) {
     const piece = pieces[k];
-    if (piece.fadeStart <= last && !bearing.has(piece)) loose.add(piece);
+    if (piece.fadeStart <= last && !bearing.has(piece)) gone.push(piece);
     else bearing.add(piece.below);
   }
-  return loose;
+  return true;
 }
 
 /**
@@ -67,48 +67,49 @@ function loosePieces({ pieces, leaves, flowers }, last, remains) {
  * @param {Species} species
  */
 export function removeFaded(plant, species) {
+  const { shoots, flowering, stemmed } = plant;
   const lastLeaf = plant.time - species.organs.leaf.fade_s + TIME_TOLERANCE;
-  const lastFlower = plant.flowering ? plant.time - flowerOf(species).fade_s + TIME_TOLERANCE : -Infinity;
-  const lastPiece = plant.stemmed ? plant.time - stemOf(species).fade_s + TIME_TOLERANCE : -Infinity;
-  const piecesFaded = plant.stemmed && anyFaded(plant.pieces, lastPiece);
-  if (!piecesFaded && !anyFaded(plant.leaves, lastLeaf) &&
-      !(plant.flowering && anyFaded(plant.flowers, lastFlower))) return;
-  let loose = NO_PIECES;
-  const remains = (symbol) => {
-    if (symbol.kind === 'L') return !(symbol.fadeStart <= lastLeaf);
-    if (symbol.kind === 'F') return !(symbol.fadeStart <= lastFlower);
-    return !(symbol.kind === 'T' && loose.has(symbol));
-  };
-  if (piecesFaded) loose = loosePieces(plant, lastPiece, remains);
+  const lastFlower = flowering ? plant.time - flowerOf(species).fade_s + TIME_TOLERANCE : -Infinity;
+  const gone = [];
+  for (let s = 0; s < shoots.length; s++) {
+    addFaded(gone, shoots[s].leaves, lastLeaf);
+    if (flowering) addFaded(gone, shoots[s].flowers, lastFlower);
+  }
+  const organs = gone.length;
+  const piecesFaded = stemmed && addLoosePieces(gone, plant, plant.time - stemOf(species).fade_s + TIME_TOLERANCE);
+  if (gone.length === 0 && !piecesFaded) return;
+  const goes = (symbol) => gone.includes(symbol);
+  const remains = (symbol) => !gone.includes(symbol);
   retain(plant.symbols, remains);
-  if (loose.size > 0 || plant.shoots.some(({ leaves, flowers, others, pieceCount }) =>
-    others.length === 0 && pieceCount === 0 && !leaves.some(remains) && !flowers.some(remains))) {
+  if (gone.length > organs || shoots.some(({ leaves, flowers, others, pieceCount }) =>
+    others.length === 0 && pieceCount === 0 && leaves.every(goes) && flowers.every(goes))) {
     rewrite(plant, dropEmptyShoots(plant.symbols));
     plant.gone = plant.leaves.length + plant.flowers.length + plant.pieces.length === 0;
     return;
   }
-  for (const { leaves, flowers } of plant.shoots) {
+  for (const { leaves, flowers } of shoots) {
     retain(leaves, remains);
     if (flowers.length > 0) retain(flowers, remains);
   }
   retain(plant.leaves, remains);
-  if (plant.flowering) retain(plant.flowers, remains);
+  if (flowering) retain(plant.flowers, remains);
   // On stem pieces a place can outlive the newest leaf or flower of its shoot, whose rank its rule sees.
-  if (plant.index.appended || plant.stemmed) indexPlant(plant);
+  if (plant.index.appended || stemmed) indexPlant(plant);
   plant.poseStale = true;
 }
 
 /**
- * Advances what happens to `organs` by time alone: the wilting of the dropped ones and what the last step changed.
+ * Advances what happens to `organs` by time alone: the wilting of the dropped ones and what the last step changed. They
+ * wilt and end from the oldest on, so none after the oldest living one is read.
  * @param {Plant} plant changed in place
- * @param {readonly (Leaf | Flower)[]} organs of the plant
+ * @param {readonly (Leaf | Flower)[]} organs the leaves or the flowers of one shoot
  * @param {number} dt s
  */
 export function ageOrgans(plant, organs, dt) {
   for (const organ of organs) {
     if (organ.prevHealth !== organ.health || organ.dropped === JUST_DROPPED) plant.healthStale = true;
     organ.prevHealth = organ.health;
-    if (isAlive(organ)) continue;
+    if (isAlive(organ)) return;
     plant.restless = true;
     if (organ.dropped === NOT_DROPPED) continue;
     if (organ.dropped === JUST_DROPPED) organ.dropped = DROPPED_BEFORE;
@@ -335,13 +336,16 @@ export function dropOrgans(plant, species, around, prices, books) {
  * @returns {boolean} whether any went, after which the projects must be valued again
  */
 export function dropPieces(plant, species, prices, books) {
-  const living = plant.pieces.filter(isAlive);
-  const bearing = new Set([...plant.index.leaves, ...plant.index.flowers, ...living].map(({ below }) => below));
+  const { pieces, index: { leaves, flowers } } = plant;
+  const bearing = new Set();
+  for (const { below } of leaves) bearing.add(below);
+  for (const { below } of flowers) bearing.add(below);
+  for (const piece of pieces) if (isAlive(piece)) bearing.add(piece.below);
   const { perEnergy } = presentValues(prices, 0);
   const removed = [];
   let drops = 0;
-  for (const piece of living) {
-    if (bearing.has(piece)) continue;
+  for (const piece of pieces) {
+    if (!isAlive(piece) || bearing.has(piece)) continue;
     const keeping = prospectOf(plant, species, piece, prices) - perEnergy * stemOf(species).upkeep * piece.size;
     if (keeping >= returnOf(plant, species, paidFor(piece)) * prices.energy.value) continue;
     piece.death = plant.time;

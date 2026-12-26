@@ -309,7 +309,8 @@ export function invest(plant, dt) {
     values[o + PAID] = values[o + SIZE];
     finished.push(target);
   }
-  if (settled) indexPlant(plant);
+  // An organ among the finished ones makes a new string, which refills the index.
+  if (settled && finished.every((target) => target.place === undefined)) indexPlant(plant);
   return finished;
 }
 

@@ -399,8 +399,10 @@ export function stepPlant(plant, species, around, dt) {
   if (plant.restless) {
     // Stem pieces that were dropped or whose plant is dead fade, also once no leaf or flower is left.
     plant.restless = plant.stemmed && !plant.pieces.every(isAlive);
-    ageOrgans(plant, plant.leaves, dt);
-    if (plant.flowering) ageOrgans(plant, plant.flowers, dt);
+    for (const { leaves, flowers } of plant.shoots) {
+      ageOrgans(plant, leaves, dt);
+      if (plant.flowering) ageOrgans(plant, flowers, dt);
+    }
   }
   if (plant.dead) {
     books.waterLost = around.water;

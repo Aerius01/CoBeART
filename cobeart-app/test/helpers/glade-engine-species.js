@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const loadEngine = async () => ({
   ...await import('../../public/worlds/glade/engine/species.mjs'),
   ...await import('../../public/worlds/glade/engine/plant.mjs'),
+  ...await import('../../public/worlds/glade/engine/needs.mjs'),
   ...await import('../../public/worlds/glade/engine/projects.mjs'),
   ...await import('../../public/worlds/glade/engine/roots.mjs'),
   ...await import('../../public/worlds/glade/engine/seeds.mjs'),

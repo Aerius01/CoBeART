@@ -8,6 +8,7 @@ const loadSim = async () => ({
   ...await import('../../public/worlds/glade/params.mjs'),
   ...await import('../../public/worlds/glade/species/grass.mjs'),
   ...await import('../../public/worlds/glade/engine/plant.mjs'),
+  ...await import('../../public/worlds/glade/engine/needs.mjs'),
   ...await import('../../public/worlds/glade/engine/seeds.mjs'),
   ...await import('../../public/worlds/glade/engine/projects.mjs'),
   ...await import('../../public/worlds/glade/sim/state.mjs'),

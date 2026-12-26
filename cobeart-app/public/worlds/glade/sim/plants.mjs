@@ -1,7 +1,8 @@
 // Glade plants: feeding, engine steps and removal (BRIEF.md sections 3, 4). Operators change the state they are
 // handed in place.
 import { createOwnIndex } from '../engine/light.mjs';
-import { demand, stepPlant } from '../engine/plant.mjs';
+import { demand } from '../engine/needs.mjs';
+import { stepPlant } from '../engine/plant.mjs';
 import { reachOf, uptakeOf } from '../engine/roots.mjs';
 import { PLAIN_KEYS, TYPED_KEYS, bilinear, cellArea, cellOf, createBilinear } from './state.mjs';
 

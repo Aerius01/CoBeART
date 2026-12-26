@@ -3,7 +3,8 @@
 // nothing is sown from it. Pure module apart from the plants it steps in place.
 
 import { addCanopy, createLightMap, createOwnIndex } from '../engine/light.mjs';
-import { createPlant, demand, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
+import { demand } from '../engine/needs.mjs';
+import { createPlant, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
 import { poseLeaves, writePoseClock } from '../engine/pose.mjs';
 import { PLANT_CLOCK, PLANT_FLOATS } from '../render/organ/leaf-layout.mjs';
 import { openProjects } from '../engine/projects.mjs';

@@ -382,3 +382,18 @@ Built on `gf-1-organs` from `5b4e25c`: 1.1 `925c649`, 1.2 `3e57577`, 1.3 `d4f0bd
   - A function that outgrows V8's inlining limit (460 bytecodes) costs the grass about 1%; `indexShoots` is past it.
   - Test species at one phyllochron hide faults: the worst defect showed at 0.16 s and above 1 s only.
 - **Fixer models:** Jev said Opus for all five fix briefs. Sonnet did two of them well (the last-leaf fix, later withdrawn; round 1), Opus the others, one of which was stopped when the design changed.
+
+### Phase 2: The flowering plant's life (2026-12-27)
+
+Built on `gf-2-life` from `aa395f0`, one commit or more per package, and fixes of the reviews `78e94cf`, `2254152`, `19cf3e9`, `f2541e0`, `6184545`, `1611918`, `b97b31c` and `a667e2d`. The next phase starts from the head of `main` after the merge.
+
+- **Results:** the Virginia stock lives in the simulation and on the plant page. Means of 40 lone plants, standing and walking: 4.5 and 4.3 stems, 12.3 and 12.8 flowers, 3.7 and 4.5 flowers per blooming stem. The grass is bit for bit the same (`fbcf5280e89a38f9`, 46 runs); 495 tests; fitness 0 violations. Step, mean and slowest 5 s, single runs: grass standing 3.5 and 4.1 ms, stock standing 3.0 and 7.8 (80 s), stock walking 8.1 and 11.1.
+- **The user's judgement:** the structure "looks great" (after GF38, on the build of 2.7). GF24 stays; pruning is in "Deferred".
+- **Modules new or changed in role:** `engine/fading.mjs` (what time does to lost organs), `serving.mjs` (order by worth), `reproduction.mjs` (need and worth of flowers), `usual.mjs`, `species/values.mjs` (value tables and checks of all species). `reproduces(species)` marks every branch that Phase 5 takes out.
+- **Reviews:** correctness 2 rounds (1 defect, then none), structure (all 8 proposals taken), optimization (5 of 7 taken, about 3% of a step for walking stock), final correctness (1 rare defect, fixed).
+- **Lessons:**
+  - Look at photos of the real plant before settling a structure: the first one was built from a guess and redone.
+  - Presets hide differences in growth. Compare the stock over random values too (15 random settings showed one that the presets did not).
+  - Breaking lines one by one found four rules without a test that reading the tests had not.
+- **Fixer models:** two briefs went through Jev, both `judge` (substance 0.00 and 0.08, reach about 0.6). Own choice Sonnet for both, both right the first time. The other fixes: Sonnet for values and speed, Opus for the engine-wide refactor, all without a second round.
+- **For Phase 4:** walking stock is at its speed limit alone. Its cost is spread evenly and 84% of its turns are full decisions, so more speed needs fewer decisions, not cheaper ones; letting plants rest a little more often did not help. The page and the bench each keep a list of species; the world needs one, in `species/`.

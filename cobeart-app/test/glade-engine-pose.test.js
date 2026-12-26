@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const clump = require('../public/worlds/glade/dev/organ/clump.json');
 const {
-  SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves,
+  SEEDS, DT, L, loadEngine, makeSpecies, makeFlowering, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves,
   checkEveryStep, liveThrough,
 } = require('./helpers/glade-engine-species.js');
 const { posedLeaves, referenceLeaves, shaderLeaf } = require('./helpers/glade-leaf-records.js');
@@ -130,6 +130,26 @@ test('over whole lives in both presets the records give what the CPU posed at ev
         if (plant.gone) break;
       }
       seen.gone += plant.gone;
+    }
+  }
+  assert.ok(Object.values(seen).every((n) => n >= 24), JSON.stringify(seen));
+});
+
+test('the records of shoots that also hold flowers have their leaves only, leaning by leaves and flowers', async () => {
+  const engine = await loadEngine();
+  const seen = { onlyFlowersLive: 0, flowersWilt: 0, flowersFade: 0 };
+  for (const seed of SEEDS) {
+    const species = makeFlowering({}, { worth: seed % 2 ? 2.5 : 6 });
+    const plant = engine.createPlant(species, seed);
+    let k = 0;
+    for (const _ of liveThrough(engine, plant, species, createBed(engine, species))) {
+      assert.equal(engine.leafCount(plant), allLeaves(plant).length);
+      assert.ok(plant.leaves.every(({ kind }) => kind === 'L'));
+      checkAgainstReference(engine, plant, species, `seed ${seed} step ${k++}`);
+      seen.onlyFlowersLive += plant.shoots.some(({ leaves, flowers }) => leaves.length > 0 &&
+        !leaves.some(engine.isAlive) && flowers.some(engine.isAlive));
+      seen.flowersWilt += plant.flowers.some((flower) => flower.health < 1 && engine.isAlive(flower));
+      seen.flowersFade += plant.flowers.some((flower) => flower.fadeStart < plant.time);
     }
   }
   assert.ok(Object.values(seen).every((n) => n >= 24), JSON.stringify(seen));

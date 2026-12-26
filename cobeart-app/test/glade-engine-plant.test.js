@@ -2,8 +2,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep, forgetRest, decidedIn,
+  SEEDS, DT, L, loadEngine, makeSpecies, makeFlowering, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step,
+  feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, expectedPrices, close, held, checkBooks, liveThrough,
+  checkEveryStep, forgetRest, decidedIn, seededRandom,
 } = require('./helpers/glade-engine-species.js');
 const { posedLeaves } = require('./helpers/glade-leaf-records.js');
 
@@ -17,15 +18,6 @@ const BUD = { kind: 'B', rank: -2, azimuth: 0 };
 /** A plant of `species` on its own bed. */
 function sow(engine, species, seed = 1) {
   return { plant: engine.createPlant(species, seed), bed: createBed(engine, species) };
-}
-
-/** A seeded generator of numbers in [0, 1). */
-function seededRandom(seed) {
-  let a = seed;
-  return () => {
-    a = (Math.imul(a, 1664525) + 1013904223) >>> 0;
-    return a / 2 ** 32;
-  };
 }
 
 /** A full-grown blade of a neighbour up to 250 mm from (x, y), outside the arena too. */
@@ -95,15 +87,15 @@ function rebuiltShoots(symbols) {
     if (symbol.kind === 'S') {
       // A top-level S has no bracket to close it, so it replaces whatever was open.
       if (symbols[i - 1]?.kind !== '[') open.length = 0;
-      shoots.push({ symbol, leaves: [], others: [] });
+      shoots.push({ symbol, leaves: [], flowers: [], others: [] });
       open.push(shoots.at(-1));
     } else if (symbol.kind === ']') {
       open.pop();
     } else if (symbol.kind !== '[') {
-      open.at(-1)[symbol.kind === 'L' ? 'leaves' : 'others'].push(symbol);
+      open.at(-1)[{ L: 'leaves', F: 'flowers' }[symbol.kind] ?? 'others'].push(symbol);
     }
   });
-  for (const shoot of shoots) shoot.leaves.sort((a, b) => a.seq - b.seq);
+  for (const shoot of shoots) for (const key of ['leaves', 'flowers']) shoot[key].sort((a, b) => a.seq - b.seq);
   return shoots;
 }
 
@@ -125,7 +117,7 @@ test('indexShoots refills the shoots it is given, however many they held', async
 
 test('after every step of whole lives shoots, leaves and index are what the string gives', async () => {
   const engine = await loadEngine();
-  checkEveryStep(engine, (plant, what) => {
+  const check = (plant, what) => {
     const shoots = rebuiltShoots(plant.symbols);
     assert.equal(plant.shoots.length, shoots.length, `${what}: shoots`);
     shoots.forEach(({ symbol, leaves, others }, k) => {
@@ -135,26 +127,48 @@ test('after every step of whole lives shoots, leaves and index are what the stri
     });
     sameItems(plant.leaves, shoots.flatMap(({ leaves }) => leaves), `${what}: leaves`);
 
+    sameItems(plant.flowers, shoots.flatMap(({ flowers }) => flowers), `${what}: flowers`);
+
     const { index } = plant;
-    const living = shoots.map(({ leaves }) => leaves.filter((leaf) => leaf.death === null)).filter((l) => l.length > 0);
+    const isAlive = (organ) => organ.death === null;
+    const livingShoots = shoots.map(({ leaves, flowers }) => [leaves.filter(isAlive), flowers.filter(isAlive)])
+      .filter(([l, f]) => l.length + f.length > 0);
+    const living = livingShoots.map(([l]) => l);
+    const livingFlowers = livingShoots.map(([, f]) => f);
     const leaves = living.flat();
     sameItems(index.leaves, leaves, `${what}: living leaves`);
     assert.deepEqual(index.slots, leaves.map((leaf) => leaf.slot), `${what}: slots`);
-    assert.deepEqual(index.starts, [...living.map((l) => leaves.indexOf(l[0])), leaves.length], `${what}: starts`);
-    assert.deepEqual(index.youngest, [...leaves.keys()].sort((a, b) => leaves[b].seq - leaves[a].seq),
+    const flowers = livingFlowers.flat();
+    sameItems(index.flowers, flowers, `${what}: living flowers`);
+    assert.deepEqual(index.flowerSlots, flowers.map((flower) => flower.slot), `${what}: flower slots`);
+    const startsOf = (lists) => [0, ...lists.map((_, s) => lists.slice(0, s + 1).flat().length)];
+    assert.deepEqual(index.starts, startsOf(living), `${what}: starts`);
+    if (plant.flowering) assert.deepEqual(index.flowerStarts, startsOf(livingFlowers), `${what}: flower starts`);
+    const organs = [...leaves, ...flowers];
+    assert.deepEqual(index.youngest, [...organs.keys()].sort((a, b) => organs[b].seq - organs[a].seq),
       `${what}: youngest`);
+    const sum = (list) => list.reduce((total, { size }) => total + size, 0);
+    close(index.leafArea, sum(leaves), `${what}: leaf area`);
+    close(index.flowerSize, sum(flowers), `${what}: flower size`);
 
     const others = plant.shoots.flatMap((shoot) => shoot.others.map((symbol) => ({ symbol, shoot })));
     const places = others.filter(({ symbol }) => symbol.project).map(({ symbol }) => symbol);
-    assert.equal(index.places.length, places.length, `${what}: places`);
-    assert.deepEqual(new Set(index.places), new Set(places), `${what}: places`);
-    // Plants pay in this order; only places added since the lists were built stand out of it.
-    if (!index.appended) sameItems(index.places, places, `${what}: order of places`);
-    assert.deepEqual(index.projectSlots, index.places.map((symbol) => symbol.project.slot), `${what}: project slots`);
+    const options = places.flatMap(optionsOf);
+    for (const [key, kind] of [['projects', 'L'], ['flowerProjects', 'F']]) {
+      const expected = options.filter(({ organ }) => organ.kind === kind);
+      assert.equal(index[key].length, expected.length, `${what}: ${key}`);
+      assert.deepEqual(new Set(index[key]), new Set(expected), `${what}: ${key}`);
+      // Plants pay in this order; only places added since the lists were built stand out of it.
+      if (!index.appended) sameItems(index[key], expected, `${what}: order of ${key}`);
+    }
+    assert.equal(index.choices, places.filter((place) => optionsOf(place).length > 1).length, `${what}: choices`);
+    assert.deepEqual(index.projectSlots, index.projects.map(({ slot }) => slot), `${what}: project slots`);
     const idle = others.filter(({ symbol }) => !symbol.project);
     sameItems(index.idle.map(({ symbol }) => symbol), idle.map(({ symbol }) => symbol), `${what}: idle places`);
     sameItems(index.idle.map(({ shoot }) => shoot), idle.map(({ shoot }) => shoot), `${what}: idle shoots`);
-  });
+  };
+  checkEveryStep(engine, check);
+  checkEveryStep(engine, check, makeFlowering({}, { worth: 2.5 }));
 });
 
 test('a fully lit leaf at rest earns, uses and costs what the species says', async () => {
@@ -462,7 +476,7 @@ test('a leaf takes at least a phyllochron to build, and a paused project keeps w
   assert.equal(births, 1);
   assert.equal(apex.project, project, 'the same project was finished');
   const leaf = allLeaves(plant)[1];
-  assert.equal(leaf.azimuth, project.leaf.azimuth);
+  assert.equal(leaf.azimuth, project.organ.azimuth);
   assert.equal(engine.plantString(plant), 'S0 L1 L2 B2 A3');
 });
 
@@ -637,7 +651,7 @@ function rebuildLight(engine, plant, species, place) {
 /** Energy paid per open project, to be taken before a step. */
 const paidParts = (engine, plant) => {
   const shown = engine.openProjects(plant);
-  return new Map(plant.index.places.map(({ project }, i) => [project, shown[i].paid]));
+  return new Map(plant.index.projects.map((project, i) => [project, shown[i].paid]));
 };
 
 /**
@@ -652,11 +666,11 @@ function checkProjects(engine, plant, species, place, paidBefore, what) {
   const full = engine.fullLeafArea(place.mmPerModelMetre);
   const shown = engine.openProjects(plant);
   const worthy = [];
-  plant.index.places.forEach(({ project }, i) => {
+  plant.index.projects.forEach((project, i) => {
     const { cost, light, ratio } = shown[i];
     const paid = paidBefore.get(project) ?? 0;
     const blade = new Int32Array(engine.BLADE_STRIDE);
-    engine.placeBlade(map, place, project.shoot, project.leaf, 3, project.enclosing_m, blade, 0);
+    engine.placeBlade(map, place, project.shoot, project.organ, 3, project.enclosing_m, blade, 0);
     const expected = addedLight(engine, map, full, blades, blade);
     // It takes a phyllochron to pay in full, and then until the leaf has unfolded.
     const delay = ((cost - paid) / cost + reference.elongation_age) * phyllochron;
@@ -919,14 +933,14 @@ test('places added while a dead leaf fades return to string order once it is rem
   half(species);
   assert.equal(half(species).deaths, 1);
   half(later);
-  const kinds = () => plant.index.places.map(({ kind }) => kind);
+  const kinds = () => plant.index.projects.map(({ place }) => place.kind);
   assert.deepEqual(kinds(), ['A', 'X']);
   half(later);
   assert.equal(engine.leafCount(plant), 2);
   half(later);
   assert.equal(engine.leafCount(plant), 1);
   const places = plant.symbols.filter((symbol) => symbol.project);
-  sameItems(plant.index.places, places, `order of places: ${kinds()}`);
+  sameItems(plant.index.projects, places.map(({ project }) => project), `order of places: ${kinds()}`);
   assert.deepEqual(plant.index.projectSlots, places.map((symbol) => symbol.project.slot));
 });
 
@@ -1018,23 +1032,6 @@ test('symbols after an emptied shoot stay with their own shoot, and its side sho
   assert.deepEqual(plant.shoots.map((s) => [s.symbol.order, s.symbol.base[0], s.leaves.length, s.others.length]),
     [[0, 0, 1, 1], [2, 0.02, 1, 1]]);
 });
-
-/**
- * Throws unless every slot is held by one living leaf or open project, the root's and the seed's included, or is free.
- * Returns the number of slots.
- */
-function checkSlots(engine, plant, what) {
-  const count = plant.blades.length / engine.BLADE_STRIDE;
-  const used = [
-    ...livingLeaves(plant).map((leaf) => leaf.slot),
-    ...plant.symbols.filter((s) => s.project).map((s) => s.project.slot),
-    ...[plant.root, plant.seed].flatMap((own) => (own === null ? [] : [own.slot])),
-    ...plant.freeSlots,
-  ];
-  assert.equal(used.length, count, `${what}: ${used.length} uses of ${count} slots`);
-  assert.equal(new Set(used).size, count, `${what}: a slot is used twice`);
-  return count;
-}
 
 test('string and slots stay bounded over ten minutes of alternating feeding and shortage', async () => {
   const engine = await loadEngine();

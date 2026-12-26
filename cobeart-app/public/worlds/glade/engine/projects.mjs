@@ -1,21 +1,23 @@
-// A plant's projects (GM10 to GM12): where each idle place puts its next organ, what that and the plant's own projects
-// (its root and its seed, roots.mjs and seeds.mjs) are worth now, and the paying. plant.mjs builds what is finished and
-// gives up what is lost.
+// A plant's projects (GM10 to GM12, GF25): what each idle place could build next and where, what that and the plant's
+// own projects (its root and its seed, roots.mjs and seeds.mjs) are worth now, and the paying. plant.mjs builds what is
+// finished and gives up what is lost.
 // Pure module apart from the plant it changes.
 
 import { nextFloat } from '../sim/rng.mjs';
 import { MATURE_AGE } from './blade.mjs';
-import { payProjects, presentValues, projectReturn, yieldWorth } from './economy.mjs';
+import { flowerWorth, payProjects, presentValues, projectReturn, yieldWorth } from './economy.mjs';
 import { BLADE_STRIDE, caughtArea, fullLeafArea, placeBlade, takenFromOwn } from './light.mjs';
-import { addPlace } from './plant-index.mjs';
+import { addPlace, indexOrgans, indexPlant } from './plant-index.mjs';
 import { ROOT_PHYLLOCHRONS, rootWorth, startRoot } from './roots.mjs';
 import { hasRipeSeed, startSeed } from './seeds.mjs';
 import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, closeProject, takeSlot } from './slots.mjs';
 import { longestSheath } from './string.mjs';
-import { SpeciesError, checkBuild, checkSymbols } from './species.mjs';
+import { SpeciesError, checkBuild, checkOptions, checkSymbols, flowerOf, isOrgan } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
+/** @typedef {import('./species.mjs').Build} Build */
+/** @typedef {import('./species.mjs').Project} Project */
 /** @typedef {import('./string.mjs').Shoot} Shoot */
 /** @typedef {import('./economy.mjs').Prices} Prices */
 /** @typedef {import('./plant.mjs').Plant} Plant */
@@ -27,7 +29,7 @@ export const SHARE_TOLERANCE = 1e-9;
 /**
  * What `invest` reads of a valued project: a payable offer, where its numbers lie, and what to build of it.
  * @typedef {import('./economy.mjs').Offer & {slot: number,
- *   target: SpeciesSymbol | import('./slots.mjs').PlantProject}} PlantOffer
+ *   target: Project | import('./slots.mjs').PlantProject}} PlantOffer
  */
 
 /**
@@ -37,8 +39,8 @@ export const SHARE_TOLERANCE = 1e-9;
  * @property {number} cost energy
  * @property {number} paid energy; paid / cost is the share done
  * @property {number} ratio return as of the plant's last step: worth over the price of what was left to pay. Only a
- *   project above 1 is paid; for the others of a place this is an upper bound, as `light` is. 0 for a ripe seed, which
- *   has nothing left to pay.
+ *   project above 1 is paid, and of a place's options only the best; for a leaf at or below 1 this is an upper bound,
+ *   as `light` is. 0 for a ripe seed, which has nothing left to pay.
  * @property {number | null} light what its leaf would catch, in fully lit full-size leaves, less what it would take
  *   from the plant's own leaves. That part is left out where the project is not worth paying even without it. Null for
  *   a project without a leaf, whose `ratio` is exact.
@@ -47,7 +49,7 @@ export const SHARE_TOLERANCE = 1e-9;
 // Scratch, which carries nothing from one call to the next.
 let candidate = new Int32Array(BLADE_STRIDE);
 let bestCandidate = new Int32Array(BLADE_STRIDE);
-/** One PlantOffer per project; the first `offered` of them are the offers of the last valuation. */
+/** One PlantOffer per project, taken in turn by each valuation, which leaves in `offers` what may be paid. */
 const offerPool = [];
 const offers = [];
 let offered = 0;
@@ -62,8 +64,12 @@ export const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
 const addedLight = ({ map, own, place }, blades, at) =>
   (caughtArea(map, blades, at, false) - takenFromOwn(own, map, blades, at)) / fullLeafArea(place.mmPerModelMetre);
 
-/** Draws the placements a place compares and starts its project with the best one, which it keeps (GM12). */
-function plan(plant, species, around, shoot, build, field) {
+/**
+ * Opens a project for `build` at a place, its last option so far. It keeps the best of the placements it compares
+ * (GM12), of which a flower draws only one, as nothing tells them apart.
+ * @returns {Project}
+ */
+function plan(plant, species, around, place, shoot, build, field) {
   let best = null;
   let bestLight = -Infinity;
   // Made once, not per candidate: joining strings takes memory.
@@ -73,32 +79,63 @@ function plan(plant, species, around, shoot, build, field) {
     const symbols = build.produce(draw);
     checkSymbols(species, symbols, name);
     const side = symbols.find((s) => s.kind === 'S');
-    const leaf = symbols.find((s) => s.kind === 'L');
+    const organ = symbols.find(isOrgan);
     const on = side ?? shoot.symbol;
+    if (organ.kind === 'F') {
+      const cost = flowerOf(species).cost * organ.size;
+      if (!plant.flowering) {
+        plant.flowering = true;
+        // Its index knows nothing of flowers yet.
+        indexOrgans(plant);
+      }
+      return {
+        action: build.action, kind: 'F', cost, slot: takeSlot(plant, cost), place, next: null, symbols, shoot: on,
+        organ, enclosing_m: 0,
+      };
+    }
     const enclosing_m = side ? 0 : longestSheath(shoot.leaves, shoot.leaves.length);
-    placeBlade(around.map, around.place, on, leaf, MATURE_AGE, enclosing_m, candidate, 0);
+    placeBlade(around.map, around.place, on, organ, MATURE_AGE, enclosing_m, candidate, 0);
     const light = addedLight(around, candidate, 0);
     if (light <= bestLight) continue;
-    best = { symbols, shoot: on, leaf, enclosing_m };
+    best = { symbols, shoot: on, organ, enclosing_m };
     bestLight = light;
     [candidate, bestCandidate] = [bestCandidate, candidate];
   }
-  const cost = best.leaf.size;
+  const cost = best.organ.size;
   const slot = takeSlot(plant, cost);
   plant.blades.set(bestCandidate, slot * BLADE_STRIDE);
-  return { action: build.action, cost, slot, ...best };
+  return { action: build.action, kind: 'L', cost, slot, place, next: null, ...best };
 }
 
-/** What a place offers now, or null. */
+/** The rank of the shoot's newest leaf or flower. */
+function newestRankOf({ leaves, flowers }) {
+  if (flowers.length === 0) return leaves[leaves.length - 1].rank;
+  const flower = flowers[flowers.length - 1];
+  return (leaves.length > 0 && leaves[leaves.length - 1].seq > flower.seq ? leaves[leaves.length - 1] : flower).rank;
+}
+
+/** What a place offers now: a build, several or null. */
 function offerOf(species, symbol, shoot) {
   const field = `rules.${symbol.kind}`;
   if (!Object.hasOwn(species.rules, symbol.kind)) {
     throw new SpeciesError(species.name, field, 'is missing; the plant holds a symbol of this kind');
   }
-  const newestRank = shoot.leaves[shoot.leaves.length - 1].rank;
-  const build = species.rules[symbol.kind](symbol, { species, shoot: shoot.symbol, newestRank });
-  if (build !== null) checkBuild(species, build, field);
-  return build;
+  const offer = species.rules[symbol.kind](symbol, { species, shoot: shoot.symbol, newestRank: newestRankOf(shoot) });
+  if (Array.isArray(offer)) checkOptions(species, offer, field);
+  else if (offer !== null) checkBuild(species, offer, field);
+  return offer;
+}
+
+/** Opens a project for each build a place offers. */
+function openPlace(plant, species, around, place, shoot, offer) {
+  const field = `rules.${place.kind}`;
+  if (!Array.isArray(offer)) {
+    place.project = plan(plant, species, around, place, shoot, offer, field);
+    return;
+  }
+  const options = offer.map((build) => plan(plant, species, around, place, shoot, build, field));
+  for (let i = 0; i < options.length - 1; i++) options[i].next = options[i + 1];
+  [place.project] = options;
 }
 
 /** An offer for the project in `slot`, which takes at least `build_s` to pay. Its ratio is left to the caller. */
@@ -124,9 +161,9 @@ function offerOwn({ values }, project, build_s, worthAfter, prices) {
 }
 
 /**
- * Opens the root project and the seed if none is, gives an unpaid one its present cost, and starts a project at every
- * idle place that offers one. Until the string or the species changes, the other places refuse: a leaf that only ends
- * or goes changes nothing a rule sees, as leaves end from the oldest on.
+ * Opens the root project and the seed if none is, gives an unpaid one its present cost, and starts the projects of
+ * every idle place that offers some. Until the string or the species changes, the other places refuse: a leaf or
+ * flower that only ends or goes changes nothing a rule sees, as they end from the oldest on.
  * @param {Plant} plant changed in place
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
@@ -140,16 +177,55 @@ export function startProjects(plant, species, around) {
   let waiting = 0;
   for (let i = 0; i < idle.length; i++) {
     const { symbol, shoot } = idle[i];
-    const build = offerOf(species, symbol, shoot);
-    if (build === null) {
+    const offer = offerOf(species, symbol, shoot);
+    if (offer === null) {
       idle[waiting++] = idle[i];
       continue;
     }
-    symbol.project = plan(plant, species, around, shoot, build, `rules.${symbol.kind}`);
+    openPlace(plant, species, around, symbol, shoot, offer);
     addPlace(index, symbol);
   }
   idle.length = waiting;
   index.refusedBy = species;
+}
+
+/** Whether the project is one of several options its place still has open. */
+const isUndecided = ({ place }) => place !== undefined && place.project.next !== null;
+
+/** The option of `place` with the best return, the first of equal ones. */
+function bestOption(values, { project: first }) {
+  let best = first;
+  for (let option = first.next; option !== null; option = option.next) {
+    if (values[option.slot * VALUE_STRIDE + RATIO] > values[best.slot * VALUE_STRIDE + RATIO]) best = option;
+  }
+  return best;
+}
+
+/** Takes from the offers every option that is not the best of its place (GF25). */
+function keepBestOptions(values) {
+  let kept = 0;
+  for (let i = 0; i < offered; i++) {
+    const { target } = offers[i];
+    if (!isUndecided(target) || bestOption(values, target.place) === target) offers[kept++] = offers[i];
+  }
+  offered = kept;
+}
+
+/** Offers the flowers places could build. Returns whether any is worth paying. */
+function offerFlowers({ values, index: { flowerProjects } }, species, prices) {
+  let worthy = false;
+  for (const project of flowerProjects) {
+    const flower = flowerOf(species);
+    const { slot, organ: { size } } = project;
+    const o = slot * VALUE_STRIDE;
+    if (values[o + PAID] === 0) values[o + SIZE] = project.cost = flower.cost * size;
+    const offer = addOffer(values, slot, project, species.phyllochron_s);
+    const worth = flowerWorth(presentValues(prices, offer.left / offer.rate), flower, size);
+    offer.ratio = projectReturn(worth, offer.left, prices.energy.value);
+    values[o + RATIO] = offer.ratio;
+    if (offer.ratio > 1) worthy = true;
+  }
+  return worthy;
 }
 
 /**
@@ -165,7 +241,7 @@ export function valueProjects(plant, species, around, prices) {
   const full = fullLeafArea(place.mmPerModelMetre);
   const { phyllochron_s: phyllochron } = species;
   const { flows, reference } = species.organs.leaf;
-  const { blades, values, index: { places, projectSlots } } = plant;
+  const { blades, values, index: { projects, projectSlots, choices } } = plant;
   offered = 0;
   let worthy = false;
   /** @type {import('./economy.mjs').PresentValues} */
@@ -173,7 +249,7 @@ export function valueProjects(plant, species, around, prices) {
   let worthDelay = NaN;
   for (let i = 0; i < projectSlots.length; i++) {
     const slot = projectSlots[i];
-    const offer = addOffer(values, slot, places[i], phyllochron);
+    const offer = addOffer(values, slot, projects[i], phyllochron);
     const o = slot * VALUE_STRIDE;
     const cost = values[o + SIZE];
     const at = slot * BLADE_STRIDE;
@@ -194,9 +270,11 @@ export function valueProjects(plant, species, around, prices) {
     values[o + RATIO] = offer.ratio;
     values[o + LIGHT] = light;
   }
+  if (plant.flowering && offerFlowers(plant, species, prices)) worthy = true;
   const ofRoot = offerOwn(plant, plant.root, ROOT_PHYLLOCHRONS * phyllochron,
     (delay) => rootWorth(species, around, prices, delay), prices);
   const ofSeed = offerSeed(plant, species, prices);
+  if (choices > 0) keepBestOptions(values);
   offers.length = offered;
   return ofSeed > 1 || ofRoot > 1 || worthy;
 }
@@ -211,15 +289,27 @@ function offerSeed(plant, species, prices) {
   return offerOwn(plant, plant.seed, species.phyllochron_s, () => species.seeds.worth, prices);
 }
 
+/** Settles a place on the option it pays and gives up the others, into which nothing was paid. */
+function settle(plant, chosen) {
+  const { place } = chosen;
+  for (let option = place.project; option !== null; option = option.next) {
+    if (option !== chosen) closeProject(plant, option);
+  }
+  place.project = chosen;
+  chosen.next = null;
+}
+
 /**
- * Pays the projects, as last valued by `valueProjects` for this plant, from its store (GM10).
+ * Pays the projects, as last valued by `valueProjects` for this plant, from its store (GM10). The first payment into
+ * an option settles its place (GF25).
  * @param {Plant} plant changed in place
  * @param {number} dt s
- * @returns {PlantOffer['target'][]} the places and plant projects that are finished
+ * @returns {PlantOffer['target'][]} the projects that are finished
  */
 export function invest(plant, dt) {
   const { values } = plant;
   const finished = [];
+  let settled = false;
   const payments = payProjects(plant.energy, offers, dt);
   let spent = 0;
   for (const paid of payments) spent += paid;
@@ -227,15 +317,21 @@ export function invest(plant, dt) {
   plant.energy = Math.max(0, plant.energy - spent);
   for (let i = 0; i < payments.length; i++) {
     if (payments[i] === 0) continue;
-    const o = offers[i].slot * VALUE_STRIDE;
+    const { slot, target } = offers[i];
+    if (plant.index.choices > 0 && isUndecided(target)) {
+      settle(plant, target);
+      settled = true;
+    }
+    const o = slot * VALUE_STRIDE;
     values[o + PAID] += payments[i];
     // Sums of parts can miss the cost by a rounding error. The store settles it, or the next payment does.
     const left = values[o + SIZE] - values[o + PAID];
     if (left > SHARE_TOLERANCE * values[o + SIZE] || left > plant.energy) continue;
     plant.energy -= left;
     values[o + PAID] = values[o + SIZE];
-    finished.push(offers[i].target);
+    finished.push(target);
   }
+  if (settled) indexPlant(plant);
   return finished;
 }
 
@@ -254,16 +350,18 @@ export function loseOwnProjects(plant) {
 }
 
 /**
- * The plant's projects as of its last step, for a readout: those of its places, then its root project and its seed.
+ * The plant's projects as of its last step, for a readout: every open option of its places, the leaves before the
+ * flowers, then its root project and its seed.
  * @param {Plant} plant
  * @returns {OpenProject[]}
  */
-export function openProjects({ index: { places }, root, seed, values }) {
+export function openProjects({ index: { projects, flowerProjects }, root, seed, values }) {
   const shown = ({ action, slot }, light) => {
     const o = slot * VALUE_STRIDE;
     return { action, cost: values[o + SIZE], paid: values[o + PAID], ratio: values[o + RATIO], light };
   };
-  const list = places.map(({ project }) => shown(project, values[project.slot * VALUE_STRIDE + LIGHT]));
+  const list = projects.map((project) => shown(project, values[project.slot * VALUE_STRIDE + LIGHT]));
+  for (const project of flowerProjects) list.push(shown(project, null));
   for (const own of [root, seed]) if (own !== null) list.push(shown(own, null));
   return list;
 }

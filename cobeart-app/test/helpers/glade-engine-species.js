@@ -17,6 +17,15 @@ const loadEngine = async () => ({
 });
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+/** A seeded generator of numbers in [0, 1). */
+function seededRandom(seed) {
+  let a = seed;
+  return () => {
+    a = (Math.imul(a, 1664525) + 1013904223) >>> 0;
+    return a / 2 ** 32;
+  };
+}
+
 /** Time between two steps of a plant in Glade, s. */
 const DT = 1 / 6;
 
@@ -91,6 +100,42 @@ function makeSpecies(values = {}) {
       }),
     },
   };
+}
+
+const flowerSymbol = (draw, rank, size) => ({
+  kind: 'F', rank, size, azimuth: 2 * Math.PI * draw(), phase: draw(),
+});
+
+/**
+ * makeSpecies with a flower as the second option of each place: an apex builds a leaf or a flower and goes on either
+ * way, a bud a side shoot that begins with one or the other. `flower` replaces values of the organ, `bloomSize` is the
+ * size of a flower on the main shoot, those of side shoots have 0.8 of it.
+ */
+function makeFlowering(values = {}, flower = {}, bloomSize = 1) {
+  const species = makeSpecies(values);
+  species.name = 'test flower';
+  species.organs.flower = { cost: 4, flows: { water: 0.004, upkeep: 0.15 }, worth: 6, fade_s: 0.7, ...flower };
+  const { A: leafOf, B: sideShootOf } = species.rules;
+  species.rules = {
+    A: (apex, ctx) => [leafOf(apex, ctx), {
+      action: 'flower',
+      produce: (draw) => [
+        flowerSymbol(draw, apex.rank, ctx.shoot.order > 0 ? 0.8 * bloomSize : bloomSize),
+        { kind: 'A', rank: apex.rank + 1 },
+      ],
+    }],
+    B: (bud, ctx) => {
+      const sideShoot = sideShootOf(bud, ctx);
+      return sideShoot && [sideShoot, {
+        action: 'flower shoot',
+        produce: (draw) => {
+          const [open, shoot] = sideShoot.produce(draw);
+          return [open, shoot, flowerSymbol(draw, 1, 0.8 * bloomSize), { kind: 'A', rank: 2 }, { kind: ']' }];
+        },
+      }];
+    },
+  };
+  return species;
 }
 
 /** Makes the next turn a full decision, for the tests of what a decision does that a resting plant would skip. */
@@ -225,11 +270,10 @@ function markChanges(seen, before, plant, result) {
 }
 
 /**
- * Lives plants of makeSpecies through LIFE and calls `check` after every step. Throws unless these lives changed
- * leaves in every way there is.
+ * Lives plants of `species` through LIFE and calls `check` after every step. Throws unless these lives changed leaves
+ * in every way there is.
  */
-function checkEveryStep(engine, check) {
-  const species = makeSpecies();
+function checkEveryStep(engine, check, species = makeSpecies()) {
   const seen = {
     born: false, wilted: false, droppedWithSymbols: false, droppedBare: false, fadedFromShoot: false,
     shootEmptied: false, died: false,
@@ -250,7 +294,32 @@ function checkEveryStep(engine, check) {
 const allLeaves = (plant) => plant.shoots.flatMap((shoot) => shoot.leaves);
 const livingLeaves = (plant) => allLeaves(plant).filter((leaf) => leaf.death === null);
 
+/** The open options of a place, none if it is idle. */
+function optionsOf({ project }) {
+  const options = [];
+  for (let option = project; option; option = option.next) options.push(option);
+  return options;
+}
+
+/**
+ * Throws unless every slot is held by one living leaf or flower or one open project, the root's and the seed's
+ * included, or is free. Returns the number of slots.
+ */
+function checkSlots(engine, plant, what) {
+  const count = plant.blades.length / engine.BLADE_STRIDE;
+  const used = [
+    ...[...plant.leaves, ...plant.flowers].filter(({ death }) => death === null).map(({ slot }) => slot),
+    ...plant.symbols.flatMap(optionsOf).map(({ slot }) => slot),
+    ...[plant.root, plant.seed].flatMap((own) => (own === null ? [] : [own.slot])),
+    ...plant.freeSlots,
+  ];
+  assert.equal(used.length, count, `${what}: ${used.length} uses of ${count} slots`);
+  assert.equal(new Set(used).size, count, `${what}: a slot is used twice`);
+  return count;
+}
+
 module.exports = {
-  SEEDS, DT, L, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step, feed, run,
-  allLeaves, livingLeaves, expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep, forgetRest, decidedIn,
+  SEEDS, DT, L, loadEngine, makeSpecies, makeFlowering, fixedSpecies, flowerSymbol, shootSymbol, createBed, setRoof,
+  isBare, step, feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, expectedPrices, close, held, checkBooks,
+  liveThrough, checkEveryStep, forgetRest, decidedIn, seededRandom,
 };

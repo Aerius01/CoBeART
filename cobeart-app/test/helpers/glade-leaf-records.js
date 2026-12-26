@@ -80,19 +80,22 @@ function referenceLeaves(plant, species, alpha, row, out, index) {
   const clock = plant.clock - (1 - alpha) * plant.lastClock;
   const time = plant.time - (1 - alpha) * plant.lastDt;
   let next = index;
-  for (const { symbol: { base, azimuth, splay }, leaves } of plant.shoots) {
-    const born = leaves.filter((leaf) => leaf.birth <= clock + 1e-9).map((leaf) => {
-      const age = Math.max(0, clock - leaf.birth);
-      const extension = smoothstep(age / reference.elongation_age);
-      const fade = clamp01((time - leaf.fadeStart) / fadeSeconds);
-      const health = leaf.prevHealth + (leaf.health - leaf.prevHealth) * alpha;
-      return { leaf, age, extension, fade, health, own: leaf.sheath_m * extension, weight: extension * (1 - fade) };
-    });
+  const bornOf = (organs, seconds) => organs.filter((leaf) => leaf.birth <= clock + 1e-9).map((leaf) => {
+    const age = Math.max(0, clock - leaf.birth);
+    const extension = smoothstep(age / reference.elongation_age);
+    const fade = clamp01((time - leaf.fadeStart) / seconds);
+    const health = leaf.prevHealth + (leaf.health - leaf.prevHealth) * alpha;
+    return { leaf, age, extension, fade, health, own: leaf.sheath_m * extension, weight: extension * (1 - fade) };
+  });
+  for (const { symbol: { base, azimuth, splay }, leaves, flowers } of plant.shoots) {
+    const born = bornOf(leaves, fadeSeconds);
     if (born.length === 0) continue;
     const meanOf = (some) => meanHealth(some.reduce((sum, l) => sum + l.weight, 0),
       some.reduce((sum, l) => sum + l.weight * l.health, 0), some.length, some.reduce((sum, l) => sum + l.health, 0));
-    const staying = born.filter(({ leaf }) => leaf.dropped === 0);
-    const leaning = born.filter(({ leaf }) => leaf.dropped !== 2);
+    // Flowers count in the lean as leaves do.
+    const organs = flowers.length === 0 ? born : [...born, ...bornOf(flowers, species.organs.flower.fade_s)];
+    const staying = organs.filter(({ leaf }) => leaf.dropped === 0);
+    const leaning = organs.filter(({ leaf }) => leaf.dropped !== 2);
     let health = meanOf(staying);
     if (leaning.length > staying.length) health = meanOf(leaning) + (health - meanOf(leaning)) * alpha;
     const outward = Math.sin(Math.min(HALF_PI, splay + lean * (1 - health)));

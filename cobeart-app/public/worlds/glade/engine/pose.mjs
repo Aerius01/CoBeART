@@ -4,9 +4,10 @@
 // (GM38) nothing changes but the time, which the pose clock tells, so its records stay those of its last full step. The
 // 28 floats are the layout of render/organ/leaf-layout.mjs. Allocates nothing per leaf.
 // Reading the leaf objects of thousands of plants costs far more than the arithmetic, so poseLeaves reads the packed
-// copy `plant.pose` of this module.
+// copy `plant.pose` of this module. Flowers have no record here: they only count in the lean of their shoot.
 
 import { smoothstep } from './blade.mjs';
+import { flowerOf } from './species.mjs';
 import { isAlive } from './string.mjs';
 
 /** Floats per leaf record. */
@@ -19,14 +20,16 @@ const CLOCK_TOLERANCE = 1e-9;
 /** The fade of a leaf that has not withered: so far below 0 that no time on the pose clock makes it fade. */
 const NOT_FADING = -1e6;
 
-// plant.pose holds, shoot by shoot, these numbers of the shoot and then those of each of its leaves in birth order.
+// plant.pose holds, shoot by shoot, these numbers of the shoot and then those of each of its leaves in birth order,
+// then the same of each of its flowers, of which the first four, LEAF_SHEATH and LEAF_DROPPED count.
 const SHOOT_LEAVES = 0;
 const SHOOT_X = 1;
 const SHOOT_Y = 2;
 const SHOOT_Z = 3;
 const SHOOT_AZIMUTH = 4;
 const SHOOT_SPLAY = 5;
-const SHOOT_STRIDE = 6;
+const SHOOT_FLOWERS = 6;
+const SHOOT_STRIDE = 7;
 const LEAF_BIRTH = 0;
 /** Infinity until the leaf has withered. */
 const LEAF_FADE_START = 1;
@@ -34,6 +37,7 @@ const LEAF_PREV_HEALTH = 2;
 const LEAF_HEALTH = 3;
 const LEAF_SCALE = 4;
 const LEAF_AZIMUTH = 5;
+/** For a flower 1, so that its share in the lean grows with its age as a leaf's does. */
 const LEAF_SHEATH = 6;
 const LEAF_PHASE = 7;
 const LEAF_VARIANT = 8;
@@ -43,8 +47,8 @@ const LEAF_DROPPED = 10;
 const LEAF_STRIDE = 11;
 
 /**
- * The leaves of a shoot, in birth order, at one moment of the step, from 0 (before it) to 1 (after it): the length of
- * each sheath so far and each fade. Grown when a shoot outgrows it.
+ * The leaves of a shoot, in birth order, and then its flowers at one moment of the step, from 0 (before it) to 1 (after
+ * it): the length of each sheath so far and each fade. Grown when a shoot outgrows it.
  */
 const createMoment = (alpha, size) => ({ alpha, sheaths: new Float64Array(size), fades: new Float64Array(size) });
 const createMoments = (size) => [0, 0.25, 0.5, 0.75, 1].map((alpha) => createMoment(alpha, size));
@@ -80,94 +84,122 @@ export function encloserOf(own, olderSheaths, olderFades, count) {
   return encloser;
 }
 
+/** Writes at `p` the health and fading of a leaf or flower. */
+function writeHealth(pose, p, { fadeStart, prevHealth, health, dropped }) {
+  pose[p + LEAF_FADE_START] = fadeStart;
+  pose[p + LEAF_PREV_HEALTH] = prevHealth;
+  pose[p + LEAF_HEALTH] = health;
+  pose[p + LEAF_DROPPED] = dropped;
+}
+
+/** Writes the flowers of a shoot from `o` on and returns where they end. */
+function snapshotFlowers(pose, o, flowers) {
+  let p = o;
+  for (const flower of flowers) {
+    pose[p + LEAF_BIRTH] = flower.birth;
+    pose[p + LEAF_SHEATH] = 1;
+    writeHealth(pose, p, flower);
+    p += LEAF_STRIDE;
+  }
+  return p;
+}
+
 /**
- * Rebuilds `plant.pose` from the plant's shoots and leaves. Whatever adds or removes leaves calls this before the
- * next pose.
+ * Rebuilds `plant.pose` from the plant's shoots, leaves and flowers. Whatever adds or removes one of these calls this
+ * before the next pose.
  * @param {import('./plant.mjs').Plant} plant
  */
 export function snapshotPose(plant) {
-  const size = plant.shoots.length * SHOOT_STRIDE + plant.leaves.length * LEAF_STRIDE;
+  const { flowering } = plant;
+  const organs = plant.leaves.length + (flowering ? plant.flowers.length : 0);
+  const size = plant.shoots.length * SHOOT_STRIDE + organs * LEAF_STRIDE;
   if (plant.pose.length !== size) plant.pose = new Float64Array(size);
   const { pose } = plant;
   let o = 0;
-  for (const { symbol: { base, azimuth, splay }, leaves } of plant.shoots) {
+  for (const { symbol: { base, azimuth, splay }, leaves, flowers } of plant.shoots) {
     pose[o + SHOOT_LEAVES] = leaves.length;
     pose[o + SHOOT_X] = base[0];
     pose[o + SHOOT_Y] = base[1];
     pose[o + SHOOT_Z] = base[2];
     pose[o + SHOOT_AZIMUTH] = azimuth;
     pose[o + SHOOT_SPLAY] = splay;
+    pose[o + SHOOT_FLOWERS] = flowering ? flowers.length : 0;
     o += SHOOT_STRIDE;
     for (const leaf of leaves) {
       pose[o + LEAF_BIRTH] = leaf.birth;
-      pose[o + LEAF_FADE_START] = leaf.fadeStart;
-      pose[o + LEAF_PREV_HEALTH] = leaf.prevHealth;
-      pose[o + LEAF_HEALTH] = leaf.health;
+      writeHealth(pose, o, leaf);
       pose[o + LEAF_SCALE] = leaf.scale;
       pose[o + LEAF_AZIMUTH] = leaf.azimuth;
       pose[o + LEAF_SHEATH] = leaf.sheath_m;
       pose[o + LEAF_PHASE] = leaf.phase;
       pose[o + LEAF_VARIANT] = leaf.variant;
       pose[o + LEAF_ANGLE_OFFSET] = leaf.angle_offset;
-      pose[o + LEAF_DROPPED] = leaf.dropped;
       o += LEAF_STRIDE;
     }
+    if (flowering) o = snapshotFlowers(pose, o, flowers);
+  }
+}
+
+/** Writes from `o` on the health and fading of `organs`, in birth order, up to the oldest living one. */
+function refreshOrgans(pose, o, organs) {
+  for (let k = 0; k < organs.length; k++) {
+    writeHealth(pose, o + k * LEAF_STRIDE, organs[k]);
+    if (isAlive(organs[k])) return;
   }
 }
 
 /**
- * Brings the health and fading in `plant.pose` up to date; enough while the plant has the same leaves as when it was
- * built. A shoot's leaves wilt and end from the oldest on, so only those up to its oldest living one are read.
+ * Brings the health and fading in `plant.pose` up to date; enough while the plant has the same leaves and flowers as
+ * when it was built. Those of a shoot wilt and end from the oldest on, so only those up to the oldest living one are
+ * read.
  * @param {import('./plant.mjs').Plant} plant
  */
 export function refreshHealth({ shoots, pose }) {
   let o = 0;
-  for (const { leaves } of shoots) {
-    for (let k = 0; k < leaves.length; k++) {
-      const leaf = leaves[k];
-      const p = o + SHOOT_STRIDE + k * LEAF_STRIDE;
-      pose[p + LEAF_FADE_START] = leaf.fadeStart;
-      pose[p + LEAF_PREV_HEALTH] = leaf.prevHealth;
-      pose[p + LEAF_HEALTH] = leaf.health;
-      pose[p + LEAF_DROPPED] = leaf.dropped;
-      if (isAlive(leaf)) break;
-    }
-    o += SHOOT_STRIDE + leaves.length * LEAF_STRIDE;
+  for (const { leaves, flowers } of shoots) {
+    o += SHOOT_STRIDE;
+    refreshOrgans(pose, o, leaves);
+    o += leaves.length * LEAF_STRIDE;
+    refreshOrgans(pose, o, flowers);
+    o += flowers.length * LEAF_STRIDE;
   }
 }
 
 /**
- * Mean health of a shoot, by the weights of its leaves. Without weight (all newborn, or all faded out) the plain mean
- * keeps the lean where the weighted one ends. Without leaves that count, the last of them died of shortage, at 0.
+ * Mean health of a shoot, by the weights of its leaves and flowers. Without weight (all newborn, or all faded out) the
+ * plain mean keeps the lean where the weighted one ends. Without any that count, the last of them died of shortage,
+ * at 0.
  */
 const meanHealth = (weights, weighted, count, sum) => (weights > 0 ? weighted / weights : count > 0 ? sum / count : 0);
 
-/** Reads the shoot whose leaves start at `first` into `moment`. */
-function readMoment({ alpha, sheaths, fades }, plant, first, leafCount, elongationAge, fadeSeconds) {
+/** Reads the shoot whose leaves start at `first`, `count` leaves and flowers, into `moment`. */
+function readMoment({ alpha, sheaths, fades }, plant, first, leafCount, count, elongationAge, fadeSeconds,
+  flowerFadeSeconds) {
   const { pose } = plant;
   // Ages run on the plant's clock of phyllochrons, fades in seconds.
   const clock = plant.clock - (1 - alpha) * plant.lastClock;
   const time = plant.time - (1 - alpha) * plant.lastDt;
-  for (let k = 0, p = first; k < leafCount; k++, p += LEAF_STRIDE) {
+  for (let k = 0, p = first; k < count; k++, p += LEAF_STRIDE) {
+    const seconds = k < leafCount ? fadeSeconds : flowerFadeSeconds;
     sheaths[k] = pose[p + LEAF_SHEATH] * smoothstep((clock - pose[p + LEAF_BIRTH]) / elongationAge);
-    fades[k] = Math.min(1, Math.max(0, (time - pose[p + LEAF_FADE_START]) / fadeSeconds));
+    fades[k] = Math.min(1, Math.max(0, (time - pose[p + LEAF_FADE_START]) / seconds));
   }
 }
 
-/** Mean health of the shoot read into `moment`. */
-function healthAt({ alpha, sheaths, fades }, plant, first, leafCount) {
+/** Mean health of the shoot read into `moment`, over its `total` leaves and flowers. */
+function healthAt({ alpha, sheaths, fades }, plant, first, total) {
   const { pose } = plant;
   const clock = plant.clock - (1 - alpha) * plant.lastClock;
   let weights = 0;
   let weighted = 0;
   let count = 0;
   let sum = 0;
-  // The same of the leaves dropped in the step.
+  // The same of those dropped in the step.
   let goingWeights = 0;
   let goingWeighted = 0;
   let going = 0;
   let goingSum = 0;
-  for (let k = 0, p = first; k < leafCount; k++, p += LEAF_STRIDE) {
+  for (let k = 0, p = first; k < total; k++, p += LEAF_STRIDE) {
     const dropped = pose[p + LEAF_DROPPED];
     if (dropped === 2 || pose[p + LEAF_BIRTH] > clock + CLOCK_TOLERANCE) continue;
     const weight = (sheaths[k] / pose[p + LEAF_SHEATH]) * (1 - fades[k]);
@@ -191,7 +223,7 @@ function healthAt({ alpha, sheaths, fades }, plant, first, leafCount) {
   return all + (staying - all) * alpha;
 }
 
-/** Whether every leaf of the shoot is in full health over the whole step and none is dropped or fading. */
+/** Whether every leaf and flower of the shoot is in full health over the whole step and none is dropped or fading. */
 function isSound(pose, first, end) {
   for (let p = first; p < end; p += LEAF_STRIDE) {
     if (pose[p + LEAF_PREV_HEALTH] !== 1 || pose[p + LEAF_HEALTH] !== 1 || pose[p + LEAF_DROPPED] !== 0 ||
@@ -294,6 +326,7 @@ export function poseLeaves(plant, species, row, out, index) {
     species.organs.leaf;
   const lean = (species.shoot_lean_deg * Math.PI) / 180;
   const { pose, clock, shownClock, time } = plant;
+  const flowerFadeSeconds = plant.flowering ? flowerOf(species).fade_s : fadeSeconds;
   const last = index + plant.leaves.length;
   if (last * LEAF_FLOATS > out.length) {
     throw new Error(`poseLeaves: record ${last - 1} does not fit ${out.length} floats; allocate ` +
@@ -304,8 +337,10 @@ export function poseLeaves(plant, species, row, out, index) {
   let o = index * LEAF_FLOATS;
   for (let shoot = 0, end = 0; shoot < pose.length; shoot = end) {
     const leafCount = pose[shoot + SHOOT_LEAVES];
+    const count = leafCount + pose[shoot + SHOOT_FLOWERS];
     const first = shoot + SHOOT_STRIDE;
-    end = first + leafCount * LEAF_STRIDE;
+    const leavesEnd = first + leafCount * LEAF_STRIDE;
+    end = first + count * LEAF_STRIDE;
     if (leafCount === 0) continue;
     const splay = pose[shoot + SHOOT_SPLAY];
     const sound = isSound(pose, first, end);
@@ -313,19 +348,21 @@ export function poseLeaves(plant, species, row, out, index) {
     let outwardMidway = outwardBefore;
     let outwardAfter = outwardBefore;
     // Most shoots are sound and full grown, and nothing in them moves.
-    if (sound && pose[end - LEAF_STRIDE + LEAF_BIRTH] <= grownBefore) {
+    if (sound && pose[leavesEnd - LEAF_STRIDE + LEAF_BIRTH] <= grownBefore) {
       encloseStill(plant, first, leafCount, out, o);
     } else {
-      reserveScratch(leafCount);
-      for (const moment of moments) readMoment(moment, plant, first, leafCount, elongationAge, fadeSeconds);
+      reserveScratch(count);
+      for (const moment of moments) {
+        readMoment(moment, plant, first, leafCount, count, elongationAge, fadeSeconds, flowerFadeSeconds);
+      }
       encloseMoving(plant, first, leafCount, fadeSeconds, out, o);
     }
     if (!sound) {
-      outwardBefore = outwardAt(splay, lean, healthAt(moments[BEFORE], plant, first, leafCount));
-      outwardMidway = outwardAt(splay, lean, healthAt(moments[MIDWAY], plant, first, leafCount));
-      outwardAfter = outwardAt(splay, lean, healthAt(moments[AFTER], plant, first, leafCount));
+      outwardBefore = outwardAt(splay, lean, healthAt(moments[BEFORE], plant, first, count));
+      outwardMidway = outwardAt(splay, lean, healthAt(moments[MIDWAY], plant, first, count));
+      outwardAfter = outwardAt(splay, lean, healthAt(moments[AFTER], plant, first, count));
     }
-    for (let p = first; p < end; p += LEAF_STRIDE, o += LEAF_FLOATS) {
+    for (let p = first; p < leavesEnd; p += LEAF_STRIDE, o += LEAF_FLOATS) {
       const scale = pose[p + LEAF_SCALE];
       out[o] = pose[shoot + SHOOT_X];
       out[o + 1] = pose[shoot + SHOOT_Y];

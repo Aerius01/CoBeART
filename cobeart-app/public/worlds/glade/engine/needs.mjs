@@ -3,12 +3,13 @@
 
 import { price } from './economy.mjs';
 import { uptakeOf } from './roots.mjs';
+import { flowerOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./plant.mjs').Plant} Plant */
 
 /**
- * What the plant wants from the ground over `dt`: what its leaves need and what fills its reserve, at most its uptake.
+ * What the plant wants from the ground over `dt`: what its organs need and what fills its reserve, at most its uptake.
  * The glade asks for this at each of the plant's turns.
  * @param {Plant} plant
  * @param {Species} species
@@ -21,30 +22,44 @@ export function demand(plant, species, dt) {
   return Math.min(uptakeOf(species, plant.units) * dt, plant.need * dt + Math.max(0, reserveMax - plant.water));
 }
 
-/** Energy per s the leaves, `size` full-size ones, and the roots use to stay alive. */
-export const upkeepOf = (plant, species, size) =>
-  species.organs.leaf.flows.upkeep * size + species.roots.upkeep * plant.units;
+/** @type {Readonly<import('./economy.mjs').FlowerFlows>} */
+const NO_FLOWS = Object.freeze({ water: 0, upkeep: 0 });
+/** The flows of the plant's flowers per size, 0 if it has none alive. */
+const flowerFlows = ({ index }, species) => (index.flowerSize > 0 ? flowerOf(species).flows : NO_FLOWS);
+
+/** Energy per s the living leaves and flowers and the roots use to stay alive. */
+export const upkeepOf = (plant, species) => species.organs.leaf.flows.upkeep * plant.index.leafArea +
+  species.roots.upkeep * plant.units + flowerFlows(plant, species).upkeep * plant.index.flowerSize;
+
+/** Water per s the living leaves and flowers always need. */
+export const steadyWater = (plant, species) => species.organs.leaf.flows.water * plant.index.leafArea +
+  flowerFlows(plant, species).water * plant.index.flowerSize;
+
+/** The same with every leaf in photosynthesis. */
+export const fullWater = (plant, species) => {
+  const { water, photoWater } = species.organs.leaf.flows;
+  return (water + photoWater) * plant.index.leafArea + flowerFlows(plant, species).water * plant.index.flowerSize;
+};
 
 /** The smoothed water per s a plant took in, once a turn that drank `water` is averaged in. */
 export const inflowAfter = (plant, water, dt) => 0.5 * (plant.inflow + water / dt);
 
 /**
- * What water is worth to a plant of `size` that holds `held` and has lately taken in `inflow` per s, while the ground
- * can give it `supply` per s (GM11).
+ * What water is worth to a plant that can use `wanted` per s, holds `held` and has lately taken in `inflow` per s,
+ * while the ground can give it `supply` per s (GM11).
  * @param {Species} species
- * @param {number} size living leaf area in full-size leaves
+ * @param {number} wanted fullWater of the plant
  * @param {number} supply
  * @param {number} held
  * @param {number} inflow
  * @returns {import('./economy.mjs').Price}
  */
-export function waterPrice(species, size, supply, held, inflow) {
+export function waterPrice(species, wanted, supply, held, inflow) {
   const { decisions: { rates, horizon_s: horizon, value_min: floor, scarcity } } = species;
   const { flows } = species.organs.leaf;
-  const leafWater = flows.water + flows.photoWater;
-  const water = price((held + Math.max(inflow, supply) * horizon) / (leafWater * size * horizon), scarcity.water,
-    floor.water, rates);
-  water.value *= flows.income / leafWater;
+  const water = price((held + Math.max(inflow, supply) * horizon) / (wanted * horizon), scarcity.water, floor.water,
+    rates);
+  water.value *= flows.income / (flows.water + flows.photoWater);
   return water;
 }
 
@@ -64,9 +79,9 @@ export function energyPrice(species, upkeep, held, income) {
 }
 
 /** What water and energy are worth to the plant, from its stores and inflows against what it needs (GM11). */
-export const priceResources = (plant, species, size, supply) => ({
-  water: waterPrice(species, size, supply, plant.water, plant.inflow),
-  energy: energyPrice(species, upkeepOf(plant, species, size), plant.energy, plant.income),
+export const priceResources = (plant, species, supply) => ({
+  water: waterPrice(species, fullWater(plant, species), supply, plant.water, plant.inflow),
+  energy: energyPrice(species, upkeepOf(plant, species), plant.energy, plant.income),
 });
 
 /**

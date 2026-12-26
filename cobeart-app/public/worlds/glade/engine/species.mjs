@@ -1,7 +1,7 @@
 // What a species is, and the checks that stop the page on a faulty one (GE4 to GE6). Pure module.
 
 /** Symbol kinds the engine handles itself; every other kind belongs to the species and needs a rule. */
-export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
+export const ENGINE_KINDS = Object.freeze(['S', 'L', 'F', '[', ']']);
 
 /**
  * The `S` that opens a shoot.
@@ -41,31 +41,54 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
  */
 
 /**
- * What a place builds, from its first offer until it is finished or its place is lost. openProjects in projects.mjs
- * tells how far it is and what it is worth.
+ * The species gives the fields up to `phase`, as for a leaf; the others are the engine's and mean what a leaf's do.
+ * @typedef {object} Flower
+ * @property {'F'} kind
+ * @property {number} rank position on its shoot, from 1
+ * @property {number} size above 0 and at most 1: the share of the organ's cost, worth and flows it has
+ * @property {number} azimuth rad
+ * @property {number} phase wind sway phase from 0 to 1
+ * @property {number} seq
+ * @property {number} birth
+ * @property {number} slot its blade in the light map stays empty: a flower does not shade
+ * @property {number} cost energy paid for it
+ * @property {number | null} death
+ * @property {number} health
+ * @property {number} prevHealth
+ * @property {number} fadeStart
+ * @property {number} wiltRate
+ * @property {0 | 1 | 2} dropped
+ */
+
+/**
+ * One option of a place (GF25), from its offer until it is finished, another option of the place is paid or the place
+ * is lost. openProjects in projects.mjs tells how far it is and what it is worth.
  * @typedef {object} Project
  * @property {string} action
- * @property {number} cost energy in full-size leaves
+ * @property {'L' | 'F'} kind of its organ, here to spare the index a look at another object
+ * @property {number} cost energy in full-size leaves; that of an unpaid flower follows the species
  * @property {number} slot of its packed numbers in the plant
+ * @property {SpeciesSymbol} place
+ * @property {Project | null} next the place's next option; null for the last, so for the only one, and once it is paid
  * @property {PlantSymbol[]} symbols the chosen placement, which will replace the place
- * @property {ShootSymbol} shoot the shoot its leaf stands on
- * @property {Leaf} leaf as produced, without the engine's fields
- * @property {number} enclosing_m as for a leaf, when the placement was chosen
+ * @property {ShootSymbol} shoot the shoot its organ stands on
+ * @property {Leaf | Flower} organ as produced, without the engine's fields
+ * @property {number} enclosing_m as for a leaf, when the placement was chosen; 0 for a flower
  */
 
 /**
  * A symbol of the species' own, as a flat object with its parameters: a place where something can grow. The engine
- * adds `seq` and `project`.
+ * adds `seq` and `project`, the first of the place's options.
  * @typedef {{kind: string, seq: number, project: Project | null, [param: string]: any}} SpeciesSymbol
  */
 
 /**
  * A symbol of a plant's string. A produced symbol does not have the engine's fields yet.
- * @typedef {ShootSymbol | Leaf | SpeciesSymbol | {kind: '[' | ']', seq: number}} PlantSymbol
+ * @typedef {ShootSymbol | Leaf | Flower | SpeciesSymbol | {kind: '[' | ']', seq: number}} PlantSymbol
  */
 
 /**
- * What a place offers. It costs the area of the one leaf it produces.
+ * What a place offers: one leaf or flower, whose size sets what it costs.
  * @typedef {object} Build
  * @property {string} action
  * @property {(draw: () => number) => PlantSymbol[]} produce one possible placement: the symbols that replace the
@@ -77,7 +100,7 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
  * @typedef {object} RuleContext
  * @property {Species} species
  * @property {ShootSymbol} shoot the `S` of the symbol's shoot
- * @property {number} newestRank rank of the shoot's newest leaf
+ * @property {number} newestRank rank of the shoot's newest leaf or flower
  */
 
 /**
@@ -87,6 +110,15 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
  * @property {string[]} variants texture variant names in variants.json order
  * @property {{sheath_m: number, blade_m: number, elongation_age: number}} reference the renderer's reference leaf; a
  *   leaf is full size at the age `elongation_age` in phyllochrons
+ */
+
+/**
+ * Of a flower of size 1.
+ * @typedef {object} FlowerOrgan
+ * @property {number} cost energy
+ * @property {import('./economy.mjs').FlowerFlows} flows
+ * @property {number} worth to its plant, which weighs it against the energy still to pay, as a seed's
+ * @property {number} fade_s seconds a withered flower takes to fade
  */
 
 /**
@@ -103,9 +135,10 @@ export const ENGINE_KINDS = Object.freeze(['S', 'L', '[', ']']);
  *   area of the leaf its axiom produces, the same for every seed, so that a seed has a price before its plant exists
  * @property {Seeds} seeds
  * @property {Decisions} decisions
- * @property {{leaf: LeafOrgan}} organs
+ * @property {{leaf: LeafOrgan, flower?: FlowerOrgan}} organs
  * @property {(draw: () => number) => Build} axiom
- * @property {Record<string, (symbol: SpeciesSymbol, ctx: RuleContext) => Build | null>} rules
+ * @property {Record<string, (symbol: SpeciesSymbol, ctx: RuleContext) => Build | Build[] | null>} rules one
+ *   per kind of place. Several builds are options with distinct actions, of which the first one paid is built (GF25)
  */
 
 /**
@@ -178,10 +211,13 @@ const SHAPE = {
       variants: 'names',
       reference: { sheath_m: positive, blade_m: positive, elongation_age: positive },
     },
+    // Uses water, or a plant with only flowers would ask for none and its water would have no price.
+    flower: { cost: positive, flows: { water: positive, upkeep: atLeast0 }, worth: atLeast0, fade_s: positive },
   },
   axiom: 'function',
   rules: 'rules',
 };
+const OPTIONAL_FIELDS = ['organs.flower'];
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const show = (value) => (typeof value === 'number' ? String(value) : JSON.stringify(value) ?? String(value));
@@ -228,11 +264,12 @@ export function validateSpecies(species) {
       const keys = Object.keys(shape);
       if (!isObject(value)) fail(field || 'definition', `is ${show(value)}; give an object with ${keys.join(', ')}`);
       const prefix = field && `${field}.`;
-      for (const key of keys) if (!Object.hasOwn(value, key)) fail(prefix + key, 'is missing; add it');
+      const given = keys.filter((key) => Object.hasOwn(value, key) || !OPTIONAL_FIELDS.includes(prefix + key));
+      for (const key of given) if (!Object.hasOwn(value, key)) fail(prefix + key, 'is missing; add it');
       for (const key of Object.keys(value)) {
         if (!keys.includes(key)) fail(prefix + key, `is unknown; remove it (known: ${keys.join(', ')})`);
       }
-      for (const key of keys) check(value[key], shape[key], prefix + key);
+      for (const key of given) check(value[key], shape[key], prefix + key);
     }
   };
   check(species, SHAPE, '');
@@ -241,6 +278,19 @@ export function validateSpecies(species) {
     fail('organs.leaf.flows', 'use no water; give water or photoWater above 0');
   }
   return species;
+}
+
+/**
+ * What the species says of flowers, for a plant that holds one.
+ * @param {Species} species
+ * @returns {FlowerOrgan}
+ * @throws {SpeciesError} if it has none
+ */
+export function flowerOf({ name, organs: { flower } }) {
+  if (flower === undefined) {
+    throw new SpeciesError(name, 'organs.flower', 'is missing; the plant holds a flower or could build one, so add it');
+  }
+  return flower;
 }
 
 /**
@@ -254,9 +304,27 @@ export function checkBuild(species, build, field) {
   const fail = (problem) => {
     throw new SpeciesError(species.name, field, problem);
   };
-  if (!isObject(build)) fail(`returned ${show(build)}; return a build or null`);
+  if (!isObject(build)) fail(`returned ${show(build)}; return a build, a list of builds or null`);
   if (typeof build.action !== 'string' || !build.action) fail(`returned action ${show(build.action)}; name it`);
   if (typeof build.produce !== 'function') fail('returned no produce function');
+}
+
+/**
+ * Throws if the list of builds a rule returned cannot be the options of a place.
+ * @param {Species} species
+ * @param {Build[]} builds
+ * @param {string} field what returned them, for the error
+ * @throws {SpeciesError}
+ */
+export function checkOptions(species, builds, field) {
+  if (builds.length === 0) {
+    throw new SpeciesError(species.name, field, 'returned an empty list; return null for no offer');
+  }
+  for (const build of builds) checkBuild(species, build, field);
+  const actions = builds.map(({ action }) => action);
+  if (new Set(actions).size === actions.length) return;
+  throw new SpeciesError(species.name, field, `returned options with the actions ${actions.join(', ')}; give each ` +
+    'its own');
 }
 
 /** Difference in area that is rounding. */
@@ -278,12 +346,26 @@ export function checkSeedling(species, symbols) {
 
 const SHOOT_NUMBERS = ['order', 'azimuth', 'splay'];
 const LEAF_NUMBERS = ['rank', 'size', 'azimuth', 'angle_offset', 'scale', 'sheath_m', 'phase', 'variant'];
+const FLOWER_NUMBERS = ['rank', 'size', 'azimuth', 'phase'];
 const NO_NUMBERS = [];
+
+/** The parameters a produced symbol of `kind` must have as finite numbers. */
+function numbersOf(kind) {
+  if (kind === 'S') return SHOOT_NUMBERS;
+  if (kind === 'L') return LEAF_NUMBERS;
+  return kind === 'F' ? FLOWER_NUMBERS : NO_NUMBERS;
+}
+
+/** @returns {boolean} whether it is a leaf's or a flower's kind */
+const isOrganKind = (kind) => kind === 'L' || kind === 'F';
+
+/** @returns {boolean} whether the symbol is a leaf or a flower */
+export const isOrgan = ({ kind }) => isOrganKind(kind);
 
 /**
  * Throws if `symbols`, produced by a build, are not a well-formed piece of a shoot: known kinds, finite parameters,
- * exactly one leaf, and every side shoot as `[`, `S`, ..., `]`. With `axiom` they must be a whole plant: `S` first and
- * at least a leaf.
+ * exactly one leaf or flower, and every side shoot as `[`, `S`, ..., `]`. With `axiom` they must be a whole plant: `S`
+ * first, at least a leaf, and no flower, which a seed's price does not know.
  * @param {Species} species
  * @param {PlantSymbol[]} symbols
  * @param {string} field what produced them, for the error
@@ -298,6 +380,7 @@ export function checkSymbols(species, symbols, field, axiom = false) {
   if (axiom && symbols[0]?.kind !== 'S') fail('must start the plant with an S symbol');
   let depth = 0;
   let leaves = 0;
+  let flowers = 0;
   for (let i = 0; i < symbols.length; i++) {
     const symbol = symbols[i];
     const kind = symbol?.kind;
@@ -308,9 +391,12 @@ export function checkSymbols(species, symbols, field, axiom = false) {
       if (--depth < 0) fail('produced a ] without a [');
     } else if (kind === 'S' && !(symbols[i - 1]?.kind === '[' || (axiom && i === 0))) {
       fail('produced an S outside brackets; write a side shoot as [ S ... ]');
-    } else if (kind === 'S' && !axiom && symbols[i + 1]?.kind !== 'L') {
-      fail('produced a side shoot that does not begin with a leaf; put its L right after its S');
-    } else if (kind !== 'S' && kind !== 'L' && !(typeof kind === 'string' && Object.hasOwn(species.rules, kind))) {
+    } else if (kind === 'S' && !axiom && !isOrganKind(symbols[i + 1]?.kind)) {
+      fail('produced a side shoot that does not begin with a leaf or flower; put its L or F right after its S');
+    } else if (kind === 'F' && species.organs.flower === undefined) {
+      fail('produced an F, but the species has no organs.flower; add it');
+    } else if (kind !== 'S' && !isOrganKind(kind) &&
+        !(typeof kind === 'string' && Object.hasOwn(species.rules, kind))) {
       fail(`produced a symbol of kind ${show(kind)}, which has no rule`);
     }
     for (const param in symbol) {
@@ -320,18 +406,18 @@ export function checkSymbols(species, symbols, field, axiom = false) {
         fail(`produced ${kind}.${param} = ${String(value)}; give a finite value`);
       }
     }
-    const required = kind === 'S' ? SHOOT_NUMBERS : kind === 'L' ? LEAF_NUMBERS : NO_NUMBERS;
-    for (const param of required) {
+    for (const param of numbersOf(kind)) {
       if (!Number.isFinite(symbol[param])) fail(`produced ${kind} without a finite ${param}`);
     }
     if (kind === 'S' && !(Array.isArray(symbol.base) && symbol.base.length === 3)) {
       fail(`produced S.base ${show(symbol.base)}; give [x, y, z]`);
     }
+    if (isOrganKind(kind) && !(symbol.size > 0 && symbol.size <= 1)) {
+      fail(`produced ${kind}.size ${symbol.size}; give a size above 0, at most 1`);
+    }
+    if (kind === 'F') flowers++;
     if (kind === 'L') {
       leaves++;
-      if (!(symbol.size > 0 && symbol.size <= 1)) {
-        fail(`produced L.size ${symbol.size}; give a size above 0, at most 1`);
-      }
       const count = species.organs.leaf.variants.length;
       if (!Number.isInteger(symbol.variant) || symbol.variant < 0 || symbol.variant >= count) {
         fail(`produced L.variant ${symbol.variant}; give an index from 0 to ${count - 1}`);
@@ -340,5 +426,8 @@ export function checkSymbols(species, symbols, field, axiom = false) {
   }
   if (depth !== 0) fail('produced a [ without a ]');
   if (axiom && leaves === 0) fail('produced no leaf; a plant starts with at least one');
-  if (!axiom && leaves !== 1) fail(`produced ${leaves} leaves; a build makes exactly one`);
+  if (axiom && flowers > 0) fail('produced an F; a plant starts with leaves only');
+  if (!axiom && leaves + flowers !== 1) {
+    fail(`produced ${leaves + flowers} leaves and flowers; a build makes exactly one`);
+  }
 }

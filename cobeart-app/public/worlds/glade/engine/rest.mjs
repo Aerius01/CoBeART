@@ -5,7 +5,9 @@
 
 import { BLADE_POINTS } from './blade.mjs';
 import { SHADE_PER_LAI, boundTiles, changedSince, shadeSum } from './light.mjs';
-import { demand, energyPrice, inflowAfter, paysPhoto, upkeepOf, waterPrice } from './needs.mjs';
+import {
+  demand, energyPrice, fullWater, inflowAfter, paysPhoto, steadyWater, upkeepOf, waterPrice,
+} from './needs.mjs';
 import { SIZE, VALUE_STRIDE } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -32,11 +34,15 @@ const DRINK_TOLERANCE = 1e-6;
  * @property {number} extinction of its light map
  * @property {import('./slots.mjs').PlantProject | null} seed the one it held, which a release takes away
  * @property {number} leafShade shadeSum of its leaves
- * @property {number} projectShade shadeSum of the projects of its places
+ * @property {number} projectShade shadeSum of the leaves its places could build, all options included. What a flower is
+ *   worth depends on no light
  * @property {import('./light.mjs').TileBox} tiles where those leaves and projects lie in the light map
  * @property {number} lightSeen `changes` of the light map when the two sums were last found to hold
- * @property {number} size livingSize
- * @property {number} photoWater water per s its leaves use on average to make their upkeep again
+ * @property {number} fullWater what its leaves and flowers could use, as fullWater of needs.mjs. This, `need` and
+ *   `upkeep` stay as long as the plant rests with this species, as nothing it has comes or goes
+ * @property {number} need water per s its leaves and flowers use, that which the leaves need on average to make the
+ *   upkeep again included
+ * @property {number} upkeep energy per s
  * @property {number} waterValue what water was worth to it
  * @property {number} energyValue what energy was worth to it
  * @property {number} rootGain water per s one more root unit would have brought
@@ -44,8 +50,8 @@ const DRINK_TOLERANCE = 1e-6;
 
 /** @returns {RestMemo} of a plant that has not decided yet; the fractions make V8 store those fields as doubles */
 export const createRestMemo = () => ({
-  species: null, extinction: 0.5, seed: null, leafShade: 0.5, projectShade: 0.5, size: 0.5, photoWater: 0.5,
-  waterValue: 0.5, energyValue: 0.5, rootGain: 0.5, tiles: { x0: 0, x1: -1, y0: 0, y1: -1 }, lightSeen: 0,
+  species: null, extinction: 0.5, seed: null, leafShade: 0.5, projectShade: 0.5, fullWater: 0.5, need: 0.5,
+  upkeep: 0.5, waterValue: 0.5, energyValue: 0.5, rootGain: 0.5, tiles: { x0: 0, x1: -1, y0: 0, y1: -1 }, lightSeen: 0,
 });
 
 /**
@@ -63,22 +69,19 @@ export const createRestMemo = () => ({
 export function remember(plant, species, { map, supply, supplyOneMore }, prices, caught, potential) {
   const { flows } = species.organs.leaf;
   const { values, blades, seed, index: { slots, projectSlots } } = plant;
-  let size = 0;
   let income = 0;
   let most = 0;
   let waterPerEnergy = 0;
   let paying = 0;
   for (let k = 0; k < slots.length; k++) {
-    const area = values[slots[k] * VALUE_STRIDE + SIZE];
-    size += area;
-    const extra = flows.photoWater * area;
+    const extra = flows.photoWater * values[slots[k] * VALUE_STRIDE + SIZE];
     if (!paysPhoto(prices, flows, potential[k], extra)) continue;
     income += flows.income * caught[k];
     most += extra;
     waterPerEnergy += extra / (flows.income * caught[k]);
     paying++;
   }
-  const upkeep = upkeepOf(plant, species, size);
+  const upkeep = upkeepOf(plant, species);
   if (income < upkeep) return;
   const memo = plant.rest;
   memo.species = species;
@@ -88,24 +91,22 @@ export function remember(plant, species, { map, supply, supplyOneMore }, prices,
   memo.projectShade = shadeSum(map, blades, projectSlots);
   boundTiles(map, blades, [slots, projectSlots], memo.tiles);
   memo.lightSeen = map.changes;
-  memo.size = size;
-  memo.photoWater = paying > 0 ? Math.min(most, (upkeep * waterPerEnergy) / paying) : 0;
+  memo.fullWater = fullWater(plant, species);
+  memo.need = steadyWater(plant, species) + (paying > 0 ? Math.min(most, (upkeep * waterPerEnergy) / paying) : 0);
+  memo.upkeep = upkeep;
   memo.waterValue = prices.water.value;
   memo.energyValue = prices.energy.value;
   memo.rootGain = supplyOneMore - supply;
 }
-
-/** Water per s the leaves of a resting plant use. */
-const restingNeed = (species, { size, photoWater }) => species.organs.leaf.flows.water * size + photoWater;
 
 /**
  * Whether a decision of this turn would see another worth of water, or of one more root unit, than the last full one.
  * Changes nothing.
  */
 function waterWorthMoved(plant, species, { water, supply, supplyOneMore }, dt) {
-  const { size, waterValue, rootGain } = plant.rest;
+  const { fullWater: wanted, waterValue, rootGain } = plant.rest;
   if (Math.abs(supplyOneMore - supply - rootGain) > REST_ROOT_SHARE * species.roots.uptake) return true;
-  const { value } = waterPrice(species, size, supply, plant.water + water, inflowAfter(plant, water, dt));
+  const { value } = waterPrice(species, wanted, supply, plant.water + water, inflowAfter(plant, water, dt));
   return Math.abs(value - waterValue) > REST_PRICE_SHARE * waterValue;
 }
 
@@ -114,8 +115,7 @@ function waterWorthMoved(plant, species, { water, supply, supplyOneMore }, dt) {
  * the last full decision, which may have made far more. Changes nothing.
  */
 function energyWorthMoved(plant, species) {
-  const { size, energyValue } = plant.rest;
-  const upkeep = upkeepOf(plant, species, size);
+  const { upkeep, energyValue } = plant.rest;
   const { value } = energyPrice(species, upkeep, plant.energy, upkeep);
   return Math.abs(value - energyValue) > REST_PRICE_SHARE * energyValue;
 }
@@ -136,8 +136,8 @@ function shadeHolds({ blades, rest: memo, index: { slots, projectSlots } }, map)
 
 /**
  * The quick check of a turn: whether nothing calls for a decision. The store is nearly full, the plant got its water,
- * the ground could supply its leaves in full photosynthesis, and species, size, seed, light, prices and root gain
- * are as its last full decision found them. Changes nothing but what the memo notes of the light.
+ * the ground could supply its flowers and its leaves in full photosynthesis, and species, size, seed, light, prices and
+ * root gain are as its last full decision found them. Changes nothing but what the memo notes of the light.
  * @param {Plant} plant
  * @param {Species} species
  * @param {Surroundings} around
@@ -149,23 +149,24 @@ export function rests(plant, species, around, dt) {
   const memo = plant.rest;
   if (memo.species !== species || memo.seed !== plant.seed || memo.extinction !== map.extinction ||
       place.mmPerModelMetre !== plant.mmPerModelMetre) return false;
-  const { flows } = species.organs.leaf;
-  if (plant.energy < REST_STORE_SHARE * species.energy.store_max ||
-      supply < (flows.water + flows.photoWater) * memo.size) return false;
+  if (plant.energy < REST_STORE_SHARE * species.energy.store_max || supply < memo.fullWater) return false;
   // It may have asked for less than it now uses, when its reserve was full.
-  const used = restingNeed(species, memo) * dt;
+  const used = memo.need * dt;
   if (water < Math.min(demand(plant, species, dt), used) * (1 - DRINK_TOLERANCE) || plant.water + water < used) {
     return false;
   }
   return !waterWorthMoved(plant, species, around, dt) && !energyWorthMoved(plant, species) && shadeHolds(plant, map);
 }
 
-/** A turn without a decision: the leaves use their water and make the upkeep again, so that the store stays. */
-export function rest(plant, species, { water }, dt, books) {
+/**
+ * A turn without a decision: leaves and flowers use their water, and the leaves make the upkeep again, so that the
+ * store stays.
+ */
+export function rest(plant, { water }, dt, books) {
   plant.inflow = inflowAfter(plant, water, dt);
-  plant.need = restingNeed(species, plant.rest);
+  plant.need = plant.rest.need;
   books.waterUsed = plant.need * dt;
   plant.water += water - books.waterUsed;
-  plant.income = upkeepOf(plant, species, plant.rest.size);
+  plant.income = plant.rest.upkeep;
   books.energyMade = books.energyUsed = plant.income * dt;
 }

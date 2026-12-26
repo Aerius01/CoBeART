@@ -674,7 +674,8 @@ function isLastBeforePieces(plant, organ) {
  */
 function dropOrgans(plant, species, around, prices, books) {
   const { map, own, place } = around;
-  const { flows } = species.organs.leaf;
+  const { flower: flowerOrgan, stem: stemOrgan, leaf: { flows } } = species.organs;
+  const guarded = flowerOrgan !== undefined || stemOrgan !== undefined;
   const { blades, values, index: { leaves, slots, flowers, starts, flowerStarts } } = plant;
   const full = fullLeafArea(place.mmPerModelMetre);
   const worth = presentValues(prices, 0);
@@ -698,8 +699,7 @@ function dropOrgans(plant, species, around, prices, books) {
     const oldest = starts[s];
     // While a young blade is still inside an older sheath, or so small that its areas round to 0, readLight finds no
     // light for it, and it looks worthless. The grass drops such a leaf, as its growth must stay as it is.
-    if ((plant.flowering || plant.stemmed) && !leaves[oldest].settled &&
-        bladeArea(blades, slots[oldest] * BLADE_STRIDE) === 0) continue;
+    if (guarded && !leaves[oldest].settled && bladeArea(blades, slots[oldest] * BLADE_STRIDE) === 0) continue;
     const size = values[slots[oldest] * VALUE_STRIDE + SIZE];
     const light = potential[oldest] - takenFromOwn(own, map, blades, slots[oldest] * BLADE_STRIDE, oldest) / full;
     const back = Math.min(species.decisions.recover_share * size, room);

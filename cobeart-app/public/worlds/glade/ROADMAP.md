@@ -85,6 +85,7 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
   - An organ is dropped on purpose only if it takes more from the rest than it gives, such as a leaf in lasting shade. Today each is judged alone at the prices of the moment as if they lasted for ever, so in a drought a plant sheds all it has.
   - Losing every leaf is not death. A plant without any lives on from its stores and grows again when that pays; no rule says when a new shoot may come. It is dead when nothing is left alive that could grow. No rule protects the last leaf.
   - Phase 1 does not build this, as it rests on the worth of reproduction. Until then a plant with stems dies with its last leaf or flower, which it may drop itself.
+- **GF28 A stem piece is built at the end of its shoot or in a side shoot of its own, never below what stands already.** The engine refuses such a build with an error: the leaves above would have to leave their sheaths, and no planned species grows that way.
 
 ## Values and reference numbers
 
@@ -215,7 +216,7 @@ WPs are written at its start. Contents:
 
 ## Phase 5: The grass follows
 
-The grass takes over blind seeds (GF10), water by worth (GF11) and reproduction as its goal (GF5), so that all species share one set of rules. It also takes over GF27: a grass plant may lose every leaf and grow again from its tips and side buds. New shoots come whenever they pay, in a healthy plant or a dying one, without a rule for either (the user). To settle in its grill: which places of a grass shoot outlive its leaves (today they go with the leaf, and the last leaf never drops, GM13), and what a leafless shoot costs, as it has no stem piece whose upkeep would end it. Roots cost water to keep from here on (GF27). This changes how it grows on purpose:
+The grass takes over blind seeds (GF10), water by worth (GF11) and reproduction as its goal (GF5), so that all species share one set of rules. It also takes over GF27: a grass plant may lose every leaf and grow again from its tips and side buds. New shoots come whenever they pay, in a healthy plant or a dying one, without a rule for either (the user). To settle in its grill: which places of a grass shoot outlive its leaves (today they go with the leaf, and the last leaf never drops, GM13), and what a leafless shoot costs, as it has no stem piece whose upkeep would end it. Roots cost water to keep from here on (GF27). The grass can drop a leaf before its blade has any area, as it then looks worthless (5 of 40 random settings, never at the presets); plants with stems or flowers are guarded against it in `dropOrgans`, and the grass gets the same guard here. This changes how it grows on purpose:
 
 - **Expected:** it spreads more slowly, as lost seeds must be paid again; plants in a full meadow keep paying for seeds, so fewer of them rest and a step takes longer. Measure both before building.
 - The user agrees to the new reference numbers. The old rules are then removed from the engine.

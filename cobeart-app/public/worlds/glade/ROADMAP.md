@@ -89,15 +89,16 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
 - **GF28 A stem piece is built at the end of its shoot or in a side shoot of its own, never below what stands already.** The engine refuses such a build with an error: the leaves above would have to leave their sheaths, and no planned species grows that way.
 
 **Shape, shortage and seeds (grill of Phase 2, 2026-12-26)**
-- **GF29 A flower ends its stem** (the user). The tip of a stem offers a leaf, after which the stem can go on and a bud stays in the leaf's axil, or a flower, after which nothing follows. Clusters come from stems that branch below their flowers, as in the photo. Without it one stem carried a quarter to a third of a plant's flowers. No bonus for height: it put half the flowers back on one stem and delayed the first bloom to about 50 leaves.
+- **GF29 (replaced by GF38) A flower ends its stem** (the user). The tip of a stem offers a leaf, after which the stem can go on and a bud stays in the leaf's axil, or a flower, after which nothing follows. Clusters come from stems that branch below their flowers, as in the photo. Without it one stem carried a quarter to a third of a plant's flowers. No bonus for height: it put half the flowers back on one stem and delayed the first bloom to about 50 leaves.
 - **GF30 Flowers seek light as leaves do** (the user), with the same light map and reading: a flower is worth its share of what is seen of it from above, by the share of its disc that is lit.
 - **GF31 A stem piece costs more the further out it stands,** by the square of its place counted from the ground, up to a full size. Without it single plants reached 70 cm.
-- **GF32 A stem may branch at any of its leaves once something younger stands above,** whenever a branch pays.
+- **GF32 (replaced by GF38) A stem may branch at any of its leaves once something younger stands above,** whenever a branch pays.
 - **GF33 A flower stands on a short stalk, tilted at random by up to 25 degrees around the direction of its stem,** with a slider (settles GF26). The light map takes it as level.
 - **GF34 What a plant drops on purpose is judged by usual prices,** those of the last seconds smoothed over `memory_s`, so that a short drought does not strip it, and only if it is not worth keeping at the prices of the moment either (found in 2.4: after a drought plants dropped what they had just built, and walking ones never grew back). What it builds and pays follows the prices of the moment.
 - **GF35 A plant wishes for seeds by the leaves it has now** (the user). A flower uses about 0.7 of the water of a full-size leaf, so in a drought flowers go before leaves without a rule for it, as in a real plant.
 - **GF36 A plant is dead when its last leaf, flower and stem piece has withered.** Until then it lives from its stores and grows again when that pays. A tuft without stems dies with its last leaf.
 - **GF37 Seeds are paid only from what the store holds beyond the plant's own upkeep for the next `horizon_s`,** so a plant does not die of seeding (GF12).
+- **GF38 The stock grows as the real plant does** (the user, after seeing the plants of 2.5: far too many shoots, dense at the bottom, forks near the ground). Whole-plant photos (iNaturalist observations 194603467 and 194603466) show a flat tuft, one upright stem from its middle, a ring of stems that lean outward and curve up, hardly any forks, small leaves on the lower part of each stem, and flowers only at the top, one after another on short side stalks while the tip goes on. So: stems do not branch; a stem carries leaves up to a given place and from then on only flowers; a flower sits on the side of its stem, whose tip offers a further short piece with the next flower; the tip of the tuft may become the middle stem once the tuft has enough leaves, and then the tuft makes no more leaves. The cost of a piece keeps growing with the square of its place (GF31) without the old limit at place 8, and starting a stem costs extra, which sets how many there are. The user chose variant B (4 to 5 stems, leaning outward) and flowers of 3 cm, down from 5, on the slider: large flowers shade their neighbours and keep clusters small. Prototype: `implementation/glade/flowering_prototype/structure_b/`.
 
 ## Values and reference numbers
 
@@ -306,6 +307,13 @@ Interfaces settled by the orchestrator:
 - **Must pass:** growth fingerprint equal and the grass no slower; the rest comparison; lone flowering plants grow the same, and what a saving changes is named with numbers; profile before and after in the report. An aim missed is reported, not forced.
 
 **For the user at the gate:** single plants on the plant page, in both modes. Structure and number of flowers are the question, not looks.
+
+### 2.7 The stock's real structure (Opus, wave 6)
+
+- **Owns:** `species/stock.mjs`, `dev/plant-row.mjs`, `dev/plant.html`, `test/glade-species-stock.test.js`, `test/glade-species-page.test.js`. Engine changes are not expected: the prototype needed none.
+- **Uses:** the engine as 2.6 leaves it.
+- **Scope:** GF38 as rules and named slider values, without the prototype's switches or leftovers (`B`'s side stems, `K` and all code only they use go). Values from the prototype's variant B with `flower_mm` 30: leaves up to place 4, flowers from place 4, start of a stem 0.12 and spike piece 0.02 of the old full piece, spike pieces 14 mm, stalks 16 mm at about 55 degrees, stems leaning 75 degrees at first and righting by 0.7 per piece. Then tune: fewer stems without a flower (about one in four in the prototype), and flowers before leaves in a drought as in 2.5, by values and not by new rules.
+- **Must pass:** over 40 lone plants per mode: no forks; 4 to 6 stems from the base; 7 or more flowers; every flower at place 4 or higher; top at most 25 cm on average and no plant above 40; every plant in bloom; drought results reported beside those of 2.5. The grass's growth fingerprint unchanged, all tests, fitness, and the step times of 2.6's bench reported again.
 
 ## Phase 3: Shapes and drawing
 

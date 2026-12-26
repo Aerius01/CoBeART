@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GF`. Scope: a first flowering species, Virginia stock, that lives by the economy of the grass and shares the meadow with it. It is the template for flowering species, as the grass is for the others. Decisions are numbered `GF1`, `GF2` and so on.
 
-**Status (2026-12-26):** Phase 1 in progress on `gf-1-organs`, from `main` at `5b4e25c`.
+**Status (2026-12-26):** Phase 1 complete (branch `gf-1-organs`). Next: Phase 2, from the head of `main` once Phase 1 is merged. Its WPs are written at its start.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour.
@@ -182,7 +182,7 @@ At the end of this phase the flowering species lives in the simulation and on th
   - Only the oldest leaf or flower of a shoot is judged for dropping, so a worthless flower high on a stem waits behind an older healthy leaf and holds the stem up. A side shoot without pieces never drops its last one, which holds its stem piece too. Water by worth (GF11) reaches the same code.
   - In a drought plants with stems shed their leaves within about 2 s, where grass took 8 s.
   - `dropOrgans` judges a leaf or flower on a growing piece by the light it takes from the plant's own leaves where it is now, not where it will stand. With stems that lengthen over 12 phyllochrons or more (the test species: 2), a plant can build a flower that pays and drop it one or two phyllochrons later. The light it catches is already read at its full height (`readRisen`).
-  - A turn of a growing plant with stems costs about 10 times that of a grass plant (78 against 8 microseconds), a full decision of a grown one 13 to 16 against 9.
+  - A turn of a growing plant with stems (on average 91 pieces and 54 leaves at the end) costs about 37 to 40 microseconds once the code is warm and about 70 in the first seconds of a process, against 8 for a grass plant.
 - **For GF27:** `waterPrice` divides by what leaves and flowers could use, so a plant without any gets an infinite price ratio, or NaN when it holds no water either; the water its stems need must enter it. `retire` in `engine/losses.mjs` holds the present condition of death. The rest gate assumes that a bare piece that costs upkeep is kept only by an option worth paying.
 - **First commits of GF27, from the structure review of Phase 1** (behaviour kept, the grass bit for bit):
   - One definition each of a living shoot and a living plant. Today the index (two mirrored conditions), `retire`, `mayDrop` and `hasLivingPiece` each have their own and must agree. The index should also link its shoot `s` to the `Shoot`, filled only for plants with flowers or stems.
@@ -243,3 +243,18 @@ The grass takes over blind seeds (GF10), water by worth (GF11) and reproduction 
 ## Outcomes
 
 One subsection per phase: commit ids, test results, decisions, lessons, and the next phase's base commit.
+
+### Phase 1: Several kinds of organs (2026-12-26)
+
+Built on `gf-1-organs` from `5b4e25c`: 1.1 `925c649`, 1.2 `3e57577`, 1.3 `d4f0bd1`, fixes of the reviews `33b90c1` to `c370fb5` and `2f9b9e9`, split and tidying of the engine `45fa168` and `6029420`, saved work `394ff19`, last tests `288afb0`. The next phase starts from the head of `main` after the merge.
+
+- **Results:** the grass is bit for bit the same (growth fingerprint `fbcf5280e89a38f9`, 46 runs, `implementation/glade/flowering_tools/growth.sh`); 427 tests; fitness 0 violations; step 3.66 ms against 3.70 before the phase (8 alternating runs each). The world and the plant page ran in Electron without errors.
+- **Modules now:** `engine/plant.mjs` (life and order of a step), `plant-light.mjs`, `losses.mjs` (wilting, dropping, death, fading), `options.mjs` (what places offer), `projects.mjs` (valuing and paying), `stems.mjs`.
+- **Decisions during the phase:** GF21 to GF28. GF27, the network of worth, replaces two attempts to rule when a plant may lose its last leaf; the user prefers the economy over single rules.
+- **Reviews:** correctness 3 rounds (3, 2 and 1 defects, the last left for Phase 2), structure, optimization, final correctness without defects.
+- **Lessons:**
+  - The grass can be compared by named values only; a hash over every field reports each new field as a change.
+  - One series of 5 speed runs cannot tell 1% from 3%. Alternate at least 8 runs on fixed cores with nothing else running.
+  - A function that outgrows V8's inlining limit (460 bytecodes) costs the grass about 1%; `indexShoots` is past it.
+  - Test species at one phyllochron hide faults: the worst defect showed at 0.16 s and above 1 s only.
+- **Fixer models:** Jev said Opus for all five fix briefs. Sonnet did two of them well (the last-leaf fix, later withdrawn; round 1), Opus the others, one of which was stopped when the design changed.

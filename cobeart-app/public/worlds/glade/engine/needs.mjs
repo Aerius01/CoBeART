@@ -3,7 +3,7 @@
 
 import { price } from './economy.mjs';
 import { uptakeOf } from './roots.mjs';
-import { flowerOf } from './species.mjs';
+import { flowerOf, stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./plant.mjs').Plant} Plant */
@@ -27,9 +27,13 @@ const NO_FLOWS = Object.freeze({ water: 0, upkeep: 0 });
 /** The flows of the plant's flowers per size, 0 if it has none alive. */
 const flowerFlows = ({ index }, species) => (index.flowerSize > 0 ? flowerOf(species).flows : NO_FLOWS);
 
-/** Energy per s the living leaves and flowers and the roots use to stay alive. */
+/** Energy per s the living stem pieces use to stay alive. */
+const stemUpkeep = ({ index }, species) => (index.stemSize > 0 ? stemOf(species).upkeep * index.stemSize : 0);
+
+/** Energy per s the living leaves, flowers and stem pieces and the roots use to stay alive. */
 export const upkeepOf = (plant, species) => species.organs.leaf.flows.upkeep * plant.index.leafArea +
-  species.roots.upkeep * plant.units + flowerFlows(plant, species).upkeep * plant.index.flowerSize;
+  species.roots.upkeep * plant.units + flowerFlows(plant, species).upkeep * plant.index.flowerSize +
+  stemUpkeep(plant, species);
 
 /** Water per s the living leaves and flowers always need. */
 export const steadyWater = (plant, species) => species.organs.leaf.flows.water * plant.index.leafArea +

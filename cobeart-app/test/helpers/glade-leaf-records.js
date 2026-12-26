@@ -5,6 +5,8 @@
 // the same 16 numbers: base x, y, z, scale; shoot axis x, y, azimuth, age; health, fade, enclosed length, phase; plant,
 // variant, angle offset, sheath offset.
 
+const { standsOf } = require('./glade-engine-lives.js');
+
 const RECORD_FLOATS = 28;
 const POSED_FLOATS = 16;
 const HALF_PI = Math.PI / 2;
@@ -73,12 +75,17 @@ function posedLeaves(engine, plant, species, alpha, row, out, index) {
 
 const meanHealth = (weights, weighted, count, sum) => (weights > 0 ? weighted / weights : count > 0 ? sum / count : 0);
 
-/** The same leaves as posedLeaves by the arithmetic before GM36, read from the plant's leaf objects. */
+/**
+ * The same leaves as posedLeaves by the arithmetic before GM36, read from the plant's leaf objects. A leaf on a stem
+ * piece stands where the end of the step finds it, along the piece, and only leaves on the same piece enclose it.
+ */
 function referenceLeaves(plant, species, alpha, row, out, index) {
   const { fade_s: fadeSeconds, reference } = species.organs.leaf;
   const lean = (species.shoot_lean_deg * Math.PI) / 180;
   const clock = plant.clock - (1 - alpha) * plant.lastClock;
   const time = plant.time - (1 - alpha) * plant.lastDt;
+  const stands = plant.pieces.length > 0 ?
+    standsOf(plant.symbols, plant.clock, species.organs.stem.elongation_age) : null;
   let next = index;
   const bornOf = (organs, seconds) => organs.filter((leaf) => leaf.birth <= clock + 1e-9).map((leaf) => {
     const age = Math.max(0, clock - leaf.birth);
@@ -87,7 +94,7 @@ function referenceLeaves(plant, species, alpha, row, out, index) {
     const health = leaf.prevHealth + (leaf.health - leaf.prevHealth) * alpha;
     return { leaf, age, extension, fade, health, own: leaf.sheath_m * extension, weight: extension * (1 - fade) };
   });
-  for (const { symbol: { base, azimuth, splay }, leaves, flowers } of plant.shoots) {
+  for (const { symbol: shoot, leaves, flowers } of plant.shoots) {
     const born = bornOf(leaves, fadeSeconds);
     if (born.length === 0) continue;
     const meanOf = (some) => meanHealth(some.reduce((sum, l) => sum + l.weight, 0),
@@ -98,10 +105,14 @@ function referenceLeaves(plant, species, alpha, row, out, index) {
     const leaning = organs.filter(({ leaf }) => leaf.dropped !== 2);
     let health = meanOf(staying);
     if (leaning.length > staying.length) health = meanOf(leaning) + (health - meanOf(leaning)) * alpha;
-    const outward = Math.sin(Math.min(HALF_PI, splay + lean * (1 - health)));
     born.forEach(({ leaf, age, extension, fade, health: ownHealth, own }, k) => {
+      const { base, azimuth, splay, stretch } = stands?.get(leaf) ?? { ...shoot, stretch: 0 };
+      // The lean is that of the shoot's own axis.
+      const leans = azimuth === shoot.azimuth && splay === shoot.splay;
+      const outward = Math.sin(Math.min(HALF_PI, splay + (leans ? lean * (1 - health) : 0)));
       let height = own;
       for (const older of born.slice(0, k)) {
+        if (stands && stands.get(older.leaf).stretch !== stretch) continue;
         if (older.fade < 1) height = Math.max(height, own + (older.own - own) * (1 - older.fade));
       }
       out.set([

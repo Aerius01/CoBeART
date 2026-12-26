@@ -6,6 +6,7 @@ import { ENGINE_KINDS } from './species.mjs';
 /** @typedef {import('./species.mjs').ShootSymbol} ShootSymbol */
 /** @typedef {import('./species.mjs').Leaf} Leaf */
 /** @typedef {import('./species.mjs').Flower} Flower */
+/** @typedef {import('./species.mjs').Stem} Stem */
 /** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 
 /**
@@ -14,12 +15,13 @@ import { ENGINE_KINDS } from './species.mjs';
  * @property {Leaf[]} leaves in birth order
  * @property {Flower[]} flowers in birth order; shoots without any share one empty array, which nothing may fill
  * @property {SpeciesSymbol[]} others species symbols, in string order
+ * @property {number} pieces how many stem pieces it has
  */
 
 const isSpeciesSymbol = ({ kind }) => !ENGINE_KINDS.includes(kind);
 
 /**
- * @param {Leaf | Flower} organ
+ * @param {Leaf | Flower | Stem} organ
  * @returns {boolean} false from its death or drop on, while it still wilts and fades
  */
 export const isAlive = (organ) => organ.death === null;
@@ -27,11 +29,14 @@ export const isAlive = (organ) => organ.death === null;
 /**
  * @param {Leaf[]} leaves of one shoot in birth order
  * @param {number} count how many of them, from the oldest on
+ * @param {Stem | null} below the stem piece they stand on; those on another one do not count
  * @returns {number} the longest full sheath among the living ones of those, 0 for none
  */
-export function longestSheath(leaves, count) {
+export function longestSheath(leaves, count, below) {
   let longest = 0;
-  for (let k = 0; k < count; k++) if (isAlive(leaves[k])) longest = Math.max(longest, leaves[k].sheath_m);
+  for (let k = 0; k < count; k++) {
+    if (isAlive(leaves[k]) && leaves[k].below === below) longest = Math.max(longest, leaves[k].sheath_m);
+  }
   return longest;
 }
 
@@ -51,11 +56,13 @@ export function speciesSymbolsAfter(symbols, organ) {
 /** One for all, as an array of its own for every shoot is memory each step would have to load. @type {Flower[]} */
 const NO_FLOWERS = [];
 
-// Scratch of indexShoots: the numbers of the open shoots, and how much each shoot holds so far.
+// Scratch of indexShoots: the numbers of the open shoots, how much each shoot holds so far, and its last stem piece or,
+// before its first, the one it grew from.
 const openShoots = [];
 const leafCounts = [];
 const flowerCounts = [];
 const otherCounts = [];
+const tops = [];
 
 /**
  * Puts `organ` among the first `count` of `organs`, which are in birth order. A rule that puts its organ before older
@@ -68,7 +75,8 @@ function insertBorn(organs, count, organ) {
 }
 
 /**
- * The shoots of a string, in the order of their `S`.
+ * The shoots of a string, in the order of their `S`. Tells every organ and place of a string with stem pieces which one
+ * is `below` it; without pieces it is null from the start.
  * @param {PlantSymbol[]} symbols
  * @param {Shoot[]} [shoots] refilled in place, their arrays too, and returned; a plant keeps its own this way
  * @returns {Shoot[]}
@@ -76,29 +84,42 @@ function insertBorn(organs, count, organ) {
 export function indexShoots(symbols, shoots = []) {
   let count = 0;
   let depth = 0;
+  let stemmed = false;
   for (let i = 0; i < symbols.length; i++) {
     const symbol = symbols[i];
     const { kind } = symbol;
     if (kind === 'S') {
-      if (count === shoots.length) shoots.push({ symbol, leaves: [], flowers: NO_FLOWERS, others: [] });
+      if (count === shoots.length) shoots.push({ symbol, leaves: [], flowers: NO_FLOWERS, others: [], pieces: 0 });
       else shoots[count].symbol = symbol;
       // A top-level S has no bracket to close it, so it replaces whatever was open.
       if (symbols[i - 1]?.kind !== '[') depth = 0;
       leafCounts[count] = 0;
       flowerCounts[count] = 0;
       otherCounts[count] = 0;
+      shoots[count].pieces = 0;
+      tops[count] = depth > 0 ? tops[openShoots[depth - 1]] : null;
       openShoots[depth++] = count++;
     } else if (kind === ']') {
       depth--;
+    } else if (kind === 'T') {
+      const at = openShoots[depth - 1];
+      stemmed = true;
+      symbol.below = tops[at];
+      symbol.shoot = shoots[at].symbol;
+      shoots[at].pieces++;
+      tops[at] = symbol;
     } else if (kind === 'L') {
       const at = openShoots[depth - 1];
+      if (stemmed) symbol.below = tops[at];
       insertBorn(shoots[at].leaves, leafCounts[at]++, symbol);
     } else if (kind === 'F') {
       const at = openShoots[depth - 1];
+      if (stemmed) symbol.below = tops[at];
       if (shoots[at].flowers.length === 0) shoots[at].flowers = [];
       insertBorn(shoots[at].flowers, flowerCounts[at]++, symbol);
     } else if (kind !== '[') {
       const at = openShoots[depth - 1];
+      if (stemmed) symbol.below = tops[at];
       shoots[at].others[otherCounts[at]++] = symbol;
     }
   }
@@ -113,14 +134,14 @@ export function indexShoots(symbols, shoots = []) {
 }
 
 /**
- * The string without the `S` and brackets of shoots that hold no leaf, no flower and no species symbol. Their side
- * shoots stay where they are, so the symbols around them keep their shoot.
+ * The string without the `S` and brackets of shoots that hold no organ and no species symbol. Their side shoots stay
+ * where they are, so the symbols around them keep their shoot.
  * @param {PlantSymbol[]} symbols
  * @returns {PlantSymbol[]}
  */
 export function dropEmptyShoots(symbols) {
   const empty = new Set(indexShoots(symbols)
-    .filter(({ leaves, flowers, others }) => leaves.length + flowers.length + others.length === 0)
+    .filter(({ leaves, flowers, others, pieces }) => leaves.length + flowers.length + others.length + pieces === 0)
     .map((shoot) => shoot.symbol));
   if (empty.size === 0) return symbols;
   const dropped = new Set(empty);

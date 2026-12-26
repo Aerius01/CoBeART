@@ -14,6 +14,8 @@ const loadEngine = async () => ({
   ...await import('../../public/worlds/glade/engine/light.mjs'),
   ...await import('../../public/worlds/glade/engine/pose.mjs'),
   ...await import('../../public/worlds/glade/engine/string.mjs'),
+  ...await import('../../public/worlds/glade/engine/stems.mjs'),
+  ...await import('../../public/worlds/glade/engine/blade.mjs'),
 });
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -102,6 +104,12 @@ function makeSpecies(values = {}) {
   };
 }
 
+/** What the test species say of flowers and stem pieces. */
+const FLOWER = {
+  cost: 4, flows: { water: 0.004, upkeep: 0.15 }, worth: 6, fade_s: 0.7, radius_m: 0.02, opening_age: 1.5,
+};
+const STEM = { cost: 0.5, upkeep: 0.01, fade_s: 0.5, elongation_age: 2 };
+
 const flowerSymbol = (draw, rank, size) => ({
   kind: 'F', rank, size, azimuth: 2 * Math.PI * draw(), phase: draw(),
 });
@@ -114,7 +122,7 @@ const flowerSymbol = (draw, rank, size) => ({
 function makeFlowering(values = {}, flower = {}, bloomSize = 1) {
   const species = makeSpecies(values);
   species.name = 'test flower';
-  species.organs.flower = { cost: 4, flows: { water: 0.004, upkeep: 0.15 }, worth: 6, fade_s: 0.7, ...flower };
+  species.organs.flower = { ...FLOWER, ...flower };
   const { A: leafOf, B: sideShootOf } = species.rules;
   species.rules = {
     A: (apex, ctx) => [leafOf(apex, ctx), {
@@ -153,11 +161,14 @@ const L = (size = 1) => ({ kind: 'L', size });
 
 /**
  * A species whose axiom is the given symbols, with the rules of makeSpecies, for hand-made cases. Leaves are written
- * as {size}; they are born in string order.
+ * as {size}; they are born in string order. It has stem pieces, whose size in the axiom the seedling states.
  */
 function fixedSpecies(symbols, values = {}) {
   const species = makeSpecies(values);
-  species.seedling.leaf_area = symbols.reduce((sum, s) => (s.kind === 'L' ? sum + s.size : sum), 0);
+  const sizeOf = (kind) => symbols.reduce((sum, s) => (s.kind === kind ? sum + s.size : sum), 0);
+  species.seedling.leaf_area = sizeOf('L');
+  if (sizeOf('T') > 0) species.seedling.stem_size = sizeOf('T');
+  species.organs.stem = { ...STEM };
   species.axiom = () => ({
     action: 'fixed',
     produce: (draw) => symbols.map((s) => (s.kind === 'L' ? leafSymbol(draw, 1, s.size) : s)),
@@ -319,7 +330,7 @@ function checkSlots(engine, plant, what) {
 }
 
 module.exports = {
-  SEEDS, DT, L, loadEngine, makeSpecies, makeFlowering, fixedSpecies, flowerSymbol, shootSymbol, createBed, setRoof,
-  isBare, step, feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, expectedPrices, close, held, checkBooks,
-  liveThrough, checkEveryStep, forgetRest, decidedIn, seededRandom,
+  SEEDS, DT, L, FLOWER, STEM, loadEngine, makeSpecies, makeFlowering, fixedSpecies, flowerSymbol, shootSymbol,
+  createBed, setRoof, isBare, step, feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, expectedPrices, close,
+  held, checkBooks, liveThrough, checkEveryStep, forgetRest, decidedIn, seededRandom,
 };

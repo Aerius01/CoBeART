@@ -5,9 +5,11 @@
 // 28 floats are the layout of render/organ/leaf-layout.mjs. Allocates nothing per leaf.
 // Reading the leaf objects of thousands of plants costs far more than the arithmetic, so poseLeaves reads the packed
 // copy `plant.pose` of this module. Flowers have no record here: they only count in the lean of their shoot.
+// Where the leaves on stem pieces stand it takes from the objects (liftLeaves), of plants that have pieces.
 
 import { smoothstep } from './blade.mjs';
-import { flowerOf } from './species.mjs';
+import { flowerOf, stemOf } from './species.mjs';
+import { createStand, standOn } from './stems.mjs';
 import { isAlive } from './string.mjs';
 
 /** Floats per leaf record. */
@@ -57,28 +59,33 @@ const BEFORE = 0;
 const MIDWAY = 2;
 const AFTER = 4;
 let moments = createMoments(64);
+/** Per leaf of the shoot in the moments the stem piece it stands on, by its seq; 0 without one, as between two uses. */
+let stretches = new Int32Array(64);
+const stand = createStand();
 
 function reserveScratch(count) {
-  if (count > moments[BEFORE].sheaths.length) moments = createMoments(2 * count);
+  if (count <= stretches.length) return;
+  moments = createMoments(2 * count);
+  stretches = new Int32Array(2 * count);
 }
 
 /**
  * The older leaf whose sheath holds a blade up the most: a sheath longer than `own` raises the blade by the difference,
- * less the share by which its leaf has faded.
- * @param {number} own the leaf's sheath length
- * @param {ArrayLike<number>} olderSheaths sheath lengths of the older leaves of the shoot
- * @param {ArrayLike<number>} olderFades their fades
- * @param {number} count entries of the two arrays that are older leaves
+ * less the share by which its leaf has faded. A leaf on another stem piece holds up none.
+ * @param {number} k entry of the leaf in the arrays, which hold the leaves of its shoot from the oldest on
+ * @param {ArrayLike<number>} sheaths their sheath lengths
+ * @param {ArrayLike<number>} fades
+ * @param {ArrayLike<number>} pieces a number for the piece each stands on
  * @returns {number} its entry, or -1 if none raises the blade
  */
-export function encloserOf(own, olderSheaths, olderFades, count) {
+export function encloserOf(k, sheaths, fades, pieces) {
   let encloser = -1;
   let most = 0;
-  for (let k = 0; k < count; k++) {
-    const raised = (olderSheaths[k] - own) * (1 - olderFades[k]);
-    if (raised > most) {
+  for (let j = 0; j < k; j++) {
+    const raised = (sheaths[j] - sheaths[k]) * (1 - fades[j]);
+    if (raised > most && pieces[j] === pieces[k]) {
       most = raised;
-      encloser = k;
+      encloser = j;
     }
   }
   return encloser;
@@ -187,7 +194,7 @@ function readMoment({ alpha, sheaths, fades }, plant, first, leafCount, count, e
 }
 
 /** Mean health of the shoot read into `moment`, over its `total` leaves and flowers. */
-function healthAt({ alpha, sheaths, fades }, plant, first, total) {
+function healthAt({ alpha, sheaths, fades }, plant, first, total, elongationAge) {
   const { pose } = plant;
   const clock = plant.clock - (1 - alpha) * plant.lastClock;
   let weights = 0;
@@ -202,7 +209,10 @@ function healthAt({ alpha, sheaths, fades }, plant, first, total) {
   for (let k = 0, p = first; k < total; k++, p += LEAF_STRIDE) {
     const dropped = pose[p + LEAF_DROPPED];
     if (dropped === 2 || pose[p + LEAF_BIRTH] > clock + CLOCK_TOLERANCE) continue;
-    const weight = (sheaths[k] / pose[p + LEAF_SHEATH]) * (1 - fades[k]);
+    const sheath = pose[p + LEAF_SHEATH];
+    // A leaf on a stem piece may have no sheath.
+    const grown = sheath > 0 ? sheaths[k] / sheath : smoothstep((clock - pose[p + LEAF_BIRTH]) / elongationAge);
+    const weight = grown * (1 - fades[k]);
     const health = pose[p + LEAF_PREV_HEALTH] + (pose[p + LEAF_HEALTH] - pose[p + LEAF_PREV_HEALTH]) * alpha;
     if (dropped === 0) {
       weights += weight;
@@ -233,7 +243,7 @@ function isSound(pose, first, end) {
 }
 
 /** The older leaf that encloses leaf `k` of the shoot at `moment`, or -1. */
-const encloserAt = ({ sheaths, fades }, k) => encloserOf(sheaths[k], sheaths, fades, k);
+const encloserAt = ({ sheaths, fades }, k) => encloserOf(k, sheaths, fades, stretches);
 
 /** How far the shoot's leaf `j` holds up leaf `k` at `moment`, m; 0 for -1. */
 const raisedBy = ({ sheaths, fades }, j, k) => (j < 0 ? 0 : Math.max(0, (sheaths[j] - sheaths[k]) * (1 - fades[j])));
@@ -249,7 +259,7 @@ function encloserBetween(k, one, other) {
     const known = Math.max(raisedBy(moments[m], one, k), raisedBy(moments[m], other, k));
     for (let j = 0; j < k; j++) {
       const above = raisedBy(moments[m], j, k) - known;
-      if (above > most) {
+      if (above > most && stretches[j] === stretches[k]) {
         most = above;
         between = j;
       }
@@ -309,6 +319,30 @@ function encloseMoving(plant, first, leafCount, fadeSeconds, out, o) {
 }
 
 /**
+ * Corrects the records of the leaves that stand on stem pieces, which the pose knows nothing of: the base and axis
+ * they have at the end of the step. The axis is that of the piece, which does not lean; a leaf before its shoot's first
+ * piece keeps the axis of the shoot.
+ */
+function liftLeaves({ shoots, clock }, { elongation_age: elongationAge }, out, index) {
+  let o = index * LEAF_FLOATS;
+  for (const { symbol, leaves } of shoots) {
+    for (const { below } of leaves) {
+      if (below !== null) {
+        const { base, azimuth, splay } = standOn(symbol, below, clock, elongationAge, stand);
+        out[o] = base[0];
+        out[o + 1] = base[1];
+        out[o + 2] = base[2];
+        if (below.shoot === symbol) {
+          out[o + 8] = azimuth;
+          out[o + 9] = out[o + 10] = out[o + 11] = Math.sin(splay);
+        }
+      }
+      o += LEAF_FLOATS;
+    }
+  }
+}
+
+/**
  * Writes every leaf of the plant, shoot by shoot in birth order, over the last step. Births are relative to the plant's
  * `shownClock`, so that they stay exact in float32 at any age; writePoseClock counts from the same moment. Of the
  * older leaves whose sheaths hold a blade up, a record has the one that does so the most before the step, the one that
@@ -348,19 +382,24 @@ export function poseLeaves(plant, species, row, out, index) {
     let outwardMidway = outwardBefore;
     let outwardAfter = outwardBefore;
     // Most shoots are sound and full grown, and nothing in them moves.
-    if (sound && pose[leavesEnd - LEAF_STRIDE + LEAF_BIRTH] <= grownBefore) {
+    if (!plant.stemmed && sound && pose[leavesEnd - LEAF_STRIDE + LEAF_BIRTH] <= grownBefore) {
       encloseStill(plant, first, leafCount, out, o);
     } else {
       reserveScratch(count);
       for (const moment of moments) {
         readMoment(moment, plant, first, leafCount, count, elongationAge, fadeSeconds, flowerFadeSeconds);
       }
+      if (plant.stemmed) {
+        const oldest = o / LEAF_FLOATS - index;
+        for (let k = 0; k < leafCount; k++) stretches[k] = plant.leaves[oldest + k].below?.seq ?? 0;
+      }
       encloseMoving(plant, first, leafCount, fadeSeconds, out, o);
+      if (plant.stemmed) stretches.fill(0, 0, leafCount);
     }
     if (!sound) {
-      outwardBefore = outwardAt(splay, lean, healthAt(moments[BEFORE], plant, first, count));
-      outwardMidway = outwardAt(splay, lean, healthAt(moments[MIDWAY], plant, first, count));
-      outwardAfter = outwardAt(splay, lean, healthAt(moments[AFTER], plant, first, count));
+      outwardBefore = outwardAt(splay, lean, healthAt(moments[BEFORE], plant, first, count, elongationAge));
+      outwardMidway = outwardAt(splay, lean, healthAt(moments[MIDWAY], plant, first, count, elongationAge));
+      outwardAfter = outwardAt(splay, lean, healthAt(moments[AFTER], plant, first, count, elongationAge));
     }
     for (let p = first; p < leavesEnd; p += LEAF_STRIDE, o += LEAF_FLOATS) {
       const scale = pose[p + LEAF_SCALE];
@@ -385,6 +424,7 @@ export function poseLeaves(plant, species, row, out, index) {
       out[o + 27] = 0;
     }
   }
+  if (plant.stemmed) liftLeaves(plant, stemOf(species), out, index);
   return last;
 }
 

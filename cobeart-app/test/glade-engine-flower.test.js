@@ -2,29 +2,14 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  DT, L, loadEngine, makeSpecies, makeFlowering, fixedSpecies, flowerSymbol, shootSymbol, createBed, setRoof, isBare,
-  step, feed, run, optionsOf, checkSlots, close, held, checkBooks, liveThrough, forgetRest, decidedIn, seededRandom,
+  DT, L, FLOWER, loadEngine, makeSpecies, makeFlowering, fixedSpecies, flowerSymbol, shootSymbol, createBed, setRoof,
+  isBare, step, feed, run, optionsOf, checkSlots, close, held, checkBooks, liveThrough, forgetRest, decidedIn,
+  seededRandom,
 } = require('./helpers/glade-engine-species.js');
+const { compareRest, randomSettings } = require('./helpers/glade-engine-lives.js');
 
 const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 const APEX = { kind: 'A', rank: 2 };
-const FLOWER = { cost: 4, flows: { water: 0.004, upkeep: 0.15 }, worth: 6, fade_s: 0.7 };
-
-/** Water, light and energy of the species and of its flowers, each drawn from half to twice its usual value. */
-function randomSettings(random) {
-  const around = (value) => value * 2 ** (2 * random() - 1);
-  const values = {
-    uptake: around(0.15), water: around(0.0075), photoShare: random(), reserve: around(0.1), wiltWater: around(1),
-    income: around(1.225), upkeep: around(0.07), store: around(20), wiltEnergy: around(20), seedWater: 0.1,
-    recover: random(), candidates: 1 + Math.floor(3 * random()), phyllochron: around(0.33), base: around(0.17),
-    hunger: around(0.1), horizon: around(3), rootUpkeep: around(0.02), fade: around(1),
-    seedWorth: random() < 0.5 ? 0 : around(3.6), energyFloor: around(0.3),
-  };
-  const flower = {
-    cost: around(4), flows: { water: around(0.004), upkeep: around(0.15) }, worth: around(3), fade_s: around(0.7),
-  };
-  return makeFlowering(values, flower, 0.3 + 0.7 * random());
-}
 
 /** fixedSpecies of a leaf and an apex that offers `actions` of 'leaf' and 'flower', each once. */
 function apexSpecies(actions, values = {}, flower = {}) {
@@ -139,7 +124,7 @@ test('of the options worth paying only the best is paid', async () => {
     plant.energy = 20;
     // Valued without payments on a copy that holds nothing to pay with.
     const poor = engine.createPlant(species, 1);
-    engine.refreshLight(poor, bed);
+    engine.refreshLight(poor, species, bed);
     engine.startProjects(poor, species, bed);
     engine.valueProjects(poor, species, bed,
       { water: { value: 1, interest: 0.2 }, energy: { value: 0.3, interest: 0.2 } });
@@ -153,7 +138,7 @@ test('of the options worth paying only the best is paid', async () => {
   }
 });
 
-test('a flower returns its worth less upkeep and water, and an unpaid one follows a change of cost', async () => {
+test('a flower returns its worth less upkeep, water and lost light, and unpaid follows a change of cost', async () => {
   const engine = await loadEngine();
   const species = apexSpecies(['flower'], {}, { worth: 1 });
   const plant = engine.createPlant(species, 1);
@@ -163,11 +148,13 @@ test('a flower returns its worth less upkeep and water, and an unpaid one follow
     feed(engine, plant, changed, bed);
     const [shown] = engine.openProjects(plant);
     assert.equal(shown.cost, 0.5 * cost);
-    assert.equal(shown.light, null);
     const { energy, water } = plant.prices;
     const later = (interest) => (1 + interest) ** -species.phyllochron_s / interest;
+    // It lies on the ground, where only the start of the leaf is as low.
+    assert.ok(shown.light <= 0 && shown.light > -0.001, `light ${shown.light}`);
+    const lost = -1.225 * shown.light * energy.value * later(energy.interest);
     const used = 0.15 * energy.value * later(energy.interest) + 0.004 * water.value * later(water.interest);
-    close(shown.ratio, (1 - used) / (cost * energy.value), `return at cost ${cost}`);
+    close(shown.ratio, (1 - used - lost / 0.5) / (cost * energy.value), `return at cost ${cost}`);
   }
 });
 
@@ -279,70 +266,6 @@ test('a flower is dropped once it is worth less than what comes back, but not as
   close(result.energyLost, 0.5 * 2, 'half of its cost is lost');
 });
 
-/** Feeds a copy of `plant` that must decide. Throws unless `around` stays as it is. */
-function decideOnCopy(engine, plant, species, bed, feedIt) {
-  const { rest: { species: remembered }, index: { refusedBy } } = plant;
-  // Rules cannot be cloned.
-  plant.rest.species = null;
-  plant.index.refusedBy = null;
-  const copy = structuredClone(plant);
-  plant.rest.species = remembered;
-  plant.index.refusedBy = refusedBy;
-  copy.index.refusedBy = refusedBy;
-  forgetRest(copy);
-  const result = feedIt(copy, { ...bed, map: structuredClone(bed.map) });
-  return { copy, result };
-}
-
-const paidInto = (engine, plant) => engine.openProjects(plant).reduce((sum, { paid }) => sum + paid, plant.rootEnergy);
-
-/**
- * Lives `lives` plants of random settings for 40 s and then through 120 turns in the surroundings `around(k)` gives,
- * a leaf area index overhead and the share of its water. Where a plant rests, a copy decides. Counts the resting turns
- * and those in which the copy dropped or paid something, with the best return then. Throws if anything else happened.
- */
-function compareRest(engine, random, lives, around) {
-  const seen = { rested: 0, withFlowers: 0, withOptions: 0, plants: 0, decided: 0, dropped: 0, paid: 0, bestRatio: 0 };
-  for (let life = 0; life < lives; life++) {
-    const species = randomSettings(random);
-    const plant = engine.createPlant(species, life);
-    const bed = createBed(engine, species, { widens: random() < 0.5 });
-    run(engine, plant, species, bed, 40);
-    const drift = around(random);
-    let shade = 0;
-    const options = seen.withOptions;
-    for (let k = 0; k < 120 && !plant.dead; k++) {
-      const next = drift();
-      if (next.shade !== shade) {
-        engine.addCanopy(bed.map, -shade);
-        engine.addCanopy(bed.map, next.shade);
-        shade = next.shade;
-      }
-      const feedIt = (each, where) => feed(engine, each, species, where, next.share);
-      const copied = plant.rest.species && decideOnCopy(engine, plant, species, bed, feedIt);
-      const before = paidInto(engine, plant);
-      if (decidedIn(plant, () => feedIt(plant, bed))) {
-        seen.decided++;
-        continue;
-      }
-      const { copy, result } = copied;
-      const what = `life ${life} turn ${k}`;
-      assert.deepEqual([result.births, result.deaths, copy.units], [0, 0, plant.units], what);
-      assert.ok([...copy.leaves, ...copy.flowers].every(({ death, health, prevHealth }) =>
-        death !== null || health === prevHealth), `${what}: something wilts`);
-      seen.rested++;
-      if (plant.index.flowers.length > 0) seen.withFlowers++;
-      if (plant.index.flowers.length > 0 && plant.index.choices > 0) seen.withOptions++;
-      if (result.drops > 0) seen.dropped++;
-      if (paidInto(engine, copy) === before) continue;
-      seen.paid++;
-      seen.bestRatio = Math.max(seen.bestRatio, ...engine.openProjects(copy).map(({ ratio }) => ratio));
-    }
-    if (seen.withOptions > options) seen.plants++;
-  }
-  return seen;
-}
-
 test('a plant with flowers and unpaid options rests only where a full decision would do nothing', async () => {
   const engine = await loadEngine();
   const seen = compareRest(engine, seededRandom(5), 40, () => () => ({ shade: 0, share: 1 }));
@@ -372,7 +295,7 @@ test('where light and ground drift, a resting plant misses only what the toleran
 test('a resting plant uses the water and upkeep of its flowers, and decides when the ground cannot supply them',
   async () => {
     const engine = await loadEngine();
-    const species = makeFlowering({ seedWater: 0.1 }, { worth: 1.6 });
+    const species = makeFlowering({ seedWater: 0.1 }, { worth: 1.8 });
     const plant = engine.createPlant(species, 1);
     const bed = createBed(engine, species, { widens: true });
     run(engine, plant, species, bed, 60);

@@ -1,9 +1,11 @@
-// Where a leaf's blade lies and how much of it faces up (GM24): 4 points per blade, in plant coordinates. The age
+// Where a leaf's blade lies and how much of it faces up (GM24): 4 points per blade, in plant coordinates. A flower lies
+// as a level disc (GF17), in as many points. The age
 // curves are those of dev/organ/leaf_curves.py, the placement that of dev/organ/placement.py, the outline and curl
 // those of dev/organ/leaf_mesh.py. Wind, wilting and the lean of an unhealthy shoot are left out. Pure module.
 
 /** @typedef {import('./species.mjs').ShootSymbol} ShootSymbol */
 /** @typedef {import('./species.mjs').Leaf} Leaf */
+/** @typedef {import('./species.mjs').Flower} Flower */
 
 export const BLADE_POINTS = 4;
 /**
@@ -106,6 +108,29 @@ export function bladePoints(shoot, leaf, age, enclosing_m, out) {
     out[o + 1] = shoot.base[1] + r * oy + h * ay;
     out[o + 2] = shoot.base[2] + r * oz + h * az;
     out[o + 3] = PIECE_M2[i] * facing * Math.abs(Math.cos(turn) * oz - Math.sin(turn) * az);
+  }
+}
+
+/** How far the centroid of a quarter disc lies from the centre, in radii. */
+const QUARTER_CENTROID = (4 * Math.SQRT2) / (3 * Math.PI);
+
+/**
+ * Writes the points of a flower into `out` as bladePoints does: one per quarter of its disc, with the quarter's area.
+ * @param {readonly number[]} base its centre: x, y, z in m, plant coordinates
+ * @param {Pick<Flower, 'azimuth' | 'size'>} flower
+ * @param {Pick<import('./species.mjs').FlowerOrgan, 'radius_m' | 'opening_age'>} organ
+ * @param {number} age phyllochrons
+ * @param {Float64Array} out 4 numbers per point
+ */
+export function flowerPoints(base, { azimuth, size }, organ, age, out) {
+  const radius = organ.radius_m * Math.sqrt(size) * smoothstep(age / organ.opening_age);
+  for (let i = 0; i < BLADE_POINTS; i++) {
+    const towards = azimuth + (2 * Math.PI * i) / BLADE_POINTS;
+    const o = 4 * i;
+    out[o] = base[0] + QUARTER_CENTROID * radius * Math.cos(towards);
+    out[o + 1] = base[1] + QUARTER_CENTROID * radius * Math.sin(towards);
+    out[o + 2] = base[2];
+    out[o + 3] = (Math.PI * radius * radius) / BLADE_POINTS;
   }
 }
 

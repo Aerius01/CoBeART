@@ -3,6 +3,7 @@
 // Where it lands is the simulation's business. Pure module apart from the plant it changes.
 
 import { FIRST_UNIT_WORTH } from './roots.mjs';
+import { stemOf } from './species.mjs';
 import { PAID, SIZE, VALUE_STRIDE, closeProject, openOwnProject } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -10,9 +11,12 @@ import { PAID, SIZE, VALUE_STRIDE, closeProject, openOwnProject } from './slots.
 
 /**
  * @param {Species} species
- * @returns {number} energy in the first leaf and the first root unit of a new plant
+ * @returns {number} energy in the first leaf, the first root unit and the stem pieces of a new plant
  */
-export const bodyWorth = ({ seedling }) => seedling.leaf_area + FIRST_UNIT_WORTH;
+export function bodyWorth(species) {
+  const { leaf_area: leafArea, stem_size: stemSize } = species.seedling;
+  return leafArea + FIRST_UNIT_WORTH + (stemSize === undefined ? 0 : stemOf(species).cost * stemSize);
+}
 
 /**
  * Opens a seed if the plant has none, unless seeds are worth nothing. Its cost is all that a seedling of `species`

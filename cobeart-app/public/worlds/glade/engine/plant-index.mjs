@@ -8,13 +8,15 @@ import { isAlive } from './string.mjs';
 /** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 /** @typedef {import('./species.mjs').Leaf} Leaf */
 /** @typedef {import('./species.mjs').Flower} Flower */
+/** @typedef {import('./species.mjs').Stem} Stem */
 /** @typedef {import('./species.mjs').Project} Project */
 /** @typedef {import('./string.mjs').Shoot} Shoot */
 /** @typedef {import('./plant.mjs').Plant} Plant */
 
 /**
  * What a step looks through, derived from the string and kept in step with it. Leaves and flowers stand apart, as only
- * leaves have light. A plant that is not `flowering` has none of what concerns flowers, and nothing looks there.
+ * leaves have light. A plant that is not `flowering` has none of what concerns flowers, one that is not `stemmed` none
+ * of what concerns stem pieces, and nothing looks there.
  * @typedef {object} PlantIndex
  * @property {Leaf[]} leaves the living leaves, shoot by shoot in birth order
  * @property {number[]} slots of those leaves
@@ -22,6 +24,7 @@ import { isAlive } from './string.mjs';
  * @property {Flower[]} flowers the living flowers, in the same order
  * @property {number[]} flowerSlots
  * @property {number} flowerSize their summed size
+ * @property {number} stemSize summed size of the living stem pieces
  * @property {number[]} starts per living shoot, one with a living leaf or flower, the entry in `leaves` of its oldest
  *   living leaf, or where it would stand; then the number of leaves
  * @property {number[]} flowerStarts the same for `flowers`
@@ -30,12 +33,13 @@ import { isAlive } from './string.mjs';
  * @property {Project[]} projects every option of a place that would build a leaf
  * @property {number[]} projectSlots their slots
  * @property {Project[]} flowerProjects those that would build a flower
+ * @property {Project[]} stemProjects those that would build a stem piece
  * @property {number} choices places with several options
  * @property {{symbol: SpeciesSymbol, shoot: Shoot}[]} idle places without one
  * @property {Species | null} refusedBy the species whose rules the idle places have refused; null before they were
  *   asked
- * @property {boolean} appended whether projects were added since it was built. They stand last in `projects` and
- *   `flowerProjects`, not in string order, by which plants pay
+ * @property {boolean} appended whether projects were added since it was built. They stand last in the lists of
+ *   projects, not in string order, by which plants pay
  */
 
 // A leaf's birth, end and fading change a plant's lists. They are refilled in place, as new ones at every change were
@@ -43,9 +47,9 @@ import { isAlive } from './string.mjs';
 
 /** @returns {PlantIndex} */
 export const createIndex = () => ({
-  leaves: [], slots: [], leafArea: 0, flowers: [], flowerSlots: [], flowerSize: 0, starts: [0], flowerStarts: [0],
-  youngest: [], projects: [], projectSlots: [], flowerProjects: [], choices: 0, idle: [], refusedBy: null,
-  appended: false,
+  leaves: [], slots: [], leafArea: 0, flowers: [], flowerSlots: [], flowerSize: 0, stemSize: 0, starts: [0],
+  flowerStarts: [0], youngest: [], projects: [], projectSlots: [], flowerProjects: [], stemProjects: [], choices: 0,
+  idle: [], refusedBy: null, appended: false,
 });
 
 /** Refills what the index holds of the living flowers, and enters them into `youngest`, which holds the leaves. */
@@ -135,10 +139,11 @@ export function flowerIsOldest({ flowering, index: { leaves, flowers, starts, fl
  */
 export function indexPlant(plant) {
   indexOrgans(plant);
-  const { shoots, index, flowering } = plant;
-  const { projects, projectSlots, flowerProjects, idle } = index;
+  const { shoots, index, flowering, stemmed } = plant;
+  const { projects, projectSlots, flowerProjects, stemProjects, idle } = index;
   let placed = 0;
   let placedFlowers = 0;
+  let placedPieces = 0;
   let choices = 0;
   let waiting = 0;
   for (const shoot of shoots) {
@@ -148,6 +153,8 @@ export function indexPlant(plant) {
         for (let project = symbol.project; project !== null; project = project.next) {
           if (project.kind === 'F') {
             flowerProjects[placedFlowers++] = project;
+          } else if (project.kind === 'T') {
+            stemProjects[placedPieces++] = project;
           } else {
             projects[placed] = project;
             projectSlots[placed++] = project.slot;
@@ -164,6 +171,10 @@ export function indexPlant(plant) {
   projects.length = placed;
   projectSlots.length = placed;
   if (flowering) flowerProjects.length = placedFlowers;
+  if (stemmed) {
+    stemProjects.length = placedPieces;
+    index.stemSize = plant.pieces.reduce((sum, piece) => (isAlive(piece) ? sum + piece.size : sum), 0);
+  }
   index.choices = choices;
   idle.length = waiting;
   index.refusedBy = null;
@@ -181,6 +192,8 @@ export function addPlace(index, { project: first }) {
   for (let project = first; project !== null; project = project.next) {
     if (project.kind === 'F') {
       index.flowerProjects.push(project);
+    } else if (project.kind === 'T') {
+      index.stemProjects.push(project);
     } else {
       index.projects.push(project);
       index.projectSlots.push(project.slot);

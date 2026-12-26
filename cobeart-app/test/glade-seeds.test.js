@@ -185,7 +185,7 @@ test('a first leaf not of the stated area is refused, and so is a payment below 
     return { ...build, produce };
   };
   assert.throws(() => engine.createPlant(varying, 1), (error) => error instanceof engine.SpeciesError &&
-    /^species test grass: seedling\.leaf_area is 0\.4, but the axiom .* leaf area of 0\.4\d+/.test(error.message));
+    /^species test grass: seedling\.leaf_area is 0\.4, but the axiom .* L symbols of size 0\.4\d+/.test(error.message));
   const species = makeSpecies();
   assert.throws(() => engine.createPlant(species, 1, 1.3), /paid is 1.3; a seedling of test grass needs at least 1.4/);
   assert.equal(engine.createPlant(species, 1, engine.bodyWorth(species)).energy, 0);

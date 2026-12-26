@@ -1,8 +1,9 @@
-// The light map (GM7, GM8): projected leaf area per column and height layer. Light falls from straight above, and what
-// reaches a point is exp(-extinction * leaf area above it / column area). Areas are whole units, so that removing a
-// blade restores the map exactly, and adding or removing one touches only its own columns. Pure module.
+// The light map (GM7, GM8): projected area of leaves and flowers per column and height layer. Light falls from
+// straight above, and what reaches a point is exp(-extinction * leaf area above it / column area). Areas are whole
+// units, so that removing a blade restores the map exactly, and adding or removing one touches only its own columns.
+// Pure module.
 
-import { BLADE_POINTS, REFERENCE_AREA_MM2, bladePoints } from './blade.mjs';
+import { BLADE_POINTS, REFERENCE_AREA_MM2, bladePoints, flowerPoints } from './blade.mjs';
 
 /** The side of a column, mm. */
 export const COLUMN_MM = 25;
@@ -97,6 +98,29 @@ export function createLightMap(arena, extinction) {
 
 const clampIndex = (value, count) => Math.min(count - 1, Math.max(0, Math.floor(value)));
 
+/** Writes the cells and areas of the points in `scratch`, those of `organ` at `age`, into `blades`. */
+function writePoints(map, plant, organ, age, blades, at) {
+  const mm = plant.mmPerModelMetre;
+  const cos = Math.cos(plant.rotation) * mm;
+  const sin = Math.sin(plant.rotation) * mm;
+  const unitsPerM2 = mm * mm * UNITS_PER_MM2;
+  for (let i = 0; i < BLADE_POINTS; i++) {
+    const px = scratch[4 * i];
+    const py = scratch[4 * i + 1];
+    const x = plant.x + cos * px - sin * py;
+    const y = plant.y + sin * px + cos * py;
+    const z = scratch[4 * i + 2] * mm;
+    const area = scratch[4 * i + 3] * unitsPerM2;
+    if (!Number.isFinite(x + y + z + area)) {
+      throw new Error(`placeBlade: point ${i} is at (${x}, ${y}, ${z}) with area ${area}; check the plant ` +
+        `${JSON.stringify(plant)}, the organ ${JSON.stringify(organ)}, where it stands and its age ${age}`);
+    }
+    const column = clampIndex((y - map.y0) / COLUMN_MM, map.ny) * map.nx + clampIndex((x - map.x0) / COLUMN_MM, map.nx);
+    blades[at + i] = column * LEVELS + 1 + clampIndex(z / LAYER_MM, LAYERS);
+    blades[at + BLADE_POINTS + i] = Math.round(area);
+  }
+}
+
 /**
  * Writes the cells and areas of a blade into `blades`; the map is not changed. Points outside the arena count in the
  * edge columns, points above the top layer in the top layer.
@@ -111,25 +135,23 @@ const clampIndex = (value, count) => Math.min(count - 1, Math.max(0, Math.floor(
  */
 export function placeBlade(map, plant, shoot, leaf, age, enclosing_m, blades, at) {
   bladePoints(shoot, leaf, age, enclosing_m, scratch);
-  const mm = plant.mmPerModelMetre;
-  const cos = Math.cos(plant.rotation) * mm;
-  const sin = Math.sin(plant.rotation) * mm;
-  const unitsPerM2 = mm * mm * UNITS_PER_MM2;
-  for (let i = 0; i < BLADE_POINTS; i++) {
-    const px = scratch[4 * i];
-    const py = scratch[4 * i + 1];
-    const x = plant.x + cos * px - sin * py;
-    const y = plant.y + sin * px + cos * py;
-    const z = scratch[4 * i + 2] * mm;
-    const area = scratch[4 * i + 3] * unitsPerM2;
-    if (!Number.isFinite(x + y + z + area)) {
-      throw new Error(`placeBlade: point ${i} is at (${x}, ${y}, ${z}) with area ${area}; check the plant ` +
-        `${JSON.stringify(plant)}, the leaf ${JSON.stringify(leaf)}, age ${age} and enclosing_m ${enclosing_m}`);
-    }
-    const column = clampIndex((y - map.y0) / COLUMN_MM, map.ny) * map.nx + clampIndex((x - map.x0) / COLUMN_MM, map.nx);
-    blades[at + i] = column * LEVELS + 1 + clampIndex(z / LAYER_MM, LAYERS);
-    blades[at + BLADE_POINTS + i] = Math.round(area);
-  }
+  writePoints(map, plant, leaf, age, blades, at);
+}
+
+/**
+ * The same for a flower.
+ * @param {LightMap} map
+ * @param {PlantPlace} plant
+ * @param {Pick<import('./stems.mjs').Stand, 'base'>} stand
+ * @param {Parameters<typeof flowerPoints>[1]} flower
+ * @param {Parameters<typeof flowerPoints>[2]} organ
+ * @param {number} age phyllochrons
+ * @param {Blades} blades
+ * @param {number} at
+ */
+export function placeFlower(map, plant, { base }, flower, organ, age, blades, at) {
+  flowerPoints(base, flower, organ, age, scratch);
+  writePoints(map, plant, flower, age, blades, at);
 }
 
 /**
@@ -362,8 +384,8 @@ export function clearOwn(own) {
  * @param {LightMap} map
  * @param {Blades} blades
  * @param {number} at
- * @param {number} [index] of the blade among those given to fillOwn, -1 for one not in the map; its own points are
- *   left out
+ * @param {number} [index] of the blade among those given to fillOwn, whose own points are left out; any number beyond
+ *   them for another one in the map, -1 for one not in the map
  * @returns {number} mm²
  */
 export function takenFromOwn({ head, next, cell, lit, owner }, map, blades, at, index = -1) {

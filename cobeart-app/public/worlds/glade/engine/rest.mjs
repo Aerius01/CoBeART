@@ -34,12 +34,14 @@ const DRINK_TOLERANCE = 1e-6;
  * @property {number} extinction of its light map
  * @property {import('./slots.mjs').PlantProject | null} seed the one it held, which a release takes away
  * @property {number} leafShade shadeSum of its leaves
- * @property {number} projectShade shadeSum of the leaves its places could build, all options included. What a flower is
- *   worth depends on no light
+ * @property {number} projectShade shadeSum of the leaves its places could build, all options included. A flower they
+ *   could build needs no light itself. What it would take from the plant's leaves changes with the light those get,
+ *   which `leafShade` watches
  * @property {import('./light.mjs').TileBox} tiles where those leaves and projects lie in the light map
  * @property {number} lightSeen `changes` of the light map when the two sums were last found to hold
  * @property {number} fullWater what its leaves and flowers could use, as fullWater of needs.mjs. This, `need` and
- *   `upkeep` stay as long as the plant rests with this species, as nothing it has comes or goes
+ *   `upkeep`, that of the stem pieces included, stay as long as the plant rests with this species, as nothing it has
+ *   comes or goes
  * @property {number} need water per s its leaves and flowers use, that which the leaves need on average to make the
  *   upkeep again included
  * @property {number} upkeep energy per s

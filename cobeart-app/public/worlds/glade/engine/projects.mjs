@@ -6,13 +6,14 @@
 import { nextFloat } from '../sim/rng.mjs';
 import { MATURE_AGE } from './blade.mjs';
 import { flowerWorth, payProjects, presentValues, projectReturn, yieldWorth } from './economy.mjs';
-import { BLADE_STRIDE, caughtArea, fullLeafArea, placeBlade, takenFromOwn } from './light.mjs';
+import { BLADE_STRIDE, caughtArea, fullLeafArea, placeBlade, placeFlower, takenFromOwn } from './light.mjs';
 import { addPlace, indexOrgans, indexPlant } from './plant-index.mjs';
 import { ROOT_PHYLLOCHRONS, rootWorth, startRoot } from './roots.mjs';
 import { hasRipeSeed, startSeed } from './seeds.mjs';
 import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, closeProject, takeSlot } from './slots.mjs';
+import { createStand, standOn } from './stems.mjs';
 import { longestSheath } from './string.mjs';
-import { SpeciesError, checkBuild, checkOptions, checkSymbols, flowerOf, isOrgan } from './species.mjs';
+import { SpeciesError, checkBuild, checkOptions, checkSymbols, flowerOf, isOrgan, stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
@@ -42,13 +43,15 @@ export const SHARE_TOLERANCE = 1e-9;
  *   project above 1 is paid, and of a place's options only the best; for a leaf at or below 1 this is an upper bound,
  *   as `light` is. 0 for a ripe seed, which has nothing left to pay.
  * @property {number | null} light what its leaf would catch, in fully lit full-size leaves, less what it would take
- *   from the plant's own leaves. That part is left out where the project is not worth paying even without it. Null for
- *   a project without a leaf, whose `ratio` is exact.
+ *   from the plant's own leaves. That part is left out where the project is not worth paying even without it. For a
+ *   flower, which catches none, minus what it would take; for the other projects null. All but leaves have an exact
+ *   `ratio`. That of a stem piece is 0 until 1.3 of the roadmap GF values it.
  */
 
 // Scratch, which carries nothing from one call to the next.
 let candidate = new Int32Array(BLADE_STRIDE);
 let bestCandidate = new Int32Array(BLADE_STRIDE);
+const stand = createStand();
 /** One PlantOffer per project, taken in turn by each valuation, which leaves in `offers` what may be paid. */
 const offerPool = [];
 const offers = [];
@@ -64,9 +67,37 @@ export const drawFrom = (plant) => () => nextFloat(plant.rng, plant.rng);
 const addedLight = ({ map, own, place }, blades, at) =>
   (caughtArea(map, blades, at, false) - takenFromOwn(own, map, blades, at)) / fullLeafArea(place.mmPerModelMetre);
 
+/** Light in full-size leaves that the plant's own leaves would lose to a blade not yet in the map. */
+const takenLight = ({ map, own, place }, blades, at) =>
+  takenFromOwn(own, map, blades, at) / fullLeafArea(place.mmPerModelMetre);
+
+/**
+ * Writes the blade of a leaf or flower as it will lie once it and every stem piece below it are full grown.
+ * @param {Species} species
+ * @param {Pick<Surroundings, 'map' | 'place'>} around
+ * @param {import('./species.mjs').ShootSymbol} shoot
+ * @param {import('./species.mjs').Stem | null} below
+ * @param {import('./species.mjs').Leaf | import('./species.mjs').Flower} organ
+ * @param {number} enclosing_m of a leaf
+ * @param {import('./light.mjs').Blades} blades
+ * @param {number} at
+ */
+export function placeGrown(species, { map, place }, shoot, below, organ, enclosing_m, blades, at) {
+  const on = below === null ? shoot : standOn(shoot, below, Infinity, stemOf(species).elongation_age, stand);
+  if (organ.kind === 'F') placeFlower(map, place, on, organ, flowerOf(species), Infinity, blades, at);
+  else placeBlade(map, place, on, organ, MATURE_AGE, enclosing_m, blades, at);
+}
+
+/** What an organ costs that a place could build. */
+function costOf(species, { kind, size }) {
+  if (kind === 'L') return size;
+  return (kind === 'F' ? flowerOf(species) : stemOf(species)).cost * size;
+}
+
 /**
  * Opens a project for `build` at a place, its last option so far. It keeps the best of the placements it compares
- * (GM12), of which a flower draws only one, as nothing tells them apart.
+ * (GM12): the leaf that adds the most light, the flower that takes the least. Of a stem piece it draws only one, as
+ * nothing tells them apart yet.
  * @returns {Project}
  */
 function plan(plant, species, around, place, shoot, build, field) {
@@ -81,35 +112,37 @@ function plan(plant, species, around, place, shoot, build, field) {
     const side = symbols.find((s) => s.kind === 'S');
     const organ = symbols.find(isOrgan);
     const on = side ?? shoot.symbol;
-    if (organ.kind === 'F') {
-      const cost = flowerOf(species).cost * organ.size;
-      if (!plant.flowering) {
-        plant.flowering = true;
-        // Its index knows nothing of flowers yet.
-        indexOrgans(plant);
-      }
-      return {
-        action: build.action, kind: 'F', cost, slot: takeSlot(plant, cost), place, next: null, symbols, shoot: on,
-        organ, enclosing_m: 0,
-      };
+    if (organ.kind === 'T') {
+      candidate.fill(0);
+      best = { symbols, shoot: on, organ, enclosing_m: 0 };
+      [candidate, bestCandidate] = [bestCandidate, candidate];
+      break;
     }
-    const enclosing_m = side ? 0 : longestSheath(shoot.leaves, shoot.leaves.length);
-    placeBlade(around.map, around.place, on, organ, MATURE_AGE, enclosing_m, candidate, 0);
-    const light = addedLight(around, candidate, 0);
+    const isLeaf = organ.kind === 'L';
+    const enclosing_m = side || !isLeaf ? 0 : longestSheath(shoot.leaves, shoot.leaves.length, place.below);
+    placeGrown(species, around, on, place.below, organ, enclosing_m, candidate, 0);
+    const light = isLeaf ? addedLight(around, candidate, 0) : -takenLight(around, candidate, 0);
     if (light <= bestLight) continue;
     best = { symbols, shoot: on, organ, enclosing_m };
     bestLight = light;
     [candidate, bestCandidate] = [bestCandidate, candidate];
   }
-  const cost = best.organ.size;
+  const { kind } = best.organ;
+  if (kind === 'T') plant.stemmed = true;
+  if (kind === 'F' && !plant.flowering) {
+    plant.flowering = true;
+    // Its index knows nothing of flowers yet.
+    indexOrgans(plant);
+  }
+  const cost = costOf(species, best.organ);
   const slot = takeSlot(plant, cost);
   plant.blades.set(bestCandidate, slot * BLADE_STRIDE);
-  return { action: build.action, kind: 'L', cost, slot, place, next: null, ...best };
+  return { action: build.action, kind, cost, slot, place, next: null, ...best };
 }
 
-/** The rank of the shoot's newest leaf or flower. */
+/** The rank of the shoot's newest leaf or flower, 0 if it holds stem pieces only. */
 function newestRankOf({ leaves, flowers }) {
-  if (flowers.length === 0) return leaves[leaves.length - 1].rank;
+  if (flowers.length === 0) return leaves.length === 0 ? 0 : leaves[leaves.length - 1].rank;
   const flower = flowers[flowers.length - 1];
   return (leaves.length > 0 && leaves[leaves.length - 1].seq > flower.seq ? leaves[leaves.length - 1] : flower).rank;
 }
@@ -211,18 +244,27 @@ function keepBestOptions(values) {
   offered = kept;
 }
 
+/** Gives a project its present cost while nothing is paid into it. */
+function reprice(values, species, project) {
+  const o = project.slot * VALUE_STRIDE;
+  if (values[o + PAID] === 0) values[o + SIZE] = project.cost = costOf(species, project.organ);
+}
+
 /** Offers the flowers places could build. Returns whether any is worth paying. */
-function offerFlowers({ values, index: { flowerProjects } }, species, prices) {
+function offerFlowers({ blades, values, index: { flowerProjects } }, species, around, prices) {
+  const { income } = species.organs.leaf.flows;
   let worthy = false;
   for (const project of flowerProjects) {
     const flower = flowerOf(species);
     const { slot, organ: { size } } = project;
     const o = slot * VALUE_STRIDE;
-    if (values[o + PAID] === 0) values[o + SIZE] = project.cost = flower.cost * size;
+    reprice(values, species, project);
+    const taken = takenLight(around, blades, slot * BLADE_STRIDE);
     const offer = addOffer(values, slot, project, species.phyllochron_s);
-    const worth = flowerWorth(presentValues(prices, offer.left / offer.rate), flower, size);
+    const worth = flowerWorth(presentValues(prices, offer.left / offer.rate), flower, size, income * taken);
     offer.ratio = projectReturn(worth, offer.left, prices.energy.value);
     values[o + RATIO] = offer.ratio;
+    values[o + LIGHT] = taken;
     if (offer.ratio > 1) worthy = true;
   }
   return worthy;
@@ -270,7 +312,9 @@ export function valueProjects(plant, species, around, prices) {
     values[o + RATIO] = offer.ratio;
     values[o + LIGHT] = light;
   }
-  if (plant.flowering && offerFlowers(plant, species, prices)) worthy = true;
+  if (plant.flowering && offerFlowers(plant, species, around, prices)) worthy = true;
+  // Their return stays 0, as takeSlot left it, so there is nothing to offer.
+  if (plant.stemmed) for (const project of plant.index.stemProjects) reprice(values, species, project);
   const ofRoot = offerOwn(plant, plant.root, ROOT_PHYLLOCHRONS * phyllochron,
     (delay) => rootWorth(species, around, prices, delay), prices);
   const ofSeed = offerSeed(plant, species, prices);
@@ -351,17 +395,19 @@ export function loseOwnProjects(plant) {
 
 /**
  * The plant's projects as of its last step, for a readout: every open option of its places, the leaves before the
- * flowers, then its root project and its seed.
+ * flowers and these before the stem pieces, then its root project and its seed.
  * @param {Plant} plant
  * @returns {OpenProject[]}
  */
-export function openProjects({ index: { projects, flowerProjects }, root, seed, values }) {
+export function openProjects({ index: { projects, flowerProjects, stemProjects }, root, seed, values }) {
   const shown = ({ action, slot }, light) => {
     const o = slot * VALUE_STRIDE;
     return { action, cost: values[o + SIZE], paid: values[o + PAID], ratio: values[o + RATIO], light };
   };
   const list = projects.map((project) => shown(project, values[project.slot * VALUE_STRIDE + LIGHT]));
-  for (const project of flowerProjects) list.push(shown(project, null));
+  // From 0, so that nothing taken gives 0 and not -0.
+  for (const project of flowerProjects) list.push(shown(project, 0 - values[project.slot * VALUE_STRIDE + LIGHT]));
+  for (const project of stemProjects) list.push(shown(project, null));
   for (const own of [root, seed]) if (own !== null) list.push(shown(own, null));
   return list;
 }

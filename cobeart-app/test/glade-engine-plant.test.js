@@ -87,7 +87,7 @@ function rebuiltShoots(symbols) {
     if (symbol.kind === 'S') {
       // A top-level S has no bracket to close it, so it replaces whatever was open.
       if (symbols[i - 1]?.kind !== '[') open.length = 0;
-      shoots.push({ symbol, leaves: [], flowers: [], others: [] });
+      shoots.push({ symbol, leaves: [], flowers: [], others: [], pieces: 0 });
       open.push(shoots.at(-1));
     } else if (symbol.kind === ']') {
       open.pop();
@@ -316,7 +316,7 @@ test('a dropped leaf is out of the economy at once, with its place and its shade
   // The map holds the younger leaf alone.
   const blade = new Int32Array(engine.BLADE_STRIDE);
   const { map } = createBed(engine, species);
-  engine.refreshLight(plant, bed);
+  engine.refreshLight(plant, species, bed);
   engine.placeBlade(map, bed.place, plant.shoots[0].symbol, younger, plant.clock, younger.enclosing_m, blade, 0);
   engine.enterBlade(map, blade, 0, 1);
   assert.deepEqual([...bed.map.shade], [...map.shade]);
@@ -519,7 +519,7 @@ test('a place draws its candidates once and keeps the one that adds the most lig
     const { project } = plant.symbols.find((s) => s.kind === 'A');
     const fresh = engine.createPlant(species, seed);
     const other = createBed(engine, species);
-    engine.refreshLight(fresh, other);
+    engine.refreshLight(fresh, species, other);
     const [first] = allLeaves(fresh);
     const lights = drawn.map(([leaf]) => {
       const blade = new Int32Array(engine.BLADE_STRIDE);
@@ -535,7 +535,7 @@ test('the light map always holds exactly the living leaves at their age, also af
   const species = makeSpecies();
   const { plant, bed } = sow(engine, species, 3);
   const check = (what) => {
-    engine.refreshLight(plant, bed);
+    engine.refreshLight(plant, species, bed);
     const { map } = createBed(engine, species);
     const blade = new Int32Array(engine.BLADE_STRIDE);
     for (const { symbol, leaves } of plant.shoots) {
@@ -547,7 +547,7 @@ test('the light map always holds exactly the living leaves at their age, also af
     }
     assert.deepEqual([...bed.map.shade], [...map.shade], what);
     const once = [...bed.map.shade];
-    engine.refreshLight(plant, bed);
+    engine.refreshLight(plant, species, bed);
     assert.deepEqual([...bed.map.shade], once, `${what}: a second refresh changed the map`);
   };
   for (let k = 0; k < 12; k++) {

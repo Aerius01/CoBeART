@@ -71,14 +71,16 @@ export function yieldWorth({ perEnergy, perWater }, flows, light, size) {
 }
 
 /**
- * Present value of a flower, which has no income: its worth to the plant less what it uses for ever.
+ * Present value of a flower, which has no income: its worth to the plant less what it uses, and what its shade takes
+ * from the plant's own leaves, for ever.
  * @param {PresentValues} worth of the flows from the moment the flower is built
  * @param {import('./species.mjs').FlowerOrgan} organ
  * @param {number} size
+ * @param {number} lost energy per s the plant's leaves would make without its shade
  * @returns {number}
  */
-export const flowerWorth = ({ perEnergy, perWater }, { flows, worth }, size) =>
-  (worth - perEnergy * flows.upkeep - perWater * flows.water) * size;
+export const flowerWorth = ({ perEnergy, perWater }, { flows, worth }, size, lost) =>
+  (worth - perEnergy * flows.upkeep - perWater * flows.water) * size - perEnergy * lost;
 
 /**
  * Worth over the price of what is still to pay.

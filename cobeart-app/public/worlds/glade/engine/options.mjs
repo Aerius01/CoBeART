@@ -87,13 +87,6 @@ function drawPlacement(species, build, draw, name, draft) {
   return { symbols, side: symbols.find((s) => s.kind === 'S'), organ };
 }
 
-/** The places that `symbols`, which build a stem piece, put onto that piece. */
-function placesBehind(symbols, organ) {
-  const behind = symbols.slice(symbols.indexOf(organ) + 1);
-  const end = behind.findIndex(({ kind }) => kind === ']');
-  return (end < 0 ? behind : behind.slice(0, end)).filter(({ kind }) => !ENGINE_KINDS.includes(kind));
-}
-
 /**
  * Looks one organ ahead from a drawn stem piece: asks the places it brings what they would offer on it, draws
  * placements of every leaf and flower among that, and keeps in `drafts` the better one of each build of each place.
@@ -111,7 +104,12 @@ function lookAhead(species, around, place, draw, drafts, drawn, on, newestRank) 
   const { symbols, organ: produced } = drawn;
   // As if it stood already, full grown.
   const builds = { ...produced, birth: -Infinity, below: place.below, shoot: on };
-  for (const [position, tip] of placesBehind(symbols, produced).entries()) {
+  // The places the piece brings, numbered in order.
+  let position = -1;
+  for (let at = symbols.indexOf(produced) + 1; at < symbols.length && symbols[at].kind !== ']'; at++) {
+    const tip = symbols[at];
+    if (ENGINE_KINDS.includes(tip.kind)) continue;
+    position++;
     const offer = offerOf(species, tip, on, newestRank);
     if (offer === null) continue;
     for (const build of Array.isArray(offer) ? offer : [offer]) {

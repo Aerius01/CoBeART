@@ -88,6 +88,8 @@ export function removeFaded(plant, species) {
   }
   const organs = gone.length;
   const piecesFaded = stemmed && addLoosePieces(gone, plant, fadedFrom(plant, stemOf(species)));
+  // Not left out when only a piece has faded that still bears something: with `appended` projects the pass below puts
+  // them back in string order, which decides between equal returns.
   if (gone.length === 0 && !piecesFaded) return;
   const goes = (symbol) => gone.includes(symbol);
   const remains = (symbol) => !gone.includes(symbol);
@@ -105,8 +107,10 @@ export function removeFaded(plant, species) {
   retain(plant.leaves, remains);
   if (flowering) retain(plant.flowers, remains);
   // Unless organs end in order, a place can outlive the newest leaf or flower of its shoot, and its rule sees another
-  // newest rank.
-  if (plant.index.appended || !inOrder) indexPlant(plant);
+  // newest rank. Asking the places again is then all a rebuild of the index would do, as the organs that go were dead
+  // already.
+  if (plant.index.appended) indexPlant(plant);
+  else if (!inOrder) plant.index.refusedBy = null;
   plant.poseStale = true;
 }
 

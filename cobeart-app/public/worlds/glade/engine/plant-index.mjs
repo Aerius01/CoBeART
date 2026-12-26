@@ -108,7 +108,7 @@ export function indexOrgans(plant) {
       for (; k > 0 && leaves[youngest[k - 1]].seq < leaf.seq; k--) youngest[k] = youngest[k - 1];
       youngest[k] = count++;
     }
-    if (leavesOnly ? count === first : !isLivingShoot(shoot)) continue;
+    if (count === first && (leavesOnly || !isLivingShoot(shoot))) continue;
     if (!leavesOnly) index.shoots[living] = shoot;
     starts[living++] = first;
   }
@@ -126,22 +126,23 @@ export function indexOrgans(plant) {
   if (flowering) indexFlowers(plant);
 }
 
-/** Scratch of barePieces. @type {Set<Stem | null>} */
-const bearing = new Set();
+/**
+ * @param {Plant} plant
+ * @param {Stem} piece one of its stem pieces
+ * @returns {boolean} whether a living stem piece, flower or leaf stands on it with no other piece between
+ */
+export function bears({ leaves, flowers, pieces }, piece) {
+  const stands = (organ) => organ.below === piece && isAlive(organ);
+  return pieces.some(stands) || flowers.some(stands) || leaves.some(stands);
+}
 
 /**
  * @param {Plant} plant its index keeps the answer until an organ comes or goes
  * @returns {readonly Stem[]} its living stem pieces with nothing living on them
  */
-export function barePieces({ pieces, index }) {
-  if (index.bare !== null) return index.bare;
-  bearing.clear();
-  for (const { below } of index.leaves) bearing.add(below);
-  for (const { below } of index.flowers) bearing.add(below);
-  for (const piece of pieces) if (isAlive(piece)) bearing.add(piece.below);
-  index.bare = pieces.filter((piece) => isAlive(piece) && !bearing.has(piece));
-  bearing.clear();
-  return index.bare;
+export function barePieces(plant) {
+  plant.index.bare ??= plant.pieces.filter((piece) => isAlive(piece) && !bears(plant, piece));
+  return plant.index.bare;
 }
 
 /**

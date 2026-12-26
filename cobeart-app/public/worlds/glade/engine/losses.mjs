@@ -8,7 +8,7 @@
 import { presentValues, stemBurden, yieldWorth } from './economy.mjs';
 import { healthAfter } from './fading.mjs';
 import { BLADE_STRIDE, bladeArea, enterBlade, fullLeafArea, takenFromOwn } from './light.mjs';
-import { barePieces, indexOrgans, indexPlant, isLivingPlant, rewrite } from './plant-index.mjs';
+import { barePieces, bears, indexOrgans, indexPlant, isLivingPlant, rewrite } from './plant-index.mjs';
 import { litOnceGrown, potential, readLight, takenOnceGrown } from './plant-light.mjs';
 import { loseOwnProjects, prospectAtPrices, prospectAsValued } from './projects.mjs';
 import { bloomSize, flowerWorth, needToBloom } from './reproduction.mjs';
@@ -81,12 +81,6 @@ function endPiece(plant, species, piece, removed, books) {
     losePlace(plant, species, place, books);
     removed.push(place);
   }
-}
-
-/** Whether a living leaf, flower or stem piece stands on `piece` with no other piece between. */
-function bears({ leaves, flowers, pieces }, piece) {
-  const stands = (organ) => organ.below === piece && isAlive(organ);
-  return leaves.some(stands) || flowers.some(stands) || pieces.some(stands);
 }
 
 /** Ends the stem pieces at health 0 on which nothing lives any more (GF27), as endPiece. */
@@ -294,6 +288,9 @@ function leastWorthKeeping(plant, species, around, now) {
     verdict.organ = organ;
   };
   let k = 0;
+  // Flowers of one size have the same need.
+  let sized = 0;
+  let need = 0;
   for (const { symbol, leaves: ofShoot, flowers: blooms } of plant.shoots) {
     for (const leaf of ofShoot) {
       if (!isAlive(leaf)) continue;
@@ -309,7 +306,10 @@ function leastWorthKeeping(plant, species, around, now) {
     for (const flower of blooms) {
       if (!isAlive(flower)) continue;
       const { size } = flower;
-      const need = needToBloom(plant, species, bloom - size);
+      if (size !== sized) {
+        need = needToBloom(plant, species, bloom - size);
+        sized = size;
+      }
       const lit = litOnceGrown(plant, species, around, symbol, flower);
       const lost = flows.income * takenOnceGrown(plant, species, around, symbol, flower, leaves.length);
       const keepingNow = flowerWorth(species, now, worthNow, size, need, lit, lost);
@@ -382,8 +382,7 @@ export function dropPieces(plant, species, around, now, books) {
   if (drops === 0) return false;
   books.drops += drops;
   endWitheredPieces(plant, species, removed, books);
-  retain(plant.symbols, (symbol) => !removed.includes(symbol));
-  rewrite(plant, plant.symbols);
+  removeSymbols(plant, removed);
   retire(plant, species, books);
   return true;
 }

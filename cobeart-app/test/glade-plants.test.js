@@ -771,7 +771,7 @@ test('spawn sees a plant that sow rooted in the same step, also in an index alre
   parent.values[parent.seed.slot * VALUE_STRIDE + PAID] = parent.values[parent.seed.slot * VALUE_STRIDE + SIZE];
   state.tick = 0;
   let sown = 0;
-  for (let k = 0; k < 100 && sown === 0; k++) sown = sim.sow(state, spacing, sowing, seeds);
+  for (let k = 0; k < 100 && sown === 0; k++) ({ sown } = sim.sow(state, spacing, sowing, seeds));
   assert.equal(sown, 1);
   assert.equal(seeds.indexed, 1, 'the seedling is entered at the next search');
   const [x, y] = [state.plants.x[1], state.plants.y[1]];

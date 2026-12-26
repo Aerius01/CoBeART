@@ -194,12 +194,13 @@ function takeRoot(state, species, cell, px, py, paid) {
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../engine/species.mjs').Species} species
  * @param {SeedScratch} scratch
- * @param {{energyLost: number}} [books] those of the step, changed in place: the energy of the lost seeds is added
- * @returns {number} plants sown
+ * @returns {{ sown: number, energyLost: number }} plants sown, and the energy of the lost seeds, which belongs in the
+ *   books of the step
  */
-export function sow(state, params, species, scratch, books = { energyLost: 0 }) {
+export function sow(state, params, species, scratch) {
   checkScratch(state, scratch);
-  if (species.seeds.worth === 0) return 0;
+  let energyLost = 0;
+  if (species.seeds.worth === 0) return { sown: 0, energyLost };
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0 } = grid;
   const isBlind = species.reproduction !== undefined;
@@ -221,10 +222,10 @@ export function sow(state, params, species, scratch, books = { energyLost: 0 }) 
     if (isInside && hasRoom(state, params, species, scratch, cell, px, py)) {
       takeRoot(state, species, cell, px, py, releaseSeed(parent));
     } else if (isBlind) {
-      books.energyLost += releaseSeed(parent);
+      energyLost += releaseSeed(parent);
     }
   }
-  return state.count - parents;
+  return { sown: state.count - parents, energyLost };
 }
 
 /**

@@ -64,11 +64,14 @@ export function step(state, foot, params, species, scratch) {
   spill(state.grid, params, scratch.field);
   const waterDecayed = decay(state.grid, params);
   const books = feed(state, params, species, scratch.plants);
-  const sown = sow(state, params, species, scratch.seeds, books);
+  const { sown, energyLost } = sow(state, params, species, scratch.seeds);
   const automatic = spawn(state, params, species, scratch.seeds);
   let energySeeded = 0;
   for (let i = state.count - automatic; i < state.count; i++) energySeeded += plantEnergy(state.plants.plant[i]);
-  return { waterDeposited, waterDecayed, ...books, energySeeded, spawned: sown + automatic, sown };
+  return {
+    waterDeposited, waterDecayed, ...books, energyLost: books.energyLost + energyLost, energySeeded,
+    spawned: sown + automatic, sown,
+  };
 }
 
 /**

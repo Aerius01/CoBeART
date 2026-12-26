@@ -2,9 +2,9 @@
 
 Load the `orchestrate` skill before any implementation work. The user names the phase to run.
 
-**Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. Ends when the user has tuned both presets with the new model. Decisions are numbered `GM1`, `GM2` and so on.
+**Roadmap ID:** `GM`. Scope: grass plants live by water, light and energy instead of one ground energy and a weighted draw. The implementation ends with Phase 3; tuning both presets waits for the arena. Decisions are numbered `GM1`, `GM2` and so on.
 
-**Status (2026-12-25):** Phase 1 done and merged to `main`. Phase 2 done and merged; the user looked at it in the app and found nothing off. Phase 3 done and merged. Next: Phase 4, tuning with the user.
+**Status (2026-12-26):** Phase 1 done and merged to `main`. Phase 2 done and merged; the user looked at it in the app and found nothing off. Phase 3 done and merged. Phase 4, tuning, is deferred by the user until they can test in the arena; implementation goes on without it.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour. It describes the model as of Phase 2.
@@ -327,11 +327,13 @@ The reviews of Phases 1 and 2 made the code faster but had to keep its results. 
 
 - **Carried over from Phase 2:** splitting `sim/plants.mjs` (done at the gate: `sim/seeding.mjs`); a seed already paid into while both `seed_store` and `seed_worth` were raised may stay too dear for good once they return (derived, not run).
 
-## Phase 4: Tuning with the user
+## Phase 4: Tuning with the user (deferred to the arena)
+
+**Deferred by the user (2026-12-26):** more implementation comes first, and behaviour and emergence are best judged in the arena. The presets keep their current values until then.
 
 **Base:** `main` after the merge of Phase 3; its last change to code is `f493efa`. In the app window a full standing glade runs at about 228 fps on the NVIDIA card, with the main thread idle 73% of the time.
 
-**From the gate of Phase 3, about resting plants (GM38):** they grow like plants that always decide, checked over 30,000 random slider settings. Their water for photosynthesis is an estimate: within 1% at the presets, but in up to 2% of random settings 10 to 25% too high, and more with `photo_share` near 1 and very low `leaf_water`. If the ground dries oddly fast after such a change, look there (`remember` in `engine/plant.mjs`). About 0.35% of the plants of a full standing glade never rest, which only costs time.
+**From the gate of Phase 3, about resting plants (GM38):** they grow like plants that always decide, checked over 30,000 random slider settings. Their water for photosynthesis is an estimate: within 1% at the presets, but in up to 2% of random settings 10 to 25% too high, and more with `photo_share` near 1 and very low `leaf_water`. If the ground dries oddly fast after such a change, look there (`remember` in `engine/rest.mjs`). About 0.35% of the plants of a full standing glade never rest, which only costs time.
 
 The orchestrator and the user tune both presets live. No WPs are planned; code changes that come up go to fresh agents.
 
@@ -340,14 +342,14 @@ The orchestrator and the user tune both presets live. No WPs are planned; code c
 
 ## Deferred (not in this roadmap)
 
-- **From the structure review of Phase 3:** the rest gate in a module of its own, once Phase 4 has settled its tolerances (first the prices and needs into `engine/needs.mjs`, then the gate, given the light as arguments). `sim/rng.mjs` belongs beside the engine, which imports it. `GrassField` splits into wind and leaf records if hand wind or a second species comes.
+- **From the structure review of Phase 3:** the rest gate now has a module of its own, `engine/rest.mjs`, with the shared prices and needs in `engine/needs.mjs` (done 2026-12-26, growth bit-identical). Still open: `sim/rng.mjs` belongs beside the engine, which imports it. `GrassField` splits into wind and leaf records if hand wind or a second species comes.
 - **From the optimization review of Phase 3:** `spill` over the span of wet cells per row instead of their box, 1 to 2% of a frame, about 15 lines.
 
 - **A seeding burst at each footfall** (the user, 2026-12-24; dropped for now). The tracked foot crossing a low height would plant a dense patch, so that walking leaves a light path of patches with some weight to each step. It needs a much lower automatic rate in walking, or the even trail hides the patches.
 - **Music shapes the light** (the user, 2026-12-24): aspects of the music could turn the constant light into one that differs across the arena.
 - **A flowering species,** the first with competing organ types and an organ that changes shape as it opens and withers. The engine knows one organ type, strips a shoot without living leaves, and lets a rule return one offer; all three must change. Turn `GLSL_WIND` into a function once a second organ shader exists.
 - **Painted textures** from the user (GE19). Not to be raised before early January 2027.
-- **On-site tuning** of both presets in the arena, with `foot_role`, `R`, `water_input`, size and spacing.
+- **On-site tuning** of both presets in the arena (Phase 4 above), with `foot_role`, `R`, `water_input`, size and spacing.
 - **Carried over:** wind gust tuning and hand-driven wind; the wind clock's loss of precision over long runs; both feet, audio, an ellipsoid foot field, automatic preset switching.
 
 ## Outcomes

@@ -3,7 +3,7 @@
 // builds what is finished and losses.mjs gives up what is lost.
 // Pure module apart from the plant it changes.
 
-import { flowerWorth, payProjects, presentValues, projectReturn, yieldWorth } from './economy.mjs';
+import { flowerWorth, payProjects, presentValues, projectReturn, stemBurden, yieldWorth } from './economy.mjs';
 import { BLADE_STRIDE, caughtArea, fullLeafArea } from './light.mjs';
 import { indexPlant } from './plant-index.mjs';
 import { addedLight, takenLight } from './plant-light.mjs';
@@ -99,7 +99,7 @@ function keepBestOptions(values) {
 /** Gives a project its present cost while nothing is paid into it. */
 function reprice(values, species, project) {
   const o = project.slot * VALUE_STRIDE;
-  if (values[o + PAID] === 0) values[o + SIZE] = project.cost = priceOf(species, project.piece ?? project.organ);
+  if (values[o + PAID] === 0) values[o + SIZE] = project.cost = priceOf(species, project.builds);
 }
 
 // The numbers of the next two are handed over one by one: an object for them would be a new one per project and turn.
@@ -114,7 +114,7 @@ function reprice(values, species, project) {
  * @param {number} slot of the project, which holds the leaf's blade
  * @param {import('./economy.mjs').PresentValues} worth of flows from the moment the leaf yields in full
  * @param {number} size of the leaf
- * @param {number} burden present value of what comes with it: the upkeep of the stem piece built for it, else 0
+ * @param {number} burden present value of what comes with it: what the stem piece built for it uses, else 0
  * @param {number} left energy still to pay, for the leaf and that piece together
  * @param {number} energyValue what a unit of energy is worth now
  * @returns {number} worth over the price of what is left to pay; at or below 1 an upper bound
@@ -159,7 +159,7 @@ const leafGrowth = ({ phyllochron_s: phyllochron, organs: { leaf } }) => leaf.re
 
 /**
  * Offers an option for a flower or for a stem piece (GF21). A piece is worth the leaf or flower it is for, which can be
- * paid once the piece is, less the upkeep of the piece, and is held against what is left to pay for both.
+ * paid once the piece is, less what the piece uses, and is held against what is left to pay for both.
  * @param {Plant} plant changed in place
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
@@ -170,22 +170,22 @@ const leafGrowth = ({ phyllochron_s: phyllochron, organs: { leaf } }) => leaf.re
 function offerOption(plant, species, around, prices, project) {
   const { values } = plant;
   const { phyllochron_s: phyllochron } = species;
-  const { slot, organ, piece } = project;
+  const { slot, builds, serves } = project;
   reprice(values, species, project);
   const offer = addOffer(values, slot, project, phyllochron);
   let { left } = offer;
   let ready = left / offer.rate;
   let burden = 0;
-  if (piece !== null) {
-    burden = presentValues(prices, ready).perEnergy * stemOf(species).upkeep * piece.size;
-    left += priceOf(species, organ);
+  if (builds.kind === 'T') {
+    burden = stemBurden(presentValues(prices, ready), stemOf(species), builds.size);
+    left += priceOf(species, serves);
     ready += phyllochron;
   }
   const energyValue = prices.energy.value;
-  offer.ratio = organ.kind === 'L' ?
-    leafReturn(plant, species, around, slot, presentValues(prices, ready + leafGrowth(species)), organ.size, burden,
-      left, energyValue) :
-    flowerReturn(plant, species, around, slot, presentValues(prices, ready), organ.size, burden, left, energyValue);
+  offer.ratio = serves.kind === 'L' ?
+    leafReturn(plant, species, around, slot, presentValues(prices, ready + leafGrowth(species)), serves.size,
+      burden, left, energyValue) :
+    flowerReturn(plant, species, around, slot, presentValues(prices, ready), serves.size, burden, left, energyValue);
   values[slot * VALUE_STRIDE + RATIO] = offer.ratio;
   return offer.ratio > 1;
 }
@@ -205,7 +205,7 @@ export function prospectOf(plant, species, piece, prices) {
   for (const { project } of placesOn(plant, piece)) {
     for (let option = project; option !== null; option = option.next) {
       const o = option.slot * VALUE_STRIDE;
-      const left = values[o + SIZE] - values[o + PAID] + (option.piece === null ? 0 : priceOf(species, option.organ));
+      const left = values[o + SIZE] - values[o + PAID] + (option.kind === 'T' ? priceOf(species, option.serves) : 0);
       best = Math.max(best, (values[o + RATIO] - 1) * left * prices.energy.value);
     }
   }
@@ -343,7 +343,7 @@ export function openProjects({ index: { projects, flowerProjects, stemProjects }
   for (const project of [...projects, ...flowerProjects, ...stemProjects]) {
     const light = values[project.slot * VALUE_STRIDE + LIGHT];
     // From 0, so that nothing taken gives 0 and not -0.
-    list.push(shown(project, project.organ.kind === 'L' ? light : 0 - light));
+    list.push(shown(project, project.serves.kind === 'L' ? light : 0 - light));
   }
   for (const own of [root, seed]) if (own !== null) list.push(shown(own, null));
   return list;

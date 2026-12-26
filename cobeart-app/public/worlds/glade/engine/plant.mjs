@@ -12,7 +12,9 @@
 
 import { seedRng } from '../sim/rng.mjs';
 import { ageOrgans, dropOrgans, dropPieces, removeFaded, retire, wilt } from './losses.mjs';
-import { fullWater, inflowAfter, paysPhoto, priceResources, steadyWater, upkeepOf } from './needs.mjs';
+import {
+  fullWater, inflowAfter, paysPhoto, priceResources, steadyWater, stemWater, upkeepOf,
+} from './needs.mjs';
 import { drawFrom, startProjects } from './options.mjs';
 import { createIndex, rewrite } from './plant-index.mjs';
 import { caught, potential, readLight, refreshLight } from './plant-light.mjs';
@@ -58,7 +60,7 @@ import {
  *   before the first step, after a release until the next step, and once dead. None opens while seeds are worth nothing
  * @property {number} inflow water per s it took in lately, smoothed over its steps
  * @property {number} income energy per s it made in the last step
- * @property {number} need water per s its leaves and flowers asked for in the last step
+ * @property {number} need water per s its leaves, flowers and stem pieces asked for in the last step
  * @property {Prices | null} prices of its last full decision; null before the first. A resting turn leaves them, so a
  *   new object shows that the plant decided
  * @property {import('./rest.mjs').RestMemo} rest changed in place
@@ -81,7 +83,7 @@ import {
  * @property {number} lastClock what the last step added to `clock`, for posing
  * @property {number} shownClock `clock` after the last full decision, from which the births in its leaf records count.
  *   A resting turn leaves it: nothing in the records changes but the time since
- * @property {boolean} dead no living leaf or flower
+ * @property {boolean} dead it lives no more (isLivingPlant of plant-index.mjs)
  * @property {boolean} gone dead and its last leaf, flower or stem piece removed
  * @property {Uint32Array} rng
  * @property {number} nextSeq
@@ -105,7 +107,7 @@ import {
  * What one step moved. The plant's water changes by `Surroundings.water - waterUsed - waterLost`, its plantEnergy by
  * `energyMade - energyUsed - energyLost`.
  * @typedef {object} StepResult
- * @property {number} waterUsed by its leaves and flowers
+ * @property {number} waterUsed by its leaves, flowers and stem pieces
  * @property {number} waterLost with its death
  * @property {number} energyMade by photosynthesis
  * @property {number} energyUsed for upkeep
@@ -144,9 +146,9 @@ export const LAYOUT_LEAF = Object.assign(createLeaf({ kind: 'L', rank: 1, size: 
 });
 
 /** An engine flower from a produced one, for which `cost` was paid. */
-const createFlower = ({ kind, rank, size, azimuth, phase }, seq, birth, slot, cost) => ({
-  kind, rank, size, azimuth, phase, seq, birth, slot, cost, death: null, health: 1, prevHealth: 1, fadeStart: Infinity,
-  wiltRate: 0, dropped: NOT_DROPPED, below: null, settled: false,
+const createFlower = ({ kind, rank, size, azimuth, splay, turn, stalk_m, phase }, seq, birth, slot, cost) => ({
+  kind, rank, size, azimuth, splay, turn, stalk_m, phase, seq, birth, slot, cost, death: null, health: 1, prevHealth: 1,
+  fadeStart: Infinity, wiltRate: 0, dropped: NOT_DROPPED, below: null, settled: false,
 });
 
 /** An engine stem piece from a produced one, for which `cost` was paid. */
@@ -237,8 +239,16 @@ export function createPlant(species, seed, paid = null) {
   return plant;
 }
 
+/** Pays the water of the stem pieces, as far as it goes. They do not wilt from a shortage yet. */
+function payStemWater(plant, species, dt, books) {
+  const paid = Math.min(stemWater(plant, species) * dt, plant.water);
+  plant.water -= paid;
+  books.waterUsed += paid;
+}
+
 /**
- * Pays the water every leaf and flower always needs, youngest first, and notes in the scratch what each missed.
+ * Pays the water every organ always needs, the stem pieces first and then the leaves and flowers, youngest first, and
+ * notes in the scratch what each of these missed.
  * @returns {boolean} whether any missed some
  */
 function payWater(plant, species, dt, books) {
@@ -246,6 +256,7 @@ function payWater(plant, species, dt, books) {
   const { water } = species.organs.leaf.flows;
   const flowerWater = plant.flowering ? flowerOf(species).flows.water : 0;
   if (youngest.length > missed.length) missed = new Float64Array(2 * youngest.length);
+  if (plant.stemmed) payStemWater(plant, species, dt, books);
   let short = false;
   for (const k of youngest) {
     const rate = k < slots.length ? water * values[slots[k] * VALUE_STRIDE + SIZE] :

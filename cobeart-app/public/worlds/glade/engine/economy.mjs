@@ -12,7 +12,7 @@
  * @property {number} upkeep energy
  */
 /**
- * @typedef {object} FlowerFlows per second of a flower of size 1
+ * @typedef {object} OrganFlows per second of a flower or stem piece of size 1
  * @property {number} water
  * @property {number} upkeep energy
  */
@@ -81,6 +81,17 @@ export function yieldWorth({ perEnergy, perWater }, flows, light, size) {
  */
 export const flowerWorth = ({ perEnergy, perWater }, { flows, worth }, size, lost) =>
   (worth - perEnergy * flows.upkeep - perWater * flows.water) * size - perEnergy * lost;
+
+/**
+ * Present value of what a stem piece uses for ever. It yields nothing itself, so keeping it is worth what stands or
+ * could grow on it less this.
+ * @param {PresentValues} worth of the flows from the moment the piece is built
+ * @param {import('./species.mjs').StemOrgan} organ
+ * @param {number} size
+ * @returns {number} at least 0
+ */
+export const stemBurden = ({ perEnergy, perWater }, { flows }, size) =>
+  (perEnergy * flows.upkeep + perWater * flows.water) * size;
 
 /**
  * Worth over the price of what is still to pay.

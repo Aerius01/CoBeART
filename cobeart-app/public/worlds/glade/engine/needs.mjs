@@ -22,27 +22,31 @@ export function demand(plant, species, dt) {
   return Math.min(uptakeOf(species, plant.units) * dt, plant.need * dt + Math.max(0, reserveMax - plant.water));
 }
 
-/** @type {Readonly<import('./economy.mjs').FlowerFlows>} */
+/** @type {Readonly<import('./economy.mjs').OrganFlows>} */
 const NO_FLOWS = Object.freeze({ water: 0, upkeep: 0 });
 /** The flows of the plant's flowers per size, 0 if it has none alive. */
 const flowerFlows = ({ index }, species) => (index.flowerSize > 0 ? flowerOf(species).flows : NO_FLOWS);
 
-/** Energy per s the living stem pieces use to stay alive. */
-const stemUpkeep = ({ index }, species) => (index.stemSize > 0 ? stemOf(species).upkeep * index.stemSize : 0);
+/** The same of its stem pieces. */
+const stemFlows = ({ index }, species) => (index.stemSize > 0 ? stemOf(species).flows : NO_FLOWS);
+
+/** Water per s its living stem pieces need. */
+export const stemWater = (plant, species) => stemFlows(plant, species).water * plant.index.stemSize;
 
 /** Energy per s the living leaves, flowers and stem pieces and the roots use to stay alive. */
 export const upkeepOf = (plant, species) => species.organs.leaf.flows.upkeep * plant.index.leafArea +
   species.roots.upkeep * plant.units + flowerFlows(plant, species).upkeep * plant.index.flowerSize +
-  stemUpkeep(plant, species);
+  stemFlows(plant, species).upkeep * plant.index.stemSize;
 
-/** Water per s the living leaves and flowers always need. */
+/** Water per s the living leaves, flowers and stem pieces always need. */
 export const steadyWater = (plant, species) => species.organs.leaf.flows.water * plant.index.leafArea +
-  flowerFlows(plant, species).water * plant.index.flowerSize;
+  flowerFlows(plant, species).water * plant.index.flowerSize + stemWater(plant, species);
 
 /** The same with every leaf in photosynthesis. */
 export const fullWater = (plant, species) => {
   const { water, photoWater } = species.organs.leaf.flows;
-  return (water + photoWater) * plant.index.leafArea + flowerFlows(plant, species).water * plant.index.flowerSize;
+  return (water + photoWater) * plant.index.leafArea + flowerFlows(plant, species).water * plant.index.flowerSize +
+    stemWater(plant, species);
 };
 
 /** The smoothed water per s a plant took in, once a turn that drank `water` is averaged in. */

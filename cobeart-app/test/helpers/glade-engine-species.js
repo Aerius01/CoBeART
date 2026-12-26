@@ -110,10 +110,11 @@ function makeSpecies(values = {}) {
 const FLOWER = {
   cost: 4, flows: { water: 0.004, upkeep: 0.15 }, worth: 6, fade_s: 0.7, radius_m: 0.02, opening_age: 1.5,
 };
-const STEM = { cost: 0.5, upkeep: 0.01, fade_s: 0.5, elongation_age: 2 };
+const STEM = { cost: 0.5, flows: { water: 0.001, upkeep: 0.01 }, fade_s: 0.5, elongation_age: 2 };
 
+/** An upright flower without a stalk. */
 const flowerSymbol = (draw, rank, size) => ({
-  kind: 'F', rank, size, azimuth: 2 * Math.PI * draw(), phase: draw(),
+  kind: 'F', rank, size, azimuth: 0, splay: 0, turn: 2 * Math.PI * draw(), stalk_m: 0, phase: draw(),
 });
 
 /**
@@ -307,6 +308,40 @@ function checkEveryStep(engine, check, species = makeSpecies()) {
 const allLeaves = (plant) => plant.shoots.flatMap((shoot) => shoot.leaves);
 const livingLeaves = (plant) => allLeaves(plant).filter((leaf) => leaf.death === null);
 
+/**
+ * Throws unless the leaf area, flower size and stem size of the index are the sums over the living organs of the
+ * string, and its living shoots those with a living leaf, flower or stem piece between their S and their bracket.
+ */
+function checkSizes({ symbols, index, flowering, stemmed }, what) {
+  const sums = { L: 0, F: 0, T: 0 };
+  const living = [];
+  const open = [];
+  for (const symbol of symbols) {
+    const { kind, death, size } = symbol;
+    if (kind === 'S') {
+      if (symbols[symbols.indexOf(symbol) - 1]?.kind !== '[') open.length = 0;
+      living.push({ symbol, organs: 0, lives: false });
+      open.push(living.at(-1));
+    } else if (kind === ']') {
+      open.pop();
+    } else if (kind in sums && death === null) {
+      sums[kind] += size;
+      open.at(-1).lives = true;
+      if (kind !== 'T') open.at(-1).organs++;
+    }
+  }
+  close(index.leafArea, sums.L, `${what}: leaf area`);
+  close(index.flowerSize, sums.F, `${what}: flower size`);
+  close(index.stemSize, sums.T, `${what}: stem size`);
+  if (!flowering && !stemmed) return;
+  const shoots = living.filter(({ lives }) => lives);
+  assert.deepEqual(index.shoots.map(({ symbol }) => symbol.seq), shoots.map(({ symbol }) => symbol.seq),
+    `${what}: living shoots`);
+  assert.deepEqual(index.shoots.map((_, s) => index.starts[s + 1] - index.starts[s] +
+    (flowering ? index.flowerStarts[s + 1] - index.flowerStarts[s] : 0)), shoots.map(({ organs }) => organs),
+  `${what}: living organs per shoot`);
+}
+
 /** The open options of a place, none if it is idle. */
 function optionsOf({ project }) {
   const options = [];
@@ -333,6 +368,6 @@ function checkSlots(engine, plant, what) {
 
 module.exports = {
   SEEDS, DT, L, FLOWER, STEM, loadEngine, makeSpecies, makeFlowering, fixedSpecies, leafSymbol, flowerSymbol,
-  shootSymbol, createBed, setRoof, isBare, step, feed, run, allLeaves, livingLeaves, optionsOf, checkSlots,
+  shootSymbol, createBed, setRoof, isBare, step, feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, checkSizes,
   expectedPrices, close, held, checkBooks, liveThrough, checkEveryStep, forgetRest, decidedIn, seededRandom,
 };

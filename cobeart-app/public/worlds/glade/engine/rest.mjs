@@ -37,16 +37,15 @@ const DRINK_TOLERANCE = 1e-6;
  * @property {number} projectShade shadeSum of the leaves its places could build, all options included, and of those its
  *   stem options are for. A flower they could build needs no light itself. What it would take from the plant's leaves
  *   changes with the light those get, which `leafShade` watches. A stem piece with nothing living on it has no watch of
- *   its own: only an option worth paying keeps one that costs upkeep or gives energy back, and then no plant rests. A
- *   store held above a lowered `store_max` takes nothing back, so there a resting plant may keep one without upkeep
- *   for which nothing pays any more. This is accepted
+ *   its own: only an option worth paying keeps one that uses water or energy or gives energy back, and then no plant
+ *   rests. A store held above a lowered `store_max` takes nothing back, so there a resting plant may keep one that uses
+ *   nothing and for which nothing pays any more. This is accepted
  * @property {import('./light.mjs').TileBox} tiles where those leaves and projects lie in the light map
  * @property {number} lightSeen `changes` of the light map when the two sums were last found to hold
- * @property {number} fullWater what its leaves and flowers could use, as fullWater of needs.mjs. This, `need` and
- *   `upkeep`, that of the stem pieces included, stay as long as the plant rests with this species, as nothing it has
- *   comes or goes
- * @property {number} need water per s its leaves and flowers use, that which the leaves need on average to make the
- *   upkeep again included
+ * @property {number} fullWater what its leaves, flowers and stem pieces could use, as fullWater of needs.mjs. This,
+ *   `need` and `upkeep` stay as long as the plant rests with this species, as nothing it has comes or goes
+ * @property {number} need water per s its leaves, flowers and stem pieces use, that which the leaves need on average to
+ *   make the upkeep again included
  * @property {number} upkeep energy per s
  * @property {number} waterValue what water was worth to it
  * @property {number} energyValue what energy was worth to it
@@ -147,8 +146,9 @@ function shadeHolds(plant, map) {
 
 /**
  * The quick check of a turn: whether nothing calls for a decision. The store is nearly full, the plant got its water,
- * the ground could supply its flowers and its leaves in full photosynthesis, and species, size, seed, light, prices and
- * root gain are as its last full decision found them. Changes nothing but what the memo notes of the light.
+ * the ground could supply its flowers, stem pieces and leaves in full photosynthesis, and species, size,
+ * seed, light, prices and root gain are as its last full decision found them. Changes nothing but what the memo notes
+ * of the light.
  * @param {Plant} plant
  * @param {Species} species
  * @param {Surroundings} around
@@ -170,8 +170,8 @@ export function rests(plant, species, around, dt) {
 }
 
 /**
- * A turn without a decision: leaves and flowers use their water, and the leaves make the upkeep again, so that the
- * store stays.
+ * A turn without a decision: leaves, flowers and stem pieces use their water, and the leaves make the upkeep again,
+ * so that the store stays.
  */
 export function rest(plant, { water }, dt, books) {
   plant.inflow = inflowAfter(plant, water, dt);

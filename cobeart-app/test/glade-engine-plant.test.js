@@ -3,7 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   SEEDS, DT, L, loadEngine, makeSpecies, makeFlowering, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step,
-  feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, expectedPrices, close, held, checkBooks, liveThrough,
+  feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, checkSizes, expectedPrices, close, held, checkBooks,
+  liveThrough,
   checkEveryStep, forgetRest, decidedIn, seededRandom,
 } = require('./helpers/glade-engine-species.js');
 const { posedLeaves } = require('./helpers/glade-leaf-records.js');
@@ -87,7 +88,7 @@ function rebuiltShoots(symbols) {
     if (symbol.kind === 'S') {
       // A top-level S has no bracket to close it, so it replaces whatever was open.
       if (symbols[i - 1]?.kind !== '[') open.length = 0;
-      shoots.push({ symbol, leaves: [], flowers: [], others: [], pieceCount: 0 });
+      shoots.push({ symbol, leaves: [], flowers: [], others: [], pieces: [] });
       open.push(shoots.at(-1));
     } else if (symbol.kind === ']') {
       open.pop();
@@ -147,6 +148,7 @@ test('after every step of whole lives shoots, leaves and index are what the stri
     const organs = [...leaves, ...flowers];
     assert.deepEqual(index.youngest, [...organs.keys()].sort((a, b) => organs[b].seq - organs[a].seq),
       `${what}: youngest`);
+    checkSizes(plant, what);
     const sum = (list) => list.reduce((total, { size }) => total + size, 0);
     close(index.leafArea, sum(leaves), `${what}: leaf area`);
     close(index.flowerSize, sum(flowers), `${what}: flower size`);
@@ -155,7 +157,7 @@ test('after every step of whole lives shoots, leaves and index are what the stri
     const places = others.filter(({ symbol }) => symbol.project).map(({ symbol }) => symbol);
     const options = places.flatMap(optionsOf);
     for (const [key, kind] of [['projects', 'L'], ['flowerProjects', 'F']]) {
-      const expected = options.filter(({ organ }) => organ.kind === kind);
+      const expected = options.filter(({ builds }) => builds.kind === kind);
       assert.equal(index[key].length, expected.length, `${what}: ${key}`);
       assert.deepEqual(new Set(index[key]), new Set(expected), `${what}: ${key}`);
       // Plants pay in this order; only places added since the lists were built stand out of it.
@@ -476,7 +478,7 @@ test('a leaf takes at least a phyllochron to build, and a paused project keeps w
   assert.equal(births, 1);
   assert.equal(apex.project, project, 'the same project was finished');
   const leaf = allLeaves(plant)[1];
-  assert.equal(leaf.azimuth, project.organ.azimuth);
+  assert.equal(leaf.azimuth, project.serves.azimuth);
   assert.equal(engine.plantString(plant), 'S0 L1 L2 B2 A3');
 });
 
@@ -670,7 +672,7 @@ function checkProjects(engine, plant, species, place, paidBefore, what) {
     const { cost, light, ratio } = shown[i];
     const paid = paidBefore.get(project) ?? 0;
     const blade = new Int32Array(engine.BLADE_STRIDE);
-    engine.placeBlade(map, place, project.shoot, project.organ, 3, project.enclosing_m, blade, 0);
+    engine.placeBlade(map, place, project.shoot, project.serves, 3, project.enclosing_m, blade, 0);
     const expected = addedLight(engine, map, full, blades, blade);
     // It takes a phyllochron to pay in full, and then until the leaf has unfolded.
     const delay = ((cost - paid) / cost + reference.elongation_age) * phyllochron;

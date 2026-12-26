@@ -1,7 +1,7 @@
-// Where a leaf's blade lies and how much of it faces up (GM24): 4 points per blade, in plant coordinates. A flower lies
-// as a level disc (GF17), in as many points. The age
-// curves are those of dev/organ/leaf_curves.py, the placement that of dev/organ/placement.py, the outline and curl
-// those of dev/organ/leaf_mesh.py. Wind, wilting and the lean of an unhealthy shoot are left out. Pure module.
+// Where a leaf's blade lies and how much of it faces up (GM24): 4 points per blade, in plant coordinates. A flower
+// lies as a level disc at the end of its stalk (GF17, GF33), in as many points. The age curves are
+// those of dev/organ/leaf_curves.py, the placement that of dev/organ/placement.py, the outline and curl those of
+// dev/organ/leaf_mesh.py. Wind, wilting and the lean of an unhealthy shoot are left out. Pure module.
 
 /** @typedef {import('./species.mjs').ShootSymbol} ShootSymbol */
 /** @typedef {import('./species.mjs').Leaf} Leaf */
@@ -115,21 +115,41 @@ export function bladePoints(shoot, leaf, age, enclosing_m, out) {
 const QUARTER_CENTROID = (4 * Math.SQRT2) / (3 * Math.PI);
 
 /**
+ * The end of a flower's stalk, where its centre is. The stalk stands in its full length from the flower's birth on.
+ * @param {readonly number[]} base x, y, z in m where the flower grows, plant coordinates
+ * @param {Pick<Flower, 'azimuth' | 'splay' | 'stalk_m'>} flower
+ * @param {number[] | Float64Array} out its first 3 numbers are written. Not the `base` of a Stand, which can be
+ *   the shoot's own
+ */
+export function stalkEnd(base, { azimuth, splay, stalk_m: length }, out) {
+  const outward = length * Math.sin(splay);
+  out[0] = base[0] + outward * Math.cos(azimuth);
+  out[1] = base[1] + outward * Math.sin(azimuth);
+  out[2] = base[2] + length * Math.cos(splay);
+}
+
+/**
  * Writes the points of a flower into `out` as bladePoints does: one per quarter of its disc, with the quarter's area.
- * @param {readonly number[]} base its centre: x, y, z in m, plant coordinates
- * @param {Pick<Flower, 'azimuth' | 'size'>} flower
+ * The disc lies level at the end of the stalk, however the flower is tilted (GF33).
+ * @param {readonly number[]} base x, y, z in m where the flower grows, plant coordinates
+ * @param {Pick<Flower, 'size' | 'azimuth' | 'splay' | 'turn' | 'stalk_m'>} flower
  * @param {Pick<import('./species.mjs').FlowerOrgan, 'radius_m' | 'opening_age'>} organ
  * @param {number} age phyllochrons
  * @param {Float64Array} out 4 numbers per point
  */
-export function flowerPoints(base, { azimuth, size }, organ, age, out) {
+export function flowerPoints(base, flower, organ, age, out) {
+  const { size, turn } = flower;
   const radius = organ.radius_m * Math.sqrt(size) * smoothstep(age / organ.opening_age);
+  stalkEnd(base, flower, out);
+  const x = out[0];
+  const y = out[1];
+  const z = out[2];
   for (let i = 0; i < BLADE_POINTS; i++) {
-    const towards = azimuth + (2 * Math.PI * i) / BLADE_POINTS;
+    const towards = turn + (2 * Math.PI * i) / BLADE_POINTS;
     const o = 4 * i;
-    out[o] = base[0] + QUARTER_CENTROID * radius * Math.cos(towards);
-    out[o + 1] = base[1] + QUARTER_CENTROID * radius * Math.sin(towards);
-    out[o + 2] = base[2];
+    out[o] = x + QUARTER_CENTROID * radius * Math.cos(towards);
+    out[o + 1] = y + QUARTER_CENTROID * radius * Math.sin(towards);
+    out[o + 2] = z;
     out[o + 3] = (Math.PI * radius * radius) / BLADE_POINTS;
   }
 }

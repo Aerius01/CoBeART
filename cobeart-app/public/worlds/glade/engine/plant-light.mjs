@@ -80,12 +80,12 @@ export function placeGrown(species, { map, place }, shoot, below, organ, enclosi
  * @param {Species} species
  * @param {Pick<Surroundings, 'map' | 'place'>} around
  * @param {SpeciesSymbol} place
- * @param {Pick<Project, 'shoot' | 'organ' | 'enclosing_m' | 'piece'>} option
+ * @param {Pick<Project, 'shoot' | 'builds' | 'serves' | 'enclosing_m'>} option
  * @param {Blades} blades
  * @param {number} at
  */
-export function placeOption(species, around, place, { shoot, organ, enclosing_m, piece }, blades, at) {
-  placeGrown(species, around, shoot, piece ?? place.below, organ, enclosing_m, blades, at);
+export function placeOption(species, around, place, { shoot, builds, serves, enclosing_m }, blades, at) {
+  placeGrown(species, around, shoot, builds.kind === 'T' ? builds : place.below, serves, enclosing_m, blades, at);
 }
 
 /** Moves the disc of a living flower in the light map to where it is now, and notes whether it still changes. */

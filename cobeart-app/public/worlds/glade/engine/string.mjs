@@ -15,7 +15,7 @@ import { ENGINE_KINDS } from './species.mjs';
  * @property {Leaf[]} leaves in birth order
  * @property {Flower[]} flowers in birth order; shoots without any share one empty array, which nothing may fill
  * @property {SpeciesSymbol[]} others species symbols, in string order
- * @property {number} pieceCount stem pieces of its own, dead ones included
+ * @property {Stem[]} pieces its own stem pieces, dead ones included, in string order; shared where empty, as `flowers`
  */
 
 const isSpeciesSymbol = ({ kind }) => !ENGINE_KINDS.includes(kind);
@@ -25,6 +25,20 @@ const isSpeciesSymbol = ({ kind }) => !ENGINE_KINDS.includes(kind);
  * @returns {boolean} false from its death or drop on, while it still wilts and fades
  */
 export const isAlive = (organ) => organ.death === null;
+
+/**
+ * @param {Shoot} shoot
+ * @returns {boolean} whether a stem piece of its own lives
+ */
+export const hasLivingPiece = ({ pieces }) => pieces.some(isAlive);
+
+/**
+ * @param {Shoot} shoot
+ * @returns {boolean} whether it lives: a leaf, a flower or a stem piece of its own does (GF24). The places of any other
+ *   shoot are lost
+ */
+export const isLivingShoot = (shoot) =>
+  shoot.leaves.some(isAlive) || shoot.flowers.some(isAlive) || hasLivingPiece(shoot);
 
 /**
  * @param {Leaf[]} leaves of one shoot in birth order
@@ -55,6 +69,8 @@ export function speciesSymbolsAfter(symbols, organ) {
 
 /** One for all, as an array of its own for every shoot is memory each step would have to load. @type {Flower[]} */
 const NO_FLOWERS = [];
+/** @type {Stem[]} */
+const NO_PIECES = [];
 
 // Scratch of indexShoots: the numbers of the open shoots, how much each shoot holds so far, and its last stem piece or,
 // before its first, the one it grew from.
@@ -90,14 +106,14 @@ export function indexShoots(symbols, shoots = []) {
     const { kind } = symbol;
     if (kind === 'S') {
       if (count === shoots.length) {
-        shoots.push({ symbol, leaves: [], flowers: NO_FLOWERS, others: [], pieceCount: 0 });
+        shoots.push({ symbol, leaves: [], flowers: NO_FLOWERS, others: [], pieces: NO_PIECES });
       } else shoots[count].symbol = symbol;
       // A top-level S has no bracket to close it, so it replaces whatever was open.
       if (symbols[i - 1]?.kind !== '[') depth = 0;
       leafCounts[count] = 0;
       flowerCounts[count] = 0;
       otherCounts[count] = 0;
-      shoots[count].pieceCount = 0;
+      shoots[count].pieces = NO_PIECES;
       tops[count] = depth > 0 ? tops[openShoots[depth - 1]] : null;
       openShoots[depth++] = count++;
     } else if (kind === ']') {
@@ -107,7 +123,8 @@ export function indexShoots(symbols, shoots = []) {
       stemmed = true;
       symbol.below = tops[at];
       symbol.shoot = shoots[at].symbol;
-      shoots[at].pieceCount++;
+      if (shoots[at].pieces === NO_PIECES) shoots[at].pieces = [];
+      shoots[at].pieces.push(symbol);
       tops[at] = symbol;
     } else if (kind === 'L') {
       const at = openShoots[depth - 1];
@@ -142,8 +159,8 @@ export function indexShoots(symbols, shoots = []) {
  */
 export function dropEmptyShoots(symbols) {
   const empty = new Set(indexShoots(symbols)
-    .filter(({ leaves, flowers, others, pieceCount }) =>
-      leaves.length + flowers.length + others.length + pieceCount === 0)
+    .filter(({ leaves, flowers, others, pieces }) =>
+      leaves.length + flowers.length + others.length + pieces.length === 0)
     .map((shoot) => shoot.symbol));
   if (empty.size === 0) return symbols;
   const dropped = new Set(empty);

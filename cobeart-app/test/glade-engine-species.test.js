@@ -43,7 +43,10 @@ const FAULTS = [
   ['organs.flower', { ...FLOWER, radius_m: 0 }, 'organs.flower.radius_m'],
   ['organs.flower', { ...FLOWER, opening_age: 0 }, 'organs.flower.opening_age'],
   ['organs.stem', {}, 'organs.stem.cost'], ['organs.stem', { ...STEM, cost: 0 }, 'organs.stem.cost'],
-  ['organs.stem', { ...STEM, upkeep: -1 }, 'organs.stem.upkeep'],
+  ['organs.stem', { ...STEM, flows: { water: 0, upkeep: -1 } }, 'organs.stem.flows.upkeep'],
+  ['organs.stem', { ...STEM, flows: { water: -1, upkeep: 0 } }, 'organs.stem.flows.water'],
+  ['organs.stem', { ...STEM, flows: { upkeep: 0 } }, 'organs.stem.flows.water'],
+  ['organs.stem', { ...STEM, upkeep: 1 }, 'organs.stem.upkeep'],
   ['organs.stem', { ...STEM, fade_s: 0 }, 'organs.stem.fade_s'],
   ['organs.stem', { ...STEM, elongation_age: 0 }, 'organs.stem.elongation_age'],
   ['seedling.stem_size', 0, 'seedling.stem_size'],
@@ -89,7 +92,7 @@ test('a stated stem size without a stem organ is refused', async () => {
 const LEAF = {
   kind: 'L', rank: 2, size: 1, azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08, phase: 0, variant: 0,
 };
-const BLOOM = { kind: 'F', rank: 2, size: 1, azimuth: 0, phase: 0 };
+const BLOOM = { kind: 'F', rank: 2, size: 1, azimuth: 0, splay: 0.3, turn: 0, stalk_m: 0.01, phase: 0 };
 const PIECE = { kind: 'T', length_m: 0.05, thickness_m: 0.002, azimuth: 0, splay: 0.3, size: 1 };
 const SHOOT = { kind: 'S', order: 1, base: [0, 0, 0], azimuth: 0, splay: 0 };
 
@@ -137,12 +140,23 @@ test('a flower needs its numbers, a size up to 1, and a species that still has f
   for (const [bad, message] of [
     [producing({ ...BLOOM, size: 0 }), /F\.size 0/],
     [producing({ kind: 'F', rank: 1, size: 1 }), /F without a finite az/],
+    [producing({ kind: 'F', rank: 1, size: 1, azimuth: 0 }), /F without a finite splay/],
+    [producing({ ...BLOOM, turn: undefined }), /F\.turn = undefined/],
+    [producing({ ...BLOOM, splay: -0.1 }), /F\.splay -0\.1; give an angle from 0 to pi \/ 2/],
+    [producing({ ...BLOOM, splay: 1.6 }), /F\.splay 1\.6/],
+    [producing({ ...BLOOM, stalk_m: -0.01 }), /F\.stalk_m -0\.01; give a length of at least 0/],
     [producing(BLOOM, LEAF), /2 leaves, flowers and stem pieces/],
   ]) {
     const species = makeFlowering();
     species.rules.A = () => bad;
     const plant = engine.createPlant(species, 1);
     assert.throws(() => step(engine, plant, species, createBed(engine, species)), message);
+  }
+  for (const over of [{ splay: 0, stalk_m: 0 }, { splay: Math.PI / 2 }]) {
+    const species = makeFlowering();
+    species.rules.A = () => producing({ ...BLOOM, ...over });
+    const plant = engine.createPlant(species, 1);
+    assert.equal(step(engine, plant, species, createBed(engine, species)).deaths, 0, 'the ends of the range are taken');
   }
   const flowering = makeFlowering();
   flowering.rules.A = () => producing(BLOOM);

@@ -23,9 +23,9 @@ import {
 
 /**
  * One possible placement of what an option builds, as its Project will keep it, the light by which placements of one
- * option are compared (what a leaf adds, or minus what a flower takes), the blade its
- * organ has there once it is kept and, for a stem piece, the action of the build of that organ.
- * @typedef {Pick<Project, 'symbols' | 'shoot' | 'organ' | 'enclosing_m' | 'piece'> &
+ * option are compared (what the leaf it serves adds, or minus what the flower takes), the blade that organ has there
+ * once it is kept and, for a stem piece, the action of the build of that organ.
+ * @typedef {Pick<Project, 'symbols' | 'shoot' | 'builds' | 'serves' | 'enclosing_m'> &
  *   {light: number, blade: Int32Array | null, builtFor: string | null}} Placement
  */
 
@@ -55,7 +55,7 @@ function draftOf(drafts, key) {
 /** Fills in the light of `option` and keeps in `draft` the better by light of it and what is there. */
 function keepBetter(species, around, place, draft, option) {
   placeOption(species, around, place, option, candidate, 0);
-  option.light = option.organ.kind === 'L' ? addedLight(around, candidate, 0) : -takenLight(around, candidate, 0);
+  option.light = option.serves.kind === 'L' ? addedLight(around, candidate, 0) : -takenLight(around, candidate, 0);
   const { best } = draft;
   if (best !== null && option.light <= best.light) return;
   option.blade = candidate;
@@ -105,7 +105,7 @@ function placesBehind(symbols, organ) {
 function lookAhead(species, around, place, draw, drafts, drawn, on, newestRank) {
   const { symbols, organ: produced } = drawn;
   // As if it stood already, full grown.
-  const piece = { ...produced, birth: -Infinity, below: place.below, shoot: on };
+  const builds = { ...produced, birth: -Infinity, below: place.below, shoot: on };
   for (const [position, tip] of placesBehind(symbols, produced).entries()) {
     const offer = offerOf(species, tip, on, newestRank);
     if (offer === null) continue;
@@ -117,7 +117,8 @@ function lookAhead(species, around, place, draw, drafts, drawn, on, newestRank) 
         const { side, organ } = drawPlacement(species, build, draw, name, draft);
         if (organ.kind === 'T') break;
         const option = {
-          symbols, shoot: side ?? on, organ, enclosing_m: 0, piece, light: 0, blade: null, builtFor: build.action,
+          symbols, shoot: side ?? on, builds, serves: organ, enclosing_m: 0, light: 0, blade: null,
+          builtFor: build.action,
         };
         keepBetter(species, around, place, draft, option);
       }
@@ -151,7 +152,9 @@ function plan(plant, species, around, place, shoot, build, field) {
     }
     const enclosing_m = side || organ.kind === 'F' ? 0 :
       longestSheath(shoot.leaves, shoot.leaves.length, place.below);
-    const option = { symbols, shoot: on, organ, enclosing_m, piece: null, light: 0, blade: null, builtFor: null };
+    const option = {
+      symbols, shoot: on, builds: organ, serves: organ, enclosing_m, light: 0, blade: null, builtFor: null,
+    };
     keepBetter(species, around, place, own, option);
   }
   if (lengthensShoot) checkEndsShoot(species, plant.symbols, place, name);
@@ -160,20 +163,19 @@ function plan(plant, species, around, place, shoot, build, field) {
 
 /** @returns {Project} that keeps `chosen`, in a slot of its own */
 function openOption(plant, species, place, { action }, chosen) {
-  const { symbols, shoot, organ, enclosing_m, piece, blade, builtFor } = chosen;
-  if (piece !== null) {
-    plant.stemmed = true;
-  } else if (organ.kind === 'F' && !plant.flowering) {
-    plant.flowering = true;
-    // Its index knows nothing of flowers yet.
+  const { symbols, shoot, builds, serves, enclosing_m, blade, builtFor } = chosen;
+  const { kind } = builds;
+  if ((kind === 'T' && !plant.stemmed) || (kind === 'F' && !plant.flowering)) {
+    plant[kind === 'T' ? 'stemmed' : 'flowering'] = true;
+    // Its index knows nothing of such organs yet.
     indexOrgans(plant);
   }
-  const cost = priceOf(species, piece ?? organ);
+  const cost = priceOf(species, builds);
   const slot = takeSlot(plant, cost);
   plant.blades.set(blade, slot * BLADE_STRIDE);
   return {
-    action: piece === null ? action : `${action} for ${builtFor}`,
-    kind: piece === null ? organ.kind : 'T', cost, slot, place, next: null, symbols, shoot, organ, enclosing_m, piece,
+    action: builtFor === null ? action : `${action} for ${builtFor}`,
+    kind, cost, slot, place, next: null, symbols, shoot, builds, serves, enclosing_m,
   };
 }
 

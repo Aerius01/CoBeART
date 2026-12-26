@@ -59,7 +59,13 @@ export const DROPPED_LAST = 3;
  * @property {'F'} kind
  * @property {number} rank position on its shoot, from 1
  * @property {number} size above 0 and at most 1: the share of the organ's cost, worth and flows it has
- * @property {number} azimuth rad
+ * @property {number} azimuth rad; with `splay` the direction its axis faces and its stalk points, in plant coordinates
+ *   and not relative to the stem below
+ * @property {number} splay rad from vertical, at most a right angle
+ * @property {number} turn rad about that axis: with the axis upright the first petal points `turn` from the x axis, and
+ *   the shortest rotation then tips the flower to its axis
+ * @property {number} stalk_m length of the stalk from the place the flower grows at, at least 0; its end is the centre
+ *   of the flower (stalkEnd in blade.mjs)
  * @property {number} phase wind sway phase from 0 to 1
  * @property {number} seq
  * @property {number} birth
@@ -85,7 +91,7 @@ export const DROPPED_LAST = 3;
  * @property {number} azimuth rad
  * @property {number} splay rad from vertical, at most a right angle; in plant coordinates like `azimuth`, not relative
  *   to the piece below
- * @property {number} size above 0 and at most 1: the share of the organ's cost and upkeep it has
+ * @property {number} size above 0 and at most 1: the share of the organ's cost and flows it has
  * @property {number} seq
  * @property {number} birth
  * @property {number} cost energy paid for it
@@ -98,7 +104,8 @@ export const DROPPED_LAST = 3;
 /**
  * A leaf or flower as a build produces it, without the engine's fields.
  * @typedef {Pick<Leaf, 'kind' | 'rank' | 'size' | 'azimuth' | 'angle_offset' | 'scale' | 'sheath_m' | 'phase' |
- *   'variant'> | Pick<Flower, 'kind' | 'rank' | 'size' | 'azimuth' | 'phase'>} ProducedOrgan
+ *   'variant'> | Pick<Flower, 'kind' | 'rank' | 'size' | 'azimuth' | 'splay' | 'turn' | 'stalk_m' | 'phase'>}
+ *   ProducedOrgan
  */
 
 /** @typedef {Omit<Stem, 'seq' | 'cost' | 'death' | 'fadeStart'>} ImaginedPiece a stem piece that is not built yet */
@@ -107,21 +114,21 @@ export const DROPPED_LAST = 3;
  * One option of a place (GF25), from its offer until it is finished, another option of the place is paid or the place
  * is lost. openProjects in projects.mjs tells how far it is and what it is worth.
  * @typedef {object} Project
- * @property {string} action that of its build; for a stem piece followed by that of the build of `organ`, as in
+ * @property {string} action that of its build; for a stem piece followed by that of the build of `serves`, as in
  *   `stem for leaf`
- * @property {'L' | 'F' | 'T'} kind of its organ, here to spare the index a look at another object
+ * @property {'L' | 'F' | 'T'} kind of `builds`, here to spare the index a look at another object
  * @property {number} cost energy in full-size leaves; that of an unpaid flower or stem piece follows the
  *   species
  * @property {number} slot of its packed numbers in the plant
  * @property {SpeciesSymbol} place
  * @property {Project | null} next the place's next option; null for the last, so for the only one, and once it is paid
  * @property {PlantSymbol[]} symbols the chosen placement, which will replace the place
- * @property {ShootSymbol} shoot the shoot `organ` stands on
- * @property {ProducedOrgan} organ the leaf or flower it builds or, for a stem piece, the one the piece is for, which is
- *   only imagined and forgotten once the piece is built
+ * @property {ShootSymbol} shoot the shoot `serves` stands on
+ * @property {ProducedOrgan | ImaginedPiece} builds what it builds and costs; a stem piece as if it stood already, full
+ *   grown
+ * @property {ProducedOrgan} serves the leaf or flower whose worth it has: `builds` itself or, for a stem piece, the one
+ *   that could grow on it, which is only imagined and forgotten once the piece is built
  * @property {number} enclosing_m as for a leaf, when the placement was chosen; 0 for a flower or on a new stem piece
- * @property {ImaginedPiece | null} piece the stem piece it builds as if it stood
- *   already, full grown; null if it builds a leaf or flower
  */
 
 /**
@@ -168,7 +175,7 @@ export const DROPPED_LAST = 3;
  * Of a flower of size 1.
  * @typedef {object} FlowerOrgan
  * @property {number} cost energy
- * @property {import('./economy.mjs').FlowerFlows} flows
+ * @property {import('./economy.mjs').OrganFlows} flows
  * @property {number} worth to its plant, which weighs it against the energy still to pay, as a seed's
  * @property {number} fade_s seconds a withered flower takes to fade
  * @property {number} radius_m as drawn, which is also what shades
@@ -179,7 +186,7 @@ export const DROPPED_LAST = 3;
  * Of a stem piece of size 1.
  * @typedef {object} StemOrgan
  * @property {number} cost energy
- * @property {number} upkeep energy per s
+ * @property {import('./economy.mjs').OrganFlows} flows
  * @property {number} fade_s seconds a withered piece takes to fade, or one whose plant died
  * @property {number} elongation_age in phyllochrons, at which it has its full length
  */
@@ -280,7 +287,9 @@ const SHAPE = {
       cost: positive, flows: { water: positive, upkeep: atLeast0 }, worth: atLeast0, fade_s: positive,
       radius_m: positive, opening_age: positive,
     },
-    stem: { cost: positive, upkeep: atLeast0, fade_s: positive, elongation_age: positive },
+    stem: {
+      cost: positive, flows: { water: atLeast0, upkeep: atLeast0 }, fade_s: positive, elongation_age: positive,
+    },
   },
   axiom: 'function',
   rules: 'rules',
@@ -462,7 +471,7 @@ export function checkSeedling(species, symbols) {
 
 const SHOOT_NUMBERS = ['order', 'azimuth', 'splay'];
 const LEAF_NUMBERS = ['rank', 'size', 'azimuth', 'angle_offset', 'scale', 'sheath_m', 'phase', 'variant'];
-const FLOWER_NUMBERS = ['rank', 'size', 'azimuth', 'phase'];
+const FLOWER_NUMBERS = ['rank', 'size', 'azimuth', 'splay', 'turn', 'stalk_m', 'phase'];
 const STEM_NUMBERS = ['length_m', 'thickness_m', 'azimuth', 'splay', 'size'];
 const NO_NUMBERS = [];
 
@@ -537,7 +546,13 @@ export function checkSymbols(species, symbols, field, axiom = false) {
     if (isOrganKind(kind) && !(symbol.size > 0 && symbol.size <= 1)) {
       fail(`produced ${kind}.size ${symbol.size}; give a size above 0, at most 1`);
     }
-    if (kind === 'F') flowers++;
+    if (kind === 'F') {
+      flowers++;
+      if (!(symbol.splay >= 0 && symbol.splay <= Math.PI / 2)) {
+        fail(`produced F.splay ${symbol.splay}; give an angle from 0 to pi / 2, and turn it by its azimuth`);
+      }
+      if (!(symbol.stalk_m >= 0)) fail(`produced F.stalk_m ${symbol.stalk_m}; give a length of at least 0`);
+    }
     if (kind === 'T') {
       pieces++;
       for (const param of ['length_m', 'thickness_m']) {

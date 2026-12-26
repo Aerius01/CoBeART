@@ -32,6 +32,8 @@ function randomSettings(random) {
 
 /** The largest tilt of a stem piece of makeStemmed, rad. */
 const MOST_SPLAY = 0.7;
+/** The same of its flowers. */
+const MOST_TILT = 1.2;
 /** Pieces of its longest stems. */
 const MOST_PIECES = 4;
 
@@ -66,7 +68,8 @@ function makeStemmed(values = {}, flower = {}, stem = {}) {
     A: (apex, ctx) => (apex.rank < 3 ? leafOf(apex, ctx) : [leafOf(apex, ctx), stemOn(1)]),
     B: (bud, ctx) => (ctx.newestRank - bud.rank < 1 ? null : branch(ctx)),
     X: () => [{ action: 'leaf', produce: (draw) => [leafOnStem(draw)] },
-      { action: 'flower', produce: (draw) => [{ kind: 'F', rank: 1, size: 0.5, azimuth: 6 * draw(), phase: draw() }] }],
+      { action: 'flower', produce: (draw) => [{ kind: 'F', rank: 1, size: 0.5, azimuth: 6 * draw(),
+        splay: MOST_TILT * draw(), turn: 6 * draw(), stalk_m: 0.04 * draw(), phase: draw() }] }],
     D: (_, ctx) => (ctx.shoot.order > 1 ? null : branch(ctx)),
     N: ({ n }) => stemOn(n),
   };
@@ -75,14 +78,16 @@ function makeStemmed(values = {}, flower = {}, stem = {}) {
 
 /**
  * makeStemmed with the random values of randomSettings and as random ones of its stems. In one species of four a bare
- * stem piece costs nothing and gives nothing back, so that it stays.
+ * stem piece costs nothing and gives nothing back, so that it stays, unless `idles` is false.
  */
-function stemmedSettings(random) {
+function stemmedSettings(random, idles = true) {
   const { values, flower } = randomValues(random);
-  const idle = random() < 0.25;
+  const idle = random() < 0.25 && idles;
   if (idle) values.recover = 0;
   return makeStemmed(values, { ...flower, radius_m: around(random, 0.02), opening_age: around(random, 2) }, {
-    cost: around(random, STEM.cost), upkeep: idle ? 0 : around(random, STEM.upkeep), fade_s: around(random, 1),
+    cost: around(random, STEM.cost), fade_s: around(random, 1), flows: {
+      water: idle ? 0 : around(random, STEM.flows.water), upkeep: idle ? 0 : around(random, STEM.flows.upkeep),
+    },
     elongation_age: around(random, 3),
   });
 }
@@ -141,6 +146,17 @@ const tipOf = ({ base }, { length_m: length, azimuth, splay }) => ({
     base[2] + length * Math.cos(splay)], azimuth, splay,
 });
 
+/**
+ * The centre of a flower that grows at `base`, at the end of its stalk: an upright stalk tipped about the y axis by
+ * its splay and turned about the vertical by its azimuth.
+ */
+function centreOf(base, { azimuth, splay, stalk_m: length }) {
+  const about = (cos, sin, a, b) => [cos * a - sin * b, sin * a + cos * b];
+  const [z, x] = about(Math.cos(splay), Math.sin(splay), length, 0);
+  const [east, north] = about(Math.cos(azimuth), Math.sin(azimuth), x, 0);
+  return [base[0] + east, base[1] + north, base[2] + z];
+}
+
 /** Writes at 0 of `blade` where a leaf or flower lies that stands on `stand`. `sheath` is the longest around a leaf. */
 function placeOn(engine, species, bed, stand, organ, age, sheath, blade) {
   if (organ.kind === 'L') {
@@ -153,9 +169,9 @@ function placeOn(engine, species, bed, stand, organ, age, sheath, blade) {
   const radius = radius_m * Math.sqrt(organ.size) * smoothstep(age / opening_age) * mm;
   const inMap = (value, count) => Math.min(count - 1, Math.max(0, Math.floor(value)));
   for (let q = 0; q < 4; q++) {
-    const angle = rotation + organ.azimuth + (q * Math.PI) / 2;
+    const angle = rotation + organ.turn + (q * Math.PI) / 2;
     const reach = (4 * Math.SQRT2 * radius) / (3 * Math.PI);
-    const [bx, by, bz] = stand.base.map((value) => value * mm);
+    const [bx, by, bz] = centreOf(stand.base, organ).map((value) => value * mm);
     const px = x + bx * Math.cos(rotation) - by * Math.sin(rotation) + reach * Math.cos(angle);
     const py = y + bx * Math.sin(rotation) + by * Math.cos(rotation) + reach * Math.sin(angle);
     const column = inMap((py - bed.map.y0) / 25, bed.map.ny) * bed.map.nx + inMap((px - bed.map.x0) / 25, bed.map.nx);
@@ -187,7 +203,7 @@ function noteSheaths(plant) {
     for (const option of optionsOf(symbol)) {
       if (enclosing.has(option)) continue;
       const at = stands.get(symbol);
-      const isEnclosed = option.organ.kind === 'L' && option.piece === null && option.shoot === at.shoot;
+      const isEnclosed = option.builds.kind === 'L' && option.shoot === at.shoot;
       enclosing.set(option, isEnclosed ? longestAround(at, ({ birth }) => birth < plant.clock) : 0);
     }
   }
@@ -218,12 +234,13 @@ function checkBlades(engine, plant, species, bed, what) {
   const grown = standsOf(plant.symbols, Infinity, elongationAge);
   for (const place of plant.symbols) {
     for (const option of optionsOf(place)) {
-      const { organ, shoot, slot, piece } = option;
-      const at = piece === null ? grown.get(place) : tipOf(grown.get(place), piece);
+      const { builds, serves, shoot, slot } = option;
+      const onPiece = builds.kind === 'T';
+      const at = onPiece ? tipOf(grown.get(place), builds) : grown.get(place);
       const parent = plant.shoots.find(({ others }) => others.includes(place)).symbol;
-      const { azimuth, splay } = shoot === piece?.shoot || shoot === parent ? at : shoot;
+      const { azimuth, splay } = (onPiece && shoot === builds.shoot) || shoot === parent ? at : shoot;
       const stand = { base: at.base.map((x, d) => x - parent.base[d] + shoot.base[d]), azimuth, splay };
-      placeOn(engine, species, bed, stand, organ, Infinity, enclosing.get(option), blade);
+      placeOn(engine, species, bed, stand, serves, Infinity, enclosing.get(option), blade);
       assert.deepEqual([...plant.blades.subarray(slot * BLADE_STRIDE, (slot + 1) * BLADE_STRIDE)], [...blade],
         `${what}: project`);
     }
@@ -307,5 +324,5 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
 }
 
 module.exports = {
-  randomSettings, makeStemmed, stemmedSettings, standsOf, noteSheaths, checkBlades, compareRest, smoothstep,
+  randomSettings, makeStemmed, stemmedSettings, standsOf, centreOf, noteSheaths, checkBlades, compareRest, smoothstep,
 };

@@ -311,6 +311,19 @@ const counted = (organs) => {
   return { living, fading: organs.length - living };
 };
 
+/**
+ * The living stems of a plant, each with all that branches from it: how many there are, how many of them have an open
+ * or opening flower and how many flowers these have on average, 0 without any.
+ * @returns {{living: number, blooming: number, flowersEach: number}}
+ */
+function countedStems({ pieces, flowers }) {
+  const firstOf = (piece) => (piece.below === null ? piece : firstOf(piece.below));
+  const living = pieces.filter((piece) => piece.below === null && isAlive(piece)).length;
+  const onStems = flowers.filter((flower) => isAlive(flower) && flower.below !== null);
+  const blooming = new Set(onStems.map(({ below }) => firstOf(below))).size;
+  return { living, blooming, flowersEach: blooming === 0 ? 0 : onStems.length / blooming };
+}
+
 const copyOf = (prices) => prices && { water: { ...prices.water }, energy: { ...prices.energy } };
 
 /**
@@ -324,8 +337,9 @@ const shownBloom = (plant, species) => (species.reproduction === undefined || pl
   });
 
 /**
- * Sizes and energy are in full-size leaves. `flowers` and `stems` are null for a species without them; `bloom`, `usual`
- * and `seedWaits` for one without `reproduction`, for a dead plant and before the first step.
+ * Sizes and energy are in full-size leaves. `flowers`, `stems` and `pieces`, those of the stems, are null for a species
+ * without them; `bloom`, `usual` and `seedWaits` for one without `reproduction`, for a dead plant and before the first
+ * step.
  * @param {Row} row
  * @param {Species} species
  * @param {number} index the plant in the row
@@ -344,7 +358,8 @@ export function readout(row, species, index) {
     fadingLeaves: leafCount(plant) - living.length,
     shoots: plant.shoots.filter(isLivingShoot).length,
     flowers: species.organs.flower === undefined ? null : counted(plant.flowers),
-    stems: species.organs.stem === undefined ? null : counted(plant.pieces),
+    stems: species.organs.stem === undefined ? null : countedStems(plant),
+    pieces: species.organs.stem === undefined ? null : counted(plant.pieces),
     size: livingSize(plant),
     water: plant.water,
     waterMax: species.water.reserve_max,

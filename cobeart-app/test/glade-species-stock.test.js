@@ -1,5 +1,5 @@
-// The stock: its values, the shapes its rules build, and the life of lone plants, stepped as the plant page does,
-// against the targets of the flowering roadmap (GF, Phase 2).
+// The stock: its values, the structure its rules build (GF38), and the life of lone plants, stepped as the plant page
+// does, against the targets of the flowering roadmap (GF, Phase 2).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -14,14 +14,15 @@ const load = async () => ({
 const SEEDS = 10;
 /** Plants for the means held against the targets: those of 10 plants differ by up to 1 flower from set to set. */
 const MANY = 40;
-/** Per preset: the seconds to grow and the targets of the roadmap, means over the plants. */
+/** Per preset: the seconds to grow, and the largest share of stems without a flower. */
 const PRESETS = {
-  standing: { grownAfter: 45, leaves: 42, flowers: 9.5, top_m: 0.15 },
-  walking: { grownAfter: 20, leaves: 44, flowers: 9.5, top_m: 0.13 },
+  standing: { grownAfter: 45, bare: 0.4 },
+  walking: { grownAfter: 20, bare: 0.5 },
 };
-/** How far a mean may lie from its target. */
-const TOLERANCE = 0.25;
-const TILT = (25 * Math.PI) / 180;
+/** Largest lean the species gives a stalk, rad. */
+const MAX_SPLAY = 1.3;
+const GOLDEN = (137.5 * Math.PI) / 180;
+const rad = (deg) => (deg * Math.PI) / 180;
 
 const mean = (numbers) => numbers.reduce((sum, x) => sum + x, 0) / numbers.length;
 const isAlive = (organ) => organ.death === null;
@@ -31,6 +32,18 @@ const valuesOf = (m, preset, over = {}) => ({ ...m.stockDefaults(), ...m.STOCK_R
 function seededDraw(m) {
   const rng = m.seedRng(1);
   return () => m.nextFloat(rng, rng);
+}
+
+/** The place of a stem piece, counted from the ground. */
+const placeOf = (piece) => (piece === null ? 0 : 1 + placeOf(piece.below));
+/** The first piece of the stem that `piece` belongs to. */
+const firstOf = (piece) => (piece.below === null ? piece : firstOf(piece.below));
+
+/** The flowers of each living stem of a plant. */
+function flowersPerStem(plant) {
+  const counts = new Map(living(plant, 'T').filter(({ below }) => below === null).map((piece) => [piece, 0]));
+  for (const { below } of living(plant, 'F')) counts.set(firstOf(below), counts.get(firstOf(below)) + 1);
+  return [...counts.values()];
 }
 
 /** One lone plant and `run` for `seconds` with a share of the water it asks for; `after` sees it after every step. */
@@ -44,6 +57,34 @@ function lonePlant(m, species, seed) {
     }
   };
   return { plant, run };
+}
+
+/** Sets of random values the structure is checked for. */
+const RANDOM_SETS = 20;
+
+/** The values of a preset, each changed at random by up to a factor of 1.6 within its range. */
+function randomValues(m, preset, draw) {
+  const values = valuesOf(m, preset);
+  for (const { key, min, max, integer } of m.STOCK_VALUES) {
+    const value = Math.min(max, Math.max(min, values[key] * 1.6 ** (2 * draw() - 1)));
+    values[key] = integer ? Math.round(value) : value;
+  }
+  return { ...values, seed_store: Math.min(values.seed_store, values.energy_cap) };
+}
+
+/** Throws unless a plant, with all that still fades on it, has the structure of GF38. */
+function checkStructure({ shoots, pieces, leaves, flowers, symbols }, flowerPlace) {
+  const bearing = pieces.filter(({ below }) => below !== null).map(({ below }) => below);
+  assert.equal(new Set(bearing).size, bearing.length, 'a stem forks');
+  assert.ok(shoots.every(({ symbol }) => symbol.order <= 1), 'a stem grows from a stem');
+  for (const { below } of flowers) assert.ok(placeOf(below) >= flowerPlace, `a flower at place ${placeOf(below)}`);
+  for (const { below } of leaves) assert.ok(placeOf(below) < flowerPlace, `a leaf at place ${placeOf(below)}`);
+  const [{ symbol: main, pieces: middle, leaves: ofMain }] = shoots;
+  if (main.order === 0 && middle.length > 0) {
+    const tuft = ofMain.filter(({ below }) => below === null);
+    assert.ok(tuft.every(({ seq }) => seq < middle[0].seq), 'the tuft goes on beside its middle stem');
+    assert.ok(symbols.every(({ kind }) => kind !== 'A'), 'the tuft keeps a tip beside its middle stem');
+  }
 }
 
 /** The living leaves each of `count` lone plants had when its first flower came, null for one without. */
@@ -109,50 +150,76 @@ for (const [preset, target] of Object.entries(PRESETS)) {
       run(target.grownAfter);
       const organs = [...living(plant, 'L'), ...living(plant, 'F')];
       return {
-        leaves: living(plant, 'L').length, flowers: living(plant, 'F').length,
+        stems: flowersPerStem(plant),
         top_m: Math.max(...organs.map((organ) => m.standOf(plant, species, organ).base[2])),
       };
     });
-    for (const key of ['leaves', 'flowers', 'top_m']) {
-      const found = mean(grown.map((plant) => plant[key]));
-      assert.ok(Math.abs(found / target[key] - 1) <= TOLERANCE, `${key}: ${found}, target ${target[key]}`);
-    }
+    const stems = grown.flatMap((plant) => plant.stems);
+    const inBloom = stems.filter((flowers) => flowers > 0);
+    const found = {
+      stems: stems.length / MANY,
+      flowers: stems.reduce((sum, x) => sum + x, 0) / MANY,
+      perStem: mean(inBloom),
+      threeToSeven: inBloom.filter((flowers) => flowers >= 3 && flowers <= 7).length / inBloom.length,
+      bare: 1 - inBloom.length / stems.length,
+      top_m: mean(grown.map(({ top_m }) => top_m)),
+      highest_m: Math.max(...grown.map(({ top_m }) => top_m)),
+    };
+    const shown = JSON.stringify(found);
+    assert.ok(found.stems >= 3.9 && found.stems <= 6, shown);
+    assert.ok(found.flowers >= 10 && found.perStem >= 3.3 && found.perStem <= 5 && found.threeToSeven >= 0.7, shown);
+    assert.ok(found.bare <= target.bare, shown);
+    assert.ok(found.top_m >= 0.15 && found.top_m <= 0.25 && found.highest_m <= 0.4, shown);
+    assert.ok(grown.every((plant) => plant.stems.some((flowers) => flowers > 0)), 'a plant without a flower');
   });
 
-  test(`a flower ends its stem, and pieces cost by their place from the ground: ${preset}`, async () => {
+  test(`stems never fork, flowers stand above leaves, the tuft ends with its middle stem: ${preset}`, async () => {
+    const m = await load();
+    const seen = { flowers: 0, stems: 0, middle: 0, above: 0 };
+    const draw = seededDraw(m);
+    for (let k = 0; k < SEEDS + RANDOM_SETS; k++) {
+      const values = k < SEEDS ? valuesOf(m, preset) : randomValues(m, preset, draw);
+      const { flower_place: flowerPlace } = values;
+      const { plant, run } = lonePlant(m, m.createStock(values), k + 1);
+      let most = 0;
+      run(target.grownAfter, 1, () => {
+        // The structure changes only when something is built.
+        if (plant.nextSeq === most) return;
+        most = plant.nextSeq;
+        checkStructure(plant, flowerPlace);
+      });
+      seen.flowers += plant.flowers.length;
+      seen.stems += plant.pieces.filter(({ below }) => below === null).length;
+      seen.middle += plant.shoots[0].pieces.length > 0;
+      seen.above += plant.shoots.filter(({ flowers }) => flowers.length > 1).length;
+    }
+    assert.ok(seen.flowers > 5 * SEEDS && seen.stems > 2 * SEEDS && seen.middle > SEEDS / 2 && seen.above > SEEDS,
+      JSON.stringify(seen));
+  });
+
+  test(`pieces cost by their place from the ground, and more where a stem starts: ${preset}`, async () => {
     const m = await load();
     const values = valuesOf(m, preset);
     const species = m.createStock(values);
-    let flowers = 0;
-    let branched = 0;
     let highest = 0;
     for (let seed = 1; seed <= SEEDS; seed++) {
       const { plant, run } = lonePlant(m, species, seed);
-      run(target.grownAfter, 1, ({ shoots, symbols }) => {
-        for (const shoot of shoots) assert.ok(shoot.flowers.length <= 1, `${shoot.flowers.length} flowers on a stem`);
-        symbols.forEach(({ kind }, i) => {
-          if (kind === 'F') assert.equal(symbols[i + 1].kind, ']', 'something follows a flower on its stem');
-        });
-      });
-      for (const flower of plant.flowers) {
-        flowers++;
-        assert.ok(flower.below !== null, 'a flower in the tuft');
-        const cos = dot(axisOf(flower), axisOf(flower.below));
-        assert.ok(cos >= Math.cos(TILT) - 1e-9 || flower.splay > Math.PI / 2 - 1e-9, `tilted by ${Math.acos(cos)}`);
-      }
+      run(target.grownAfter);
       for (const piece of plant.pieces) {
-        let place = 0;
-        for (let p = piece; p !== null; p = p.below) place++;
+        const place = placeOf(piece);
         highest = Math.max(highest, place);
-        const size = Math.min(1, place / values.carry_ref) ** 2;
-        assert.ok(Math.abs(piece.size - size) < 1e-12, `${piece.size} at ${place}`);
-        branched += piece.below !== null && piece.below.shoot !== piece.shoot;
+        const share = place > values.flower_place ? values.spike_share : 1;
+        const start = place === 1 && piece.shoot.order > 0 ? values.stem_start / values.stem_cost : 0;
+        const size = (place / values.carry_ref) ** 2 * share + start;
+        assert.ok(Math.abs(piece.size - size) < 1e-12, `${piece.size} at ${place}, not ${size}`);
+        const length_mm = place > values.flower_place ? values.spike_mm : values.stem_mm;
+        assert.ok(Math.abs(piece.length_m / (0.001 * length_mm) - 1) <= 0.2 + 1e-9, `${piece.length_m} at ${place}`);
       }
     }
-    assert.ok(flowers > 5 * SEEDS && branched > 5 * SEEDS && highest > 3, `${flowers}, ${branched}, ${highest}`);
+    assert.ok(highest > 8, `${highest}`);
   });
 
-  test(`in a drought flowers go before leaves: ${preset}`, async () => {
+  test(`in a drought flowers go before leaves, and plants bloom again after it: ${preset}`, async () => {
     const m = await load();
     const species = m.createStock(valuesOf(m, preset));
     // [share of the water, s after which to look]
@@ -160,25 +227,30 @@ for (const [preset, target] of Object.entries(PRESETS)) {
     for (const [supply, seconds] of droughts) {
       const before = { L: 0, F: 0 };
       const after = { L: 0, F: 0 };
+      const again = [];
       for (let seed = 1; seed <= SEEDS; seed++) {
         const { plant, run } = lonePlant(m, species, seed);
         run(target.grownAfter);
         for (const kind of ['L', 'F']) before[kind] += living(plant, kind).length;
         run(seconds, supply);
         for (const kind of ['L', 'F']) after[kind] += living(plant, kind).length;
+        run(15);
+        again.push(living(plant, 'F').length);
       }
       const leaves = after.L / before.L;
       const flowers = after.F / before.F;
       const found = `${flowers} of the flowers and ${leaves} of the leaves after ${seconds} s at ${supply}`;
       assert.ok(leaves > 0 && flowers < leaves, found);
+      assert.ok(Math.min(...again) > 0 && mean(again) >= 0.7 * before.F / SEEDS, `${again} flowers after ${found}`);
     }
   });
 
   test(`plants bloom with at least 4 leaves at other prices: ${preset}`, async () => {
     const m = await load();
     const values = valuesOf(m, preset);
+    // At a much lower income or a higher rate_base no stem pays, and plants stay tufts of leaves.
     const scaled = {
-      flower_cost: [0.25, 0.5, 2, 4, 8, 16], seed_store: [0.3, 0.5, 2, 4, 8], leaf_income: [0.5], rate_base: [0.3, 3],
+      flower_cost: [0.25, 0.5, 2, 4, 8, 16], seed_store: [0.3, 0.5, 2, 4, 8], leaf_income: [0.9], rate_base: [0.3, 0.7],
     };
     for (const [key, factors] of Object.entries(scaled)) {
       for (const factor of factors) {
@@ -203,43 +275,73 @@ test('two plants of one seed are equal, those of two seeds are not', async () =>
   assert.notDeepEqual(grow(4), first);
 });
 
-test('a stem waits for younger leaves above its bud, and a site offers a leaf or a flower', async () => {
+test('the tuft makes leaves, then may end in a middle stem; stems start at its older leaves', async () => {
   const m = await load();
   const species = m.createStock({ ...m.stockDefaults(), tuft_leaves: 4 });
   const shoot = { kind: 'S', order: 0, base: [0, 0, 0], azimuth: 0, splay: 0 };
   const offer = (kind, symbol, newestRank) => species.rules[kind](symbol, { species, shoot, newestRank });
-  assert.equal(offer('B', { rank: 2, azimuth: 0 }, 5), null);
-  assert.equal(offer('B', { rank: 2, azimuth: 0 }, 6).action, 'stem');
-  assert.equal(offer('K', { rank: 2, azimuth: 0 }, 2), null);
-  assert.equal(offer('K', { rank: 2, azimuth: 0 }, 3).action, 'side stem');
-  const site = { rank: 2, azimuth: 0.4, splay: 0.6 };
   const draw = seededDraw(m);
-  const [leaf, flower] = offer('C', site, 1).map(({ produce }) => produce(draw).map(({ kind }) => kind));
-  assert.deepEqual([leaf, flower], [['L', 'K', 'P'], ['F']]);
+  const kindsOf = ({ produce }) => produce(draw).map(({ kind }) => kind);
+  assert.equal(offer('A', { rank: 4, azimuth: 0 }, 3).action, 'tuft leaf');
+  const tips = offer('A', { rank: 5, azimuth: 0 }, 4);
+  assert.deepEqual(tips.map(({ action }) => action), ['tuft leaf', 'middle stem']);
+  assert.deepEqual(tips.map(kindsOf), [['L', 'B', 'A'], ['T', 'C']]);
+  const leans = Array.from({ length: 200 }, () => tips[1].produce(draw)[0].splay);
+  assert.ok(Math.max(...leans) <= 0.3 && Math.min(...leans) >= 0, `${Math.max(...leans)}`);
+  assert.equal(offer('B', { rank: 2, azimuth: 0 }, 5), null);
+  const stem = offer('B', { rank: 2, azimuth: 0 }, 6);
+  assert.deepEqual([stem.action, kindsOf(stem)], ['stem', ['[', 'S', 'T', 'C', ']']]);
 });
 
-test('flowers are tilted evenly over the cap around their stem, and none faces down', async () => {
+test('a stem carries leaves without buds, then only flowers, and its tip goes on after each', async () => {
   const m = await load();
-  const species = m.createStock(m.stockDefaults());
+  const values = m.stockDefaults();
+  const { C, P } = m.createStock(values).rules;
   const draw = seededDraw(m);
-  const count = 4000;
-  for (const site of [{ rank: 1, azimuth: 2, splay: 0 }, { rank: 1, azimuth: -1, splay: 0.7 }]) {
-    const stem = axisOf(site);
-    const [, { produce }] = species.rules.C(site);
-    const flowers = Array.from({ length: count }, () => produce(draw)[0]);
-    const along = flowers.map((flower) => dot(axisOf(flower), stem));
-    assert.ok(Math.min(...along) >= Math.cos(TILT) - 1e-9);
-    // Evenly over the cap: the share within half the height of the cap is a half.
-    const within = along.filter((x) => x > (1 + Math.cos(TILT)) / 2).length / count;
-    assert.ok(Math.abs(within - 0.5) < 0.03, `${within}`);
-    // To every side alike: what is left of the mean axis without its part along the stem.
-    const sum = [0, 1, 2].map((k) => mean(flowers.map((flower) => axisOf(flower)[k])));
-    const off = sum.map((x, k) => x - dot(sum, stem) * stem[k]);
-    assert.ok(Math.hypot(...off) < 0.02, `${off}`);
-    const turns = flowers.map(({ turn }) => turn);
-    assert.ok(Math.min(...turns) < 0.05 && Math.max(...turns) > 2 * Math.PI - 0.05);
+  let point = { rank: 7, place: 1, azimuth: 0.4, splay: 1.2 };
+  const leans = [];
+  for (let place = 1; place <= 10; place++) {
+    const isFlower = place >= values.flower_place;
+    const site = C(point);
+    assert.equal(site.action, isFlower ? 'flower' : 'leaf', `place ${place}`);
+    const [organ, tip, ...rest] = site.produce(draw);
+    assert.deepEqual([organ.kind, organ.rank, rest.length], [isFlower ? 'F' : 'L', 6 + place, 0]);
+    assert.deepEqual([tip.kind, tip.rank, tip.place], ['P', 7 + place, place + 1]);
+    leans.push(tip.splay);
+    const longer = P(tip);
+    assert.equal(longer.action, 'longer stem');
+    const [piece, next] = longer.produce(draw);
+    assert.deepEqual([piece.kind, next.kind, next.splay], ['T', 'C', piece.splay]);
+    point = next;
   }
-  const [, { produce }] = species.rules.C({ rank: 1, azimuth: 0, splay: 1.3 });
-  const low = Array.from({ length: count }, () => produce(draw)[0].splay);
-  assert.ok(Math.max(...low) === Math.PI / 2 && Math.min(...low) < 1.3, `${Math.max(...low)}`);
+  // It leans outward and rights itself.
+  assert.ok(leans[0] === 1.2 && leans[9] < 0.4, `${leans}`);
+});
+
+test('a flower leans off its stem by the set angle and turns by the golden angle from the one below', async () => {
+  const m = await load();
+  const values = m.stockDefaults();
+  const { C } = m.createStock(values).rules;
+  const draw = seededDraw(m);
+  const [lean, tilt] = [rad(values.stalk_lean_deg), rad(values.flower_tilt_deg)];
+  for (const splay of [0, 0.5]) {
+    const stem = { azimuth: 0.7, splay };
+    // Across the stem: outward in its plane, and to the side.
+    const outward = axisOf({ azimuth: 0.7, splay: splay + Math.PI / 2 });
+    const side = [-Math.sin(0.7), Math.cos(0.7), 0];
+    const offs = [];
+    for (let place = values.flower_place; place < 60; place++) {
+      for (let k = 0; k < 40; k++) {
+        const [flower] = C({ rank: place, place, ...stem }).produce(draw);
+        assert.ok(flower.splay <= MAX_SPLAY + 1e-12 && flower.stalk_m === 0.001 * values.stalk_mm);
+        if (flower.splay > MAX_SPLAY - 1e-9) continue;
+        const axis = axisOf(flower);
+        offs.push(Math.acos(dot(axis, axisOf(stem))));
+        const turn = Math.atan2(dot(axis, side), dot(axis, outward));
+        assert.ok(Math.cos(turn - GOLDEN * place) > 1 - 1e-9, `turned by ${turn} at ${place}`);
+      }
+    }
+    assert.ok(Math.min(...offs) >= lean - tilt - 1e-9 && Math.max(...offs) <= lean + tilt + 1e-9);
+    assert.ok(Math.min(...offs) < lean - 0.9 * tilt && Math.max(...offs) > lean + 0.7 * tilt, `${Math.max(...offs)}`);
+  }
 });

@@ -178,7 +178,11 @@ async function start() {
     `fading leaves  ${r.fadingLeaves}`,
     `shoots         ${r.shoots}`,
     ...(r.flowers ? [`flowers        ${r.flowers.living} living, ${r.flowers.fading} fading`] : []),
-    ...(r.stems ? [`stem pieces    ${r.stems.living} living, ${r.stems.fading} fading`] : []),
+    ...(r.stems ? [
+      `stems          ${r.stems.living}, ${r.stems.blooming} in bloom`,
+      `flowers each   ${r.stems.flowersEach.toFixed(1)} per stem in bloom`,
+      `stem pieces    ${r.pieces.living} living, ${r.pieces.fading} fading`,
+    ] : []),
     `living area    ${r.size.toFixed(2)} full-size leaves`,
     `water          ${r.water.toFixed(3)} of ${r.waterMax.toFixed(3)}`,
     `water taken    ${r.takenPerS.toFixed(3)} of ${r.uptakePerS.toFixed(3)} water/s`,

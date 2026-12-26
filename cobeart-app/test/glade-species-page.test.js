@@ -373,7 +373,7 @@ test('the readout counts flowers and stem pieces only where a species has them',
   const { m, species, row, run } = await setUp(1);
   run(5);
   const grass = m.readout(row, species, 0);
-  assert.deepEqual([grass.flowers, grass.stems], [null, null]);
+  assert.deepEqual([grass.flowers, grass.stems, grass.pieces], [null, null, null]);
   const stock = makeStemmed();
   assert.equal(m.hasParts(stock), true);
   const stocks = m.createRow(stock, { seed: 1, count: 1 });
@@ -382,8 +382,8 @@ test('the readout counts flowers and stem pieces only where a species has them',
   const r = m.readout(stocks, stock, 0);
   const alive = (organs) => organs.filter((organ) => organ.death === null).length;
   assert.deepEqual(r.flowers, { living: alive(plant.flowers), fading: plant.flowers.length - alive(plant.flowers) });
-  assert.deepEqual(r.stems, { living: alive(plant.pieces), fading: plant.pieces.length - alive(plant.pieces) });
-  assert.ok(r.flowers.living > 0 && r.stems.living > 0, JSON.stringify([r.flowers, r.stems]));
+  assert.deepEqual(r.pieces, { living: alive(plant.pieces), fading: plant.pieces.length - alive(plant.pieces) });
+  assert.ok(r.flowers.living > 0 && r.pieces.living > 0, JSON.stringify([r.flowers, r.pieces]));
 });
 
 /** A row of one plant of the stock, and `run` for so many engine steps with a share of its water. */
@@ -397,6 +397,28 @@ async function stockRow(seed = 1) {
   };
   return { m, species, row, run, read: () => m.readout(row, species, 0) };
 }
+
+test('the readout counts the stems, those in bloom and the flowers of these', async () => {
+  const { row, run, read } = await stockRow();
+  assert.deepEqual(read().stems, { living: 0, blooming: 0, flowersEach: 0 });
+  run(270);
+  const alive = (organ) => organ.death === null;
+  const compare = () => {
+    const { shoots } = row.plants[0].plant;
+    // Without forks a stem is what one shoot has of pieces.
+    const stems = shoots.filter(({ pieces }) => pieces.some(alive)).map(({ flowers }) => flowers.filter(alive).length);
+    const inBloom = stems.filter((flowers) => flowers > 0);
+    const flowersEach = inBloom.reduce((sum, x) => sum + x, 0) / Math.max(1, inBloom.length);
+    const { stems: shown } = read();
+    assert.deepEqual([shown.living, shown.blooming], [stems.length, inBloom.length]);
+    assert.ok(Math.abs(shown.flowersEach - flowersEach) < 1e-12, `${shown.flowersEach}, not ${flowersEach}`);
+    return shown;
+  };
+  assert.ok(compare().blooming > 1);
+  run(9, 0);
+  const dry = compare();
+  assert.ok(dry.blooming < dry.living, JSON.stringify(dry));
+});
 
 test('the readout tells what a flower is worth, the usual prices and why a seed waits', async () => {
   const { m, species, row, run, read } = await stockRow();

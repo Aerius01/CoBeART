@@ -1,5 +1,6 @@
-// The Virginia stock, a flowering species (GF): its values with slider metadata, and the rules that build its tuft,
-// stems, leaves and flowers. Pure module: no DOM, no WebGL.
+// The Virginia stock, a flowering species (GF): its values with slider metadata, and the rules that build it as the
+// real plant grows (GF38): a tuft of leaves, stems that never fork, leaves on their lower part and flowers above.
+// Pure module: no DOM, no WebGL.
 
 import { BLADE_M, ELONGATION_AGE, SHEATH_M } from '../engine/blade.mjs';
 import { SpeciesError, validateSpecies } from '../engine/species.mjs';
@@ -26,13 +27,14 @@ import { SpeciesError, validateSpecies } from '../engine/species.mjs';
  *   root_uptake: number, root_upkeep: number, root_reach_mm: number, root_cost_power: number, leaf_water: number,
  *   photo_share: number, flower_water: number, stem_water: number, water_reserve: number, seed_water: number,
  *   wilt_water_s: number, leaf_income: number, leaf_upkeep: number, flower_cost: number, flower_upkeep: number,
- *   stem_cost: number, stem_upkeep: number, energy_cap: number, seed_store: number, wilt_energy_s: number,
- *   extinction: number, wish: number, need_steepness: number, need_offset: number, need_min: number,
- *   seed_rate: number, seed_range_mm: number, rate_base: number, rate_hunger: number, horizon_s: number,
- *   memory_s: number, water_value_min: number, energy_value_min: number, water_scarcity: number,
- *   energy_scarcity: number, recover_share: number, candidates: number, phyllochron_s: number, fade_s: number,
- *   shoot_lean_deg: number, leaf_mm: number, tuft_leaves: number, stem_mm: number, stem_lean_deg: number,
- *   carry_ref: number, flower_mm: number, flower_tilt_deg: number, stalk_mm: number
+ *   stem_cost: number, stem_start: number, spike_share: number, stem_upkeep: number, energy_cap: number,
+ *   seed_store: number, wilt_energy_s: number, extinction: number, wish: number, need_steepness: number,
+ *   need_offset: number, need_min: number, seed_rate: number, seed_range_mm: number, rate_base: number,
+ *   rate_hunger: number, horizon_s: number, memory_s: number, water_value_min: number, energy_value_min: number,
+ *   water_scarcity: number, energy_scarcity: number, recover_share: number, candidates: number,
+ *   phyllochron_s: number, fade_s: number, shoot_lean_deg: number, leaf_mm: number, tuft_leaves: number,
+ *   stem_mm: number, stem_lean_deg: number, righting: number, carry_ref: number, flower_place: number,
+ *   spike_mm: number, flower_mm: number, stalk_mm: number, stalk_lean_deg: number, flower_tilt_deg: number
  * }} StockValues  one number per STOCK_VALUES entry, keyed by `key`
  */
 
@@ -55,9 +57,9 @@ export const STOCK_VALUES = Object.freeze([
       'photosynthesis included'],
     ['photo_share', 0.6, 0, 1, 0.05, 'fraction', 'part of leaf_water that only photosynthesis uses; a plant short ' +
       'of water can save it'],
-    ['flower_water', 0.0085, 0.0005, 0.2, 0.00025, 'water/s', 'water a flower uses; more makes flowers go earlier ' +
+    ['flower_water', 0.00425, 0.0005, 0.2, 0.00025, 'water/s', 'water a flower uses; more makes flowers go earlier ' +
       'in a drought, and fewer of them'],
-    ['stem_water', 0.0002, 0.0001, 0.02, 0.0001, 'water/s', 'water a stem piece of full size uses'],
+    ['stem_water', 0.0032, 0.0001, 0.2, 0.0001, 'water/s', 'water a stem piece of full size uses'],
     ['water_reserve', 0.1, 0.005, 0.5, 0.005, 'water', 'most water a plant stores'],
     ['seed_water', 0.02, 0.001, 0.2, 0.001, 'water', 'water a new plant takes from the ground to start with'],
     ['wilt_water_s', 1, 0.1, 10, 0.1, 's', 'time an organ without water takes to die, and a dropped one to wilt'],
@@ -65,24 +67,28 @@ export const STOCK_VALUES = Object.freeze([
   ...group('energy and light',
     ['leaf_income', 1.225, 0.1, 20, 0.005, 'leaf/s', 'energy a full-size leaf makes in full light'],
     ['leaf_upkeep', 0.07, 0, 2, 0.01, 'leaf/s', 'energy a full-size leaf uses to stay alive'],
-    ['flower_cost', 1, 0.05, 20, 0.05, 'leaf', 'energy to build a flower'],
-    ['flower_upkeep', 0.0375, 0, 2, 0.0025, 'leaf/s', 'energy a flower uses to stay alive, its seeds not included'],
-    ['stem_cost', 1.2, 0.05, 10, 0.05, 'leaf', 'energy to build a stem piece of full size; more keeps plants low ' +
-      'and rare long stems shorter'],
-    ['stem_upkeep', 0.003, 0, 1, 0.001, 'leaf/s', 'energy a stem piece of full size uses to stay alive'],
+    ['flower_cost', 0.5, 0.05, 20, 0.05, 'leaf', 'energy to build a flower'],
+    ['flower_upkeep', 0.01875, 0, 2, 0.00125, 'leaf/s', 'energy a flower uses to stay alive, its seeds not included'],
+    ['stem_cost', 19.2, 1, 100, 0.1, 'leaf', 'energy to build a stem piece of full size, which only one at place ' +
+      'carry_ref has; more keeps stems short'],
+    ['stem_start', 0.16, 0, 5, 0.01, 'leaf', 'extra energy to start a stem from the axil of a tuft leaf; more gives ' +
+      'fewer stems'],
+    ['spike_share', 0.3, 0.05, 1, 0.01, 'fraction', 'size of a short piece between flowers, as a share of that of a ' +
+      'long one at its place; less gives more flowers per stem'],
+    ['stem_upkeep', 0.048, 0, 1, 0.001, 'leaf/s', 'energy a stem piece of full size uses to stay alive'],
     ['energy_cap', 20, 1, 100, 1, 'leaf', 'most energy a plant stores; leaves make no more once it is full'],
     ['seed_store', 0.75, 0, 20, 0.05, 'leaf', 'energy a new plant starts with, and most of what a seed costs'],
     ['wilt_energy_s', 20, 1, 100, 1, 's', 'time an organ without energy takes to die'],
     ['extinction', 1, 0, 3, 0.05, '', 'how strongly leaves and flowers shade what is below them'],
   ),
   ...group('reproduction',
-    ['wish', 0.5, 0.01, 20, 0.01, 'seeds/s', 'seeds a plant wishes for per full-size leaf of living area; more ' +
+    ['wish', 0.75, 0.01, 20, 0.01, 'seeds/s', 'seeds a plant wishes for per full-size leaf of living area; more ' +
       'gives more flowers per leaf'],
     ['need_steepness', 8, 0.5, 30, 0.5, '', 'how suddenly the need for a further flower falls once the wish is met'],
     ['need_offset', 5, 0, 20, 0.5, '', 'how much of the wish must be met before the need falls: about offset over ' +
       'steepness of it'],
     ['need_min', 0, 0, 1, 0.01, 'fraction', 'need for a further flower that is always left'],
-    ['seed_rate', 0.1, 0.005, 5, 0.005, 'seeds/s', 'most seeds an open flower makes'],
+    ['seed_rate', 0.05, 0.005, 5, 0.005, 'seeds/s', 'most seeds an open flower makes'],
     ['seed_range_mm', 1200, 100, 6000, 50, 'mm', 'how far from its plant a seed can land'],
   ),
   ...group('decisions',
@@ -90,7 +96,7 @@ export const STOCK_VALUES = Object.freeze([
     ['rate_hunger', 0.1, 0, 2, 0.01, '1/s', 'how much more impatient a shortage makes a plant'],
     ['horizon_s', 3, 0.2, 20, 0.1, 's', 'how far ahead a plant looks when it judges its stores, and the upkeep it ' +
       'keeps back from its seeds'],
-    ['memory_s', 15, 0.5, 60, 0.5, 's', 'time over which prices are smoothed into the usual ones, by which a plant ' +
+    ['memory_s', 30, 0.5, 60, 0.5, 's', 'time over which prices are smoothed into the usual ones, by which a plant ' +
       'judges what to keep'],
     ['water_value_min', 0.02, 0, 1, 0.01, '', 'worth of water when there is plenty'],
     ['energy_value_min', 0.3, 0.01, 2, 0.01, '', 'worth of energy when there is plenty'],
@@ -104,21 +110,28 @@ export const STOCK_VALUES = Object.freeze([
     ['fade_s', 1, 0.1, 5, 0.1, 's', 'time a dead organ takes to fade'],
     ['shoot_lean_deg', 25, 0, 90, 1, 'deg', 'lean of a shoot whose leaves have all died of shortage'],
     ['leaf_mm', 80, 20, 200, 5, 'mm', 'length of a full-grown tuft leaf; its cost and flows follow its area'],
-    ['tuft_leaves', 3, 1, 12, 1, '', 'younger leaves a tuft leaf must have before a stem can grow from its axil', true],
-    ['stem_mm', 30, 5, 100, 1, 'mm', 'mean length of a stem piece'],
-    ['stem_lean_deg', 40, 0, 60, 1, 'deg', 'mean lean of the stems of the tuft from upright; side stems lean more'],
-    ['carry_ref', 8, 1, 30, 1, '', 'place on a stem, counted from the ground, from which on a piece has full size; ' +
+    ['tuft_leaves', 3, 1, 12, 1, '', 'younger leaves a tuft leaf must have before a stem can grow from its axil, ' +
+      'and leaves the tuft must have made before its tip can become the middle stem', true],
+    ['stem_mm', 30, 5, 100, 1, 'mm', 'mean length of a stem piece up to the first flower'],
+    ['stem_lean_deg', 75, 0, 90, 1, 'deg', 'mean lean from upright with which a stem leaves the tuft, at most 74 for ' +
+      'a single one; the middle one starts nearly upright'],
+    ['righting', 0.7, 0, 1, 0.05, 'fraction', 'part of its lean a stem keeps from one piece to the next'],
+    ['carry_ref', 32, 8, 100, 1, '', 'place on a stem, counted from the ground, from which on a piece has full size; ' +
       'before it size and cost grow with the square of the place'],
-    ['flower_mm', 50, 10, 100, 1, 'mm', 'width of an open flower, which is also what shades'],
-    ['flower_tilt_deg', 25, 0, 90, 1, 'deg', 'most a flower is tilted at random from the direction of its stem'],
-    ['stalk_mm', 6, 0, 30, 0.5, 'mm', 'length of the stalk of a flower'],
+    ['flower_place', 4, 1, 12, 1, '', 'place on a stem from which on it carries flowers; below it carries leaves',
+      true],
+    ['spike_mm', 12, 2, 60, 1, 'mm', 'mean length of a stem piece between two flowers'],
+    ['flower_mm', 25, 10, 100, 1, 'mm', 'width of an open flower, which is also what shades'],
+    ['stalk_mm', 18, 0, 60, 0.5, 'mm', 'length of the side stalk of a flower'],
+    ['stalk_lean_deg', 55, 0, 90, 1, 'deg', 'mean angle between the stalk of a flower and its stem'],
+    ['flower_tilt_deg', 16, 0, 45, 1, 'deg', 'most by which that angle differs at random from flower to flower'],
   ),
 ]);
 
 const WALKING_RATES = Object.freeze({
-  root_uptake: 0.5, root_upkeep: 0.08, leaf_water: 0.075, photo_share: 0, flower_water: 0.0625, stem_water: 0.002,
-  leaf_income: 8.75, leaf_upkeep: 0.5, flower_upkeep: 0.27, stem_upkeep: 0.02, wish: 3.5, seed_rate: 0.7,
-  rate_base: 1, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
+  root_uptake: 0.5, root_upkeep: 0.08, leaf_water: 0.075, photo_share: 0, flower_water: 0.03125, stem_water: 0.032,
+  leaf_income: 7, leaf_upkeep: 0.5, flower_upkeep: 0.135, stem_upkeep: 0.32, wish: 4.5, seed_rate: 0.35,
+  rate_base: 0.85, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
 });
 
 /** The values that differ between the two presets; `standing` equals the defaults. */
@@ -151,15 +164,14 @@ const STEM_THICKNESS_M = 0.0015;
 const STEM_OFFSET_M = 0.003;
 const STEM_LENGTH_JITTER = 0.2;
 const STEM_AZIMUTH_JITTER_RAD = 0.8;
-/** Share of its mean by which the lean of a stem varies. */
+/** Share of its mean by which the lean of a new stem varies. */
 const STEM_LEAN_JITTER = 0.5;
-/** Lean of a side stem over that of a stem of the tuft. */
-const SIDE_LEAN = 1.3;
-/** How far a piece turns from the one below it, and how much of the lean is left after each. */
-const BEND_AZIMUTH_RAD = 0.7;
-const BEND_SPLAY_RAD = 0.35;
-const RIGHTING = 0.95;
-/** Largest lean of a piece: none lies on the ground. */
+/** Largest lean of the first piece of the middle stem. */
+const MIDDLE_LEAN_RAD = 0.3;
+/** How far a piece turns from the one below it: a long one, and a short one between flowers, which keeps straighter. */
+const BEND = Object.freeze({ azimuth: 0.7, splay: 0.35 });
+const SPIKE_BEND = Object.freeze({ azimuth: 0.2, splay: 0.1 });
+/** Largest lean of a piece or stalk: none lies on the ground. */
 const MAX_SPLAY_RAD = 1.3;
 /** The cost of a piece follows this power of its place from the ground, as it carries what stands above (GF31). */
 const CARRY_POWER = 2;
@@ -199,86 +211,112 @@ function tuftLeaf(draw, rank, azimuth, values) {
   ];
 }
 
-/** A stem piece at place `rank` from the ground, and the site at its end, which knows the direction it grew in. */
-function pieceWithSite(draw, rank, azimuth, splay, { stem_mm: length, carry_ref: full }) {
+/**
+ * The end of a stem, where its next piece starts, or the end of a piece, where a leaf or flower can grow: `rank` of the
+ * next leaf or flower on the shoot, `place` of the piece counted from the ground, and the direction the stem has there.
+ * On the middle stem ranks go on from those of the tuft.
+ * @typedef {{rank: number, place: number, azimuth: number, splay: number}} StemPoint
+ */
+
+/**
+ * A stem piece at `point` and the site at its end. Pieces above the first flower are short ones. `extra` energy comes
+ * on top of what its place costs.
+ * @param {() => number} draw
+ * @param {StemPoint} point
+ * @param {StockValues} values
+ * @param {number} [extra]
+ */
+function pieceWithSite(draw, { rank, place, azimuth, splay }, values, extra = 0) {
+  const isSpike = place > values.flower_place;
+  const length_mm = isSpike ? values.spike_mm : values.stem_mm;
+  const size = Math.min(1, place / values.carry_ref) ** CARRY_POWER * (isSpike ? values.spike_share : 1);
   return [
     {
-      kind: 'T', length_m: length * M_PER_MM * (1 + spread(draw, STEM_LENGTH_JITTER)), thickness_m: STEM_THICKNESS_M,
-      azimuth, splay, size: Math.min(1, rank / full) ** CARRY_POWER,
+      kind: 'T', length_m: length_mm * M_PER_MM * (1 + spread(draw, STEM_LENGTH_JITTER)),
+      thickness_m: STEM_THICKNESS_M, azimuth, splay, size: Math.min(1, size + extra / values.stem_cost),
     },
-    { kind: 'C', rank, azimuth, splay },
+    { kind: 'C', rank, place, azimuth, splay },
   ];
 }
 
-/**
- * A new stem as a side shoot of `on`, from the axil of a leaf that points to `leafAzimuth`: its first piece, at place
- * `rank` from the ground, and the site at its end.
- */
-function newStem(draw, on, leafAzimuth, rank, lean_deg, values) {
+/** A new stem as a side shoot of `on`, from the axil of a leaf that points to `leafAzimuth`: its first piece. */
+function newStem(draw, on, leafAzimuth, values) {
   const azimuth = leafAzimuth + spread(draw, STEM_AZIMUTH_JITTER_RAD);
-  const splay = Math.min(MAX_SPLAY_RAD, rad(lean_deg) * (1 + spread(draw, STEM_LEAN_JITTER)));
+  const splay = Math.min(MAX_SPLAY_RAD, rad(values.stem_lean_deg) * (1 + spread(draw, STEM_LEAN_JITTER)));
   const [x, y, z] = on.base;
   const shoot = {
     kind: 'S', order: on.order + 1,
     base: [x + STEM_OFFSET_M * Math.cos(leafAzimuth), y + STEM_OFFSET_M * Math.sin(leafAzimuth), z],
     azimuth, splay,
   };
-  return [{ kind: '[' }, shoot, ...pieceWithSite(draw, rank, azimuth, splay, values), { kind: ']' }];
+  const point = { rank: 1, place: 1, azimuth, splay };
+  return [{ kind: '[' }, shoot, ...pieceWithSite(draw, point, values, values.stem_start), { kind: ']' }];
 }
 
 /**
- * A direction drawn evenly from the cap of `most` rad around the one given. One that would point below the horizontal
- * is raised to it, as the engine takes no flower that faces down.
+ * The direction `off` rad away from the one given, to the side `turn` around it. One steeper than MAX_SPLAY_RAD is
+ * raised to it.
  * @returns {{azimuth: number, splay: number}}
  */
-function tiltedFrom(draw, { azimuth, splay }, most) {
-  // Even over the cap: the height above its middle is, so its cosine is drawn and not the angle.
-  const along = 1 - draw() * (1 - Math.cos(most));
-  const off = Math.sqrt(1 - along * along);
-  const turn = 2 * Math.PI * draw();
+function leaningFrom({ azimuth, splay }, turn, off) {
   // In the plane of the stem: x outwards, z up; y to the side.
-  const outward = along * Math.sin(splay) + off * Math.cos(turn) * Math.cos(splay);
-  const up = along * Math.cos(splay) - off * Math.cos(turn) * Math.sin(splay);
-  const side = off * Math.sin(turn);
-  return { azimuth: azimuth + Math.atan2(side, outward), splay: Math.acos(Math.min(1, Math.max(0, up))) };
-}
-
-/** A flower on the end of the stem that `site` ends. */
-function flowerOn(draw, site, { flower_tilt_deg: tilt, stalk_mm: stalk }) {
+  const outward = Math.cos(off) * Math.sin(splay) + Math.sin(off) * Math.cos(turn) * Math.cos(splay);
+  const up = Math.cos(off) * Math.cos(splay) - Math.sin(off) * Math.cos(turn) * Math.sin(splay);
+  const side = Math.sin(off) * Math.sin(turn);
   return {
-    kind: 'F', rank: site.rank, size: 1, ...tiltedFrom(draw, site, rad(tilt)), turn: 2 * Math.PI * draw(),
-    stalk_m: stalk * M_PER_MM, phase: draw(),
+    azimuth: azimuth + Math.atan2(side, outward),
+    splay: Math.min(MAX_SPLAY_RAD, Math.acos(Math.min(1, Math.max(-1, up)))),
   };
 }
 
-/** What the end of a stem piece may become: a leaf, with a bud in its axil and the next tip, or a flower (GF29). */
-const siteOffers = (site, values) => [
-  {
-    action: 'leaf',
-    produce: (draw) => {
-      const { rank, azimuth, splay } = site;
-      const leafAzimuth = azimuth + GOLDEN_RAD * rank;
-      return [
-        leafOf(draw, rank, leafAzimuth, (STEM_LEAF * values.leaf_mm * M_PER_MM) / BLADE_M),
-        { kind: 'K', rank, azimuth: leafAzimuth },
-        { kind: 'P', rank: rank + 1, azimuth, splay },
-      ];
-    },
-  },
-  { action: 'flower', produce: (draw) => [flowerOn(draw, site, values)] },
-];
+/** A flower on a stalk at the side of its stem, turned by the golden angle from the one below. */
+function flowerAt(draw, site, { stalk_lean_deg: lean, flower_tilt_deg: tilt, stalk_mm: stalk }) {
+  const off = Math.max(0, rad(lean) + spread(draw, rad(tilt)));
+  return {
+    kind: 'F', rank: site.rank, size: 1, ...leaningFrom(site, GOLDEN_RAD * site.place, off),
+    turn: 2 * Math.PI * draw(), stalk_m: stalk * M_PER_MM, phase: draw(),
+  };
+}
 
-/** The offer of a stem's tip: a further piece, turned a little from the one below. */
-const longerStem = ({ rank, azimuth, splay }, values) => ({
-  action: 'longer stem',
-  produce: (draw) => pieceWithSite(draw, rank, azimuth + spread(draw, BEND_AZIMUTH_RAD),
-    Math.min(MAX_SPLAY_RAD, Math.max(0, splay * RIGHTING + spread(draw, BEND_SPLAY_RAD))), values),
-});
+/**
+ * What the end of a stem piece offers: a leaf low on the stem, a flower from `flower_place` on. The tip goes on after
+ * either. A leaf on a stem has no bud, so stems never fork.
+ */
+function siteOffer(site, values) {
+  const { rank, place, azimuth, splay } = site;
+  const next = { kind: 'P', rank: rank + 1, place: place + 1, azimuth, splay };
+  if (place >= values.flower_place) {
+    return { action: 'flower', produce: (draw) => [flowerAt(draw, site, values), next] };
+  }
+  const length = (STEM_LEAF * values.leaf_mm * M_PER_MM) / BLADE_M;
+  return { action: 'leaf', produce: (draw) => [leafOf(draw, rank, azimuth + GOLDEN_RAD * place, length), next] };
+}
 
-/** The offer of a bud: a stem that starts at place `rank` from the ground. */
-const stemFrom = (action, { azimuth }, on, rank, lean_deg, values) => ({
-  action, produce: (draw) => newStem(draw, on, azimuth, rank, lean_deg, values),
-});
+/** The offer of a stem's tip: a further piece, more upright than the one below and turned a little from it. */
+function longerStem(tip, values) {
+  const bend = tip.place > values.flower_place ? SPIKE_BEND : BEND;
+  return {
+    action: 'longer stem',
+    produce: (draw) => pieceWithSite(draw, {
+      ...tip,
+      azimuth: tip.azimuth + spread(draw, bend.azimuth),
+      splay: Math.min(MAX_SPLAY_RAD, Math.max(0, tip.splay * values.righting + spread(draw, bend.splay))),
+    }, values),
+  };
+}
+
+/** The offers of the tuft's tip: the next leaf and, once the tuft has enough, the middle stem, which ends the tuft. */
+function tuftOffers({ rank, azimuth }, values) {
+  const leaf = {
+    action: 'tuft leaf',
+    produce: (draw) => tuftLeaf(draw, rank, azimuth + spread(draw, TUFT_AZIMUTH_JITTER_RAD), values),
+  };
+  if (rank <= values.tuft_leaves) return leaf;
+  return [leaf, {
+    action: 'middle stem',
+    produce: (draw) => pieceWithSite(draw, { rank, place: 1, azimuth, splay: draw() * MIDDLE_LEAN_RAD }, values),
+  }];
+}
 
 /**
  * Throws unless `values` holds exactly the STOCK_VALUES keys, each finite, in range and whole where it must be, and a
@@ -371,17 +409,12 @@ export function createStock(values) {
         return [{ kind: 'S', order: 0, base: [0, 0, 0], azimuth, splay: 0 }, ...tuftLeaf(draw, 1, azimuth, v)];
       },
     }),
-    // Tuft: A tip, B bud. Stem: C site at the end of a piece, K bud of a stem leaf, P tip after one.
+    // Tuft: A tip, B bud. Stem: C site at the end of a piece, P tip after a leaf or flower.
     rules: {
-      A: ({ rank, azimuth }) => ({
-        action: 'tuft leaf',
-        produce: (draw) => tuftLeaf(draw, rank, azimuth + spread(draw, TUFT_AZIMUTH_JITTER_RAD), v),
-      }),
-      B: (bud, { shoot, newestRank }) =>
-        (newestRank - bud.rank < v.tuft_leaves ? null : stemFrom('stem', bud, shoot, 1, v.stem_lean_deg, v)),
-      C: (site) => siteOffers(site, v),
-      K: (bud, { shoot, newestRank }) => (newestRank <= bud.rank ? null :
-        stemFrom('side stem', bud, shoot, bud.rank + 1, SIDE_LEAN * v.stem_lean_deg, v)),
+      A: (tip) => tuftOffers(tip, v),
+      B: (bud, { shoot, newestRank }) => (newestRank - bud.rank < v.tuft_leaves ? null :
+        { action: 'stem', produce: (draw) => newStem(draw, shoot, bud.azimuth, v) }),
+      C: (site) => siteOffer(site, v),
       P: (tip) => longerStem(tip, v),
     },
   });

@@ -123,38 +123,19 @@ export function indexOrgans(plant) {
 
 /**
  * @param {Plant} plant
- * @returns {boolean} whether it lives, by its index: a leaf or flower does. `plant.dead` keeps the answer
+ * @returns {boolean} whether it has the need to reproduce and so serves its organs by worth (GF11): then any of them
+ *   can wither and end before an older one. In any other plant those of a shoot end from the oldest on
  */
-export const isLivingPlant = ({ index: { leaves, flowers } }) => leaves.length + flowers.length > 0;
+export const livesByWorth = ({ usual }) => usual !== null;
 
 /**
  * @param {Plant} plant
- * @param {number} s a living shoot, by its entry in `starts`
- * @returns {number} how many living leaves and flowers it has; none if only stem pieces of it live
+ * @returns {boolean} whether it lives, by its index: a leaf or flower does or, where stem pieces can wither, one of
+ *   these (GF36). `plant.dead` keeps the answer
  */
-export const organsOf = ({ flowering, index: { starts, flowerStarts } }, s) =>
-  starts[s + 1] - starts[s] + (flowering ? flowerStarts[s + 1] - flowerStarts[s] : 0);
-
-/**
- * @param {Plant} plant
- * @param {number} s a living shoot, by its entry in `starts`
- * @returns {boolean} whether the oldest of its living leaves and flowers is a flower
- */
-export function flowerIsOldest({ flowering, index: { leaves, flowers, starts, flowerStarts } }, s) {
-  if (!flowering) return false;
-  const flower = flowerStarts[s];
-  if (flower === flowerStarts[s + 1]) return false;
-  return starts[s] === starts[s + 1] || flowers[flower].seq < leaves[starts[s]].seq;
-}
-
-/**
- * @param {Plant} plant
- * @param {number} s a living shoot with a living leaf or flower, by its entry in `starts`
- * @returns {Leaf | Flower} the oldest of these
- */
-export const oldestOf = (plant, s) => {
-  const { leaves, flowers, starts, flowerStarts } = plant.index;
-  return flowerIsOldest(plant, s) ? flowers[flowerStarts[s]] : leaves[starts[s]];
+export const isLivingPlant = (plant) => {
+  const { leaves, flowers, stemSize } = plant.index;
+  return leaves.length + flowers.length > 0 || (stemSize > 0 && livesByWorth(plant));
 };
 
 /**

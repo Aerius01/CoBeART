@@ -17,7 +17,8 @@ import { createStand, pieceAt, standOn } from './stems.mjs';
  * - 7: thickness, the diameter (m);
  * - 8: faded share, 0 to 1; 1 as long as it is not born;
  * - 9: the plant's row in the plant table;
- * - 10, 11: nothing.
+ * - 10: health, 1 to 0;
+ * - 11: nothing.
  */
 export const STEM_FLOATS = 12;
 
@@ -86,7 +87,8 @@ function appendStems(plant, species, row, alpha, parts) {
     out[o + 7] = piece.thickness_m;
     out[o + 8] = clock >= piece.birth - CLOCK_TOLERANCE ? fadedAt(piece.fadeStart, time, fadeSeconds) : 1;
     out[o + 9] = row;
-    out[o + 10] = out[o + 11] = 0;
+    out[o + 10] = piece.prevHealth + (piece.health - piece.prevHealth) * alpha;
+    out[o + 11] = 0;
   }
 }
 

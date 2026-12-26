@@ -71,6 +71,9 @@ function checkRow(m, row, species, seen) {
       const born = clock >= piece.birth - 1e-9;
       const fade = born ? Math.min(1, Math.max(0, (time - piece.fadeStart) / stemFade)) : 1;
       assert.ok(Math.abs(record[8] - fade) < 1e-5, `stem fade ${record[8]}, expected ${fade}`);
+      const health = piece.prevHealth + (piece.health - piece.prevHealth) * alpha;
+      assert.ok(Math.abs(record[10] - health) < 1e-6, `stem health ${record[10]}, expected ${health}`);
+      seen.witheringStem ||= born && record[10] > 0 && record[10] < 1;
       seen.fadingStem ||= born && record[8] > 0 && record[8] < 1;
       seen.growing ||= born && record[3] < 0.99 * piece.length_m;
       seen.unborn ||= !born;
@@ -126,7 +129,7 @@ function checkRow(m, row, species, seen) {
 
 const NOTHING_SEEN = () => ({
   growing: false, unborn: false, branch: false, onPiece: false, leafOnPiece: false, wilting: false,
-  fadingFlower: false, fadingStem: false,
+  fadingFlower: false, fadingStem: false, witheringStem: false,
 });
 
 test('every record agrees with where its organ stands, at moments between steps, through growth and death', async () => {

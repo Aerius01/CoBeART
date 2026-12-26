@@ -10,7 +10,7 @@ export const NOT_DROPPED = 0;
 export const JUST_DROPPED = 1;
 /** The plant dropped it before the last step. */
 export const DROPPED_BEFORE = 2;
-/** From the drop on: it was the last one its shoot had before the first stem piece, whose withering leans the shoot. */
+/** From the drop on: the last its shoot had, or had before its first stem piece, whose withering leans the shoot. */
 export const DROPPED_LAST = 3;
 
 /**
@@ -83,7 +83,8 @@ export const DROPPED_LAST = 3;
 
 /**
  * A piece of stem. What follows it on its shoot starts at its end. The species gives the fields up to `size`, the
- * others are the engine's. It lives until the plant drops it (GF23) or dies.
+ * others are the engine's. It lives until the plant drops it (GF23), until it has withered in a shortage and nothing
+ * living stands on it any more (GF27), or until the plant dies.
  * @typedef {object} Stem
  * @property {'T'} kind
  * @property {number} length_m full length, above 0
@@ -96,6 +97,9 @@ export const DROPPED_LAST = 3;
  * @property {number} birth
  * @property {number} cost energy paid for it
  * @property {number | null} death as for a leaf
+ * @property {number} health from 1 to 0; one at 0 lives on as long as it carries something living
+ * @property {number} prevHealth health before the last step
+ * @property {number} wiltRate health a dropped piece loses per s; 0 for every other one
  * @property {number} fadeStart in s on the plant's time, set at its death: a dropped piece withers until then
  * @property {Stem | null} below
  * @property {ShootSymbol | null} shoot the `S` of its shoot; null only until it is in the string
@@ -108,7 +112,10 @@ export const DROPPED_LAST = 3;
  *   ProducedOrgan
  */
 
-/** @typedef {Omit<Stem, 'seq' | 'cost' | 'death' | 'fadeStart'>} ImaginedPiece a stem piece that is not built yet */
+/**
+ * A stem piece that is not built yet.
+ * @typedef {Omit<Stem, 'seq' | 'cost' | 'death' | 'health' | 'prevHealth' | 'wiltRate' | 'fadeStart'>} ImaginedPiece
+ */
 
 /**
  * One option of a place (GF25), from its offer until it is finished, another option of the place is paid or the place

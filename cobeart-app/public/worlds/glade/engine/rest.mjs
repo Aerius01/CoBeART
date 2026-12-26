@@ -9,6 +9,7 @@ import {
   demand, energyPrice, fullWater, inflowAfter, paysPhoto, steadyWater, upkeepOf, waterPrice,
 } from './needs.mjs';
 import { SIZE, VALUE_STRIDE } from './slots.mjs';
+import { updateUsual } from './usual.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./plant.mjs').Plant} Plant */
@@ -29,6 +30,9 @@ const DRINK_TOLERANCE = 1e-6;
 
 /**
  * What the last full decision saw, which a later turn must still find for the plant to rest (GM38).
+ * The usual prices (GF34) go on in a resting plant and need no watch: it drops nothing that is worth keeping at the
+ * prices of the moment, and rests only if all it has is (wouldDrop of losses.mjs). The order in which organs are served
+ * needs none either, as no plant rests that lacks water or energy.
  * @typedef {object} RestMemo
  * @property {Species | null} species of that decision; null if the plant may not rest after it
  * @property {number} extinction of its light map
@@ -186,7 +190,7 @@ export function rests(plant, species, around, dt) {
 
 /**
  * A turn without a decision: leaves, flowers and stem pieces use their water, and the leaves make the upkeep again,
- * so that the store stays.
+ * so that the store stays. Its usual prices come forward (updateUsual).
  */
 export function rest(plant, { water }, dt, books) {
   plant.inflow = inflowAfter(plant, water, dt);
@@ -195,4 +199,6 @@ export function rest(plant, { water }, dt, books) {
   plant.water += water - books.waterUsed;
   plant.income = plant.rest.upkeep;
   books.energyMade = books.energyUsed = plant.income * dt;
+  const { species } = plant.rest;
+  if (species.reproduction !== undefined) updateUsual(plant, species, dt);
 }

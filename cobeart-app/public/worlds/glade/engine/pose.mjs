@@ -9,6 +9,7 @@
 // Where the leaves on stem pieces stand it takes from the objects (liftLeaves), of plants that have pieces.
 
 import { smoothstep } from './blade.mjs';
+import { livesByWorth } from './plant-index.mjs';
 import { DROPPED_BEFORE, DROPPED_LAST, JUST_DROPPED, NOT_DROPPED, flowerOf, stemOf } from './species.mjs';
 import { createStand, isOnPieceOf, standOn } from './stems.mjs';
 import { isAlive } from './string.mjs';
@@ -159,28 +160,32 @@ export function snapshotPose(plant) {
   }
 }
 
-/** Writes from `o` on the health and fading of `organs`, in birth order, up to the oldest living one. */
-function refreshOrgans(pose, o, shoot, organs) {
+/**
+ * Writes from `o` on the health and fading of `organs`, in birth order; only up to the oldest living one if `inOrder`.
+ */
+function refreshOrgans(pose, o, shoot, organs, inOrder) {
   for (let k = 0; k < organs.length; k++) {
     writeHealth(pose, o + k * LEAF_STRIDE, shoot, organs[k]);
-    if (isAlive(organs[k])) return;
+    if (inOrder && isAlive(organs[k])) return;
   }
 }
 
 /**
  * Brings the health and fading in `plant.pose` up to date; enough while the plant has the same leaves and flowers as
- * when it was built. Those of a shoot wilt and end from the oldest on, so only those up to the oldest living one are
- * read.
+ * when it was built. Unless it lives by worth, those of a shoot wilt and end from the oldest on, so only those up to
+ * the oldest living one are read.
  * @param {import('./plant.mjs').Plant} plant
  */
-export function refreshHealth({ shoots, stemmed, pose }) {
+export function refreshHealth(plant) {
+  const { shoots, stemmed, pose } = plant;
+  const inOrder = !livesByWorth(plant);
   let o = 0;
   for (const { symbol, leaves, flowers } of shoots) {
     const shoot = stemmed ? symbol : null;
     o += SHOOT_STRIDE;
-    refreshOrgans(pose, o, shoot, leaves);
+    refreshOrgans(pose, o, shoot, leaves, inOrder);
     o += leaves.length * LEAF_STRIDE;
-    refreshOrgans(pose, o, shoot, flowers);
+    refreshOrgans(pose, o, shoot, flowers, inOrder);
     o += flowers.length * LEAF_STRIDE;
   }
 }

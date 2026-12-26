@@ -423,6 +423,47 @@ export function takenFromOwn({ head, next, cell, lit, owner }, map, blades, at, 
   return taken / UNITS_PER_MM2;
 }
 
+/** Units of the blade at `at` above the middle of `cell`, a cell of `column`. */
+function unitsAbove(blades, at, column, cell) {
+  let units = 0;
+  for (let i = at; i < at + BLADE_POINTS; i++) {
+    if (((blades[i] / LEVELS) | 0) !== column) continue;
+    if (blades[i] > cell) units += blades[i + BLADE_POINTS];
+    else if (blades[i] === cell) units += blades[i + BLADE_POINTS] / 2;
+  }
+  return units;
+}
+
+/**
+ * Light the plant's other leaves would lose to a blade that moves, against having none: as takenFromOwn, but where the
+ * blade will lie, while the map and `own` hold it where it lies now.
+ * @param {OwnIndex} own
+ * @param {LightMap} map
+ * @param {Blades} now holds the blade at `at` as it is in the map
+ * @param {number} at
+ * @param {Blades} later holds it at 0 as it will be
+ * @param {number} index as for takenFromOwn, of a blade in the map
+ * @returns {number} mm²
+ */
+export function takenOnceMoved({ head, next, cell, lit, owner }, map, now, at, later, index) {
+  const scale = perUnit(map);
+  let taken = 0;
+  for (let i = 0; i < BLADE_POINTS; i++) {
+    const column = (later[i] / LEVELS) | 0;
+    let seen = false;
+    for (let j = 0; j < i; j++) seen ||= ((later[j] / LEVELS) | 0) === column;
+    if (seen) continue;
+    for (let n = head[column]; n >= 0; n = next[n]) {
+      if (owner[n] === index) continue;
+      const above = unitsAbove(later, 0, column, cell[n]);
+      if (above === 0) continue;
+      const without = lit[n] * Math.exp(scale * unitsAbove(now, at, column, cell[n]));
+      taken -= without * Math.expm1(-scale * above);
+    }
+  }
+  return taken / UNITS_PER_MM2;
+}
+
 /**
  * Adds a uniform leaf area to the top layer of every column: shade from above on everything below it. A negative index
  * takes the same whole units away again, so that adding and removing one index leaves the map as it was.

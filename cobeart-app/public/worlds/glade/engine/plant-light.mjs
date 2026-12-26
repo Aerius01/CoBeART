@@ -5,10 +5,10 @@
 import { MATURE_AGE } from './blade.mjs';
 import {
   BLADE_STRIDE, bladeArea, caughtArea, caughtByOwn, enterBlade, fillOwn, fullLeafArea, litShare, placeBlade,
-  placeFlower, takenFromOwn,
+  placeFlower, takenFromOwn, takenOnceMoved,
 } from './light.mjs';
 import { GROWN, VALUE_STRIDE } from './slots.mjs';
-import { anyGrows, createStand, isRising, standOn } from './stems.mjs';
+import { anyGrows, createStand, isRising, shootOf, standOn } from './stems.mjs';
 import { isAlive } from './string.mjs';
 import { flowerOf, stemOf } from './species.mjs';
 
@@ -171,6 +171,38 @@ function readRisen(plant, species, around) {
       enterBlade(map, blades, at, 1);
     }
   }
+}
+
+/**
+ * @param {Plant} plant
+ * @param {Species} species
+ * @param {Pick<Surroundings, 'map' | 'place'>} around
+ * @param {import('./species.mjs').Leaf} leaf a living one whose blade has no area yet, so that `potential` says 0
+ * @returns {number} light in full-size leaves that it would catch full grown, among the other blades as they are
+ */
+export function lightOnceGrown(plant, species, around, leaf) {
+  placeGrown(species, around, shootOf(plant, leaf).symbol, leaf.below, leaf, leaf.enclosing_m, grownBlade, 0);
+  return caughtArea(around.map, grownBlade, 0, false) / fullLeafArea(around.place.mmPerModelMetre);
+}
+
+/**
+ * What a living leaf or flower takes from the plant's own leaves, where it will lie full grown, or a plant would keep
+ * what still grows and drop it once it is grown.
+ * @param {Plant} plant
+ * @param {Species} species
+ * @param {Surroundings} around its `own` filled with the plant's blades
+ * @param {ShootSymbol} shoot the organ's
+ * @param {import('./species.mjs').Leaf | import('./species.mjs').Flower} organ
+ * @param {number} index its entry in `leaves` of the plant's index; for a flower any number beyond them
+ * @returns {number} light in full-size leaves
+ */
+export function takenOnceGrown({ blades }, species, around, shoot, organ, index) {
+  const { map, own, place } = around;
+  const at = organ.slot * BLADE_STRIDE;
+  const full = fullLeafArea(place.mmPerModelMetre);
+  if (organ.settled) return takenFromOwn(own, map, blades, at, index) / full;
+  placeGrown(species, around, shoot, organ.below, organ, organ.enclosing_m ?? 0, grownBlade, 0);
+  return takenOnceMoved(own, map, blades, at, grownBlade, index) / full;
 }
 
 /**

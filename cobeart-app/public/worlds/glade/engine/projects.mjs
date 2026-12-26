@@ -179,56 +179,73 @@ function flowerReturn(plant, species, around, prices, project, worth, burden, le
 /** Seconds a leaf grows until it yields in full. */
 const leafGrowth = ({ phyllochron_s: phyllochron, organs: { leaf } }) => leaf.reference.elongation_age * phyllochron;
 
+/** Energy still to pay for an option, for a stem piece with the organ it is for. */
+const leftFor = ({ values }, species, { slot, builds, serves }) =>
+  values[slot * VALUE_STRIDE + SIZE] - values[slot * VALUE_STRIDE + PAID] +
+    (builds.kind === 'T' ? priceOf(species, serves) : 0);
+
 /**
- * Offers an option for a flower or for a stem piece (GF21). A piece is worth the leaf or flower it is for, which can be
- * paid once the piece is, less what the piece uses, and is held against what is left to pay for both.
- * @param {Plant} plant changed in place
+ * The return of any option of a place. A stem piece is worth the leaf or flower it is for, which can be paid once the
+ * piece is, less what the piece uses, and is held against what is left to pay for both (GF21).
+ * @param {Plant} plant changed in place: the light in the project's values
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
  * @param {Prices} prices
- * @param {Project} project of kind F or T
+ * @param {Project} project
  * @param {number} bloom bloomSize of the plant
- * @returns {boolean} whether it is worth paying
+ * @returns {number}
  */
-function offerOption(plant, species, around, prices, project, bloom) {
+function optionReturn(plant, species, around, prices, project, bloom) {
   const { values } = plant;
   const { phyllochron_s: phyllochron } = species;
   const { slot, builds, serves } = project;
-  reprice(values, species, project);
-  const offer = addOffer(values, slot, project, phyllochron);
-  let { left } = offer;
-  let ready = left / offer.rate;
+  const o = slot * VALUE_STRIDE;
+  const left = leftFor(plant, species, project);
+  let ready = (values[o + SIZE] - values[o + PAID]) / (values[o + SIZE] / phyllochron);
   let burden = 0;
   if (builds.kind === 'T') {
     burden = stemBurden(presentValues(prices, ready), stemOf(species), builds.size);
-    left += priceOf(species, serves);
     ready += phyllochron;
   }
-  offer.ratio = serves.kind === 'L' ?
+  return serves.kind === 'L' ?
     leafReturn(plant, species, around, slot, presentValues(prices, ready + leafGrowth(species)), serves.size,
       burden, left, prices.energy.value) :
     flowerReturn(plant, species, around, prices, project, presentValues(prices, ready), burden, left, bloom);
+}
+
+/** Offers an option for a flower or for a stem piece, as optionReturn. Returns whether it is worth paying. */
+function offerOption(plant, species, around, prices, project, bloom) {
+  const { values } = plant;
+  const { slot } = project;
+  reprice(values, species, project);
+  const offer = addOffer(values, slot, project, species.phyllochron_s);
+  offer.ratio = optionReturn(plant, species, around, prices, project, bloom);
   values[slot * VALUE_STRIDE + RATIO] = offer.ratio;
   return offer.ratio > 1;
 }
 
 /**
- * What the best open option of the places on a stem piece is worth beyond what is left to pay for it, as last valued by
- * `valueProjects`: what the piece is still good for, at least 0 (GF23).
- * @param {Plant} plant
+ * What the best open option of the places on a stem piece is worth beyond what is left to pay for it: what the piece is
+ * still good for, at least 0 (GF23).
+ * @param {Plant} plant left as it was
  * @param {Species} species
+ * @param {Surroundings} around its `own` filled with the plant's blades
  * @param {Stem} piece
- * @param {Prices} prices those it was valued at
+ * @param {Prices} prices
  * @returns {number}
  */
-export function prospectOf(plant, species, piece, prices) {
+export function prospectOf(plant, species, around, piece, prices) {
   const { values } = plant;
+  const bloom = bloomSize(plant);
   let best = 0;
   for (const { project } of placesOn(plant, piece)) {
     for (let option = project; option !== null; option = option.next) {
-      const o = option.slot * VALUE_STRIDE;
-      const left = values[o + SIZE] - values[o + PAID] + (option.kind === 'T' ? priceOf(species, option.serves) : 0);
-      best = Math.max(best, (values[o + RATIO] - 1) * left * prices.energy.value);
+      const at = option.slot * VALUE_STRIDE + LIGHT;
+      const light = values[at];
+      const ratio = optionReturn(plant, species, around, prices, option, bloom);
+      // What the readout and the next shortage go by is the light read with the prices of the decision.
+      values[at] = light;
+      best = Math.max(best, (ratio - 1) * leftFor(plant, species, option) * prices.energy.value);
     }
   }
   return best;

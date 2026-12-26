@@ -259,7 +259,7 @@ test('whole lives of plants that grow stems keep books, slots, light map and rec
       pieces: 0, onStems: 0, flowersOnStems: 0, dropped: 0, piecesDropped: 0, bareShoots: 0, stemForLeaf: 0,
       stemForFlower: 0, regrown: 0, stemWater: 0,
     };
-    for (let life = 0; life < 18; life++) {
+    for (let life = 0; life < 24; life++) {
       const species = stemmedSettings(random, false);
       assert.ok(species.organs.stem.flows.water > 0);
       const { flower, stem } = species.organs;
@@ -512,10 +512,14 @@ test('a seed paid before stem pieces became dearer gives a seedling that holds j
 
 test('stem pieces fade once their plant is dead, and it is gone only without them and what stood on them', async () => {
   const engine = await loadEngine();
+  // Without the need to reproduce the plant dies with its last leaf.
   // The leaf fades longer than the stem in one case and shorter in the other.
   for (const [fade, stemFade] of [[1.4, 0.4], [0.4, 1.4]]) {
     const species = placedSpecies([MAIN, T(0.1, 0, 0), L(1), { kind: '[' }, shootSymbol(1, [0, 0, 0], 0, 0.2),
       T(0.1, 0, 0), X, { kind: ']' }], { values: { fade, recover: 0 }, stem: { ...STAYS, fade_s: stemFade } });
+    delete species.organs.flower;
+    delete species.reproduction;
+    species.seeds.worth = 0;
     const plant = engine.createPlant(species, 1);
     const bed = createBed(engine, species);
     run(engine, plant, species, bed, 1);

@@ -137,7 +137,7 @@ test('of too many flowers as many are dropped at once as the others then meet th
   const engine = await loadEngine();
   const sown = sownWith(engine);
   const { species, plant, bed } = sown;
-  // Each on a shoot of its own, where a younger leaf keeps it from being the last.
+  // Each on a shoot of its own, beside a younger leaf.
   for (const aside of [0.15, 0.3, 0.45]) {
     const [start, shoot, flower, end] = bloomAt(aside);
     const place = plant.symbols.find(({ kind }) => kind === 'X');
@@ -197,7 +197,7 @@ test('of two candidates for a flower the one in more light is kept', async () =>
     const sown = sownWith(engine, { offer, values: { candidates: 2 } });
     const { species, plant, bed } = sown;
     // A lid over the one side.
-    const other = sownWith(engine);
+    const other = sownWith(engine, { values: { seedEnergy: 15 } });
     const lid = putFlower(engine, other, 0.3);
     run(engine, other.plant, other.species, other.bed, 5);
     coverOrgan(engine, bed, other.plant, lid);
@@ -339,7 +339,7 @@ test('a started seed keeps what was paid while no flower is open', async () => {
 test('a resting plant decides when the light of its flower or of a flower it could build changes', async () => {
   const engine = await loadEngine();
   for (const stands of [true, false]) {
-    const sown = sownWith(engine, { values: { income: 1.5, extinction: 0.5 },
+    const sown = sownWith(engine, { values: { income: 1.5, extinction: 0.5, seedEnergy: 15 },
       offer: () => (stands ? null : { action: 'flower', produce: () => bloomAt(0.3).slice(0, 4) }),
       flower: stands ? {} : { flows: { water: 0.5, upkeep: 0.15 } } });
     const { species, plant, bed } = sown;

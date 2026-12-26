@@ -1,6 +1,6 @@
 // A living plant: how it is made, and its step, which spends water and energy, decides and builds (GM1 to GM14). The
-// parts of a step that stand elsewhere: its blades and their light (plant-light.mjs), what it loses (losses.mjs), what
-// it could build (options.mjs) and the paying of that (projects.mjs).
+// parts of a step that stand elsewhere: its blades and their light (plant-light.mjs), what it pays to stay alive
+// (spending.mjs), what it loses (losses.mjs), what it could build (options.mjs) and the paying of that (projects.mjs).
 // stepPlant changes the plant and the light map in place. Water is in the ground's unit, energy in full-size leaves.
 //
 // A glade holds far more plants than fit in the processor's cache, and chasing the objects of a leaf costs more than
@@ -11,23 +11,27 @@
 // next turns, for as long as what that decision saw still holds (GM38, rest.mjs).
 
 import { seedRng } from '../sim/rng.mjs';
-import { ageOrgans, dropOrgans, dropPieces, removeFaded, retire, wilt } from './losses.mjs';
 import {
-  fullWater, inflowAfter, paysPhoto, priceResources, steadyWater, stemWater, upkeepOf,
-} from './needs.mjs';
+  ageOrgans, agePieces, dropByWorth, dropLeaves, dropPieces, removeFaded, retire, wilt, wither, wouldDrop,
+} from './losses.mjs';
+import { fullWater, inflowAfter, priceResources } from './needs.mjs';
 import { drawFrom, startProjects } from './options.mjs';
-import { createIndex, rewrite } from './plant-index.mjs';
+import { createIndex, livesByWorth, rewrite } from './plant-index.mjs';
 import { caught, potential, readLight, refreshLight } from './plant-light.mjs';
 import { refreshHealth, snapshotPose } from './pose.mjs';
-import { SHARE_TOLERANCE, invest, openProjects, paySeed, valueProjects } from './projects.mjs';
+import { invest, openProjects, paySeed, valueProjects } from './projects.mjs';
 import { createRestMemo, remember, rest, rests } from './rest.mjs';
 import { FIRST_UNIT_WORTH, growRoot } from './roots.mjs';
 import { bodyWorth } from './seeds.mjs';
-import { SIZE, VALUE_STRIDE, releaseSlot, takeSlot } from './slots.mjs';
-import { formatString, isAlive, longestSheath } from './string.mjs';
+import { releaseSlot, takeSlot } from './slots.mjs';
 import {
-  ENGINE_KINDS, NOT_DROPPED, checkBuild, checkSeedling, checkSymbols, flowerOf, priceOf,
+  missedEnergy, missedWater, payUpkeep, payWater, photosynthesize, spendByWorth,
+} from './spending.mjs';
+import { formatString, longestSheath } from './string.mjs';
+import {
+  ENGINE_KINDS, NOT_DROPPED, checkBuild, checkSeedling, checkSymbols, priceOf,
 } from './species.mjs';
+import { updateUsual } from './usual.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
@@ -64,6 +68,8 @@ import {
  * @property {number} need water per s its leaves, flowers and stem pieces asked for in the last step
  * @property {Prices | null} prices of its last full decision; null before the first. A resting turn leaves them, so a
  *   new object shows that the plant decided
+ * @property {Prices | null} usual those prices as they usually are (usual.mjs), changed in place; null before the first
+ *   decision and for a species without `reproduction`
  * @property {import('./rest.mjs').RestMemo} rest changed in place
  * @property {number} mmPerModelMetre the size its blades have in the light map; 0 before the first step
  * @property {Species['organs'] | null} shapes by which its blades were last placed, if it has flowers or stem pieces;
@@ -114,15 +120,9 @@ import {
  * @property {number} energyUsed for upkeep
  * @property {number} energyLost with leaves, flowers, stem pieces, projects, roots and its death
  * @property {number} births leaves, flowers and stem pieces born
- * @property {number} deaths leaves and flowers that died of shortage
+ * @property {number} deaths leaves, flowers and stem pieces that died of shortage
  * @property {number} drops leaves, flowers and stem pieces it dropped
  */
-
-/**
- * Scratch, which carries nothing from one step to the next: for each entry of `youngest` in the plant's index, leaf or
- * flower, the share of its water that was missing.
- */
-let missed = new Float64Array(64);
 
 /**
  * @param {Plant} plant
@@ -154,8 +154,8 @@ const createFlower = ({ kind, rank, size, azimuth, splay, turn, stalk_m, phase }
 
 /** An engine stem piece from a produced one, for which `cost` was paid. */
 const createPiece = ({ kind, length_m, thickness_m, azimuth, splay, size }, seq, birth, cost) => ({
-  kind, length_m, thickness_m, azimuth, splay, size, seq, birth, cost, death: null, fadeStart: Infinity, below: null,
-  shoot: null,
+  kind, length_m, thickness_m, azimuth, splay, size, seq, birth, cost, death: null, health: 1, prevHealth: 1,
+  fadeStart: Infinity, wiltRate: 0, below: null, shoot: null,
 });
 
 /**
@@ -220,7 +220,7 @@ export function createPlant(species, seed, paid = null) {
     symbols: [], shoots: [], leaves: [], flowers: [], flowering: false, pieces: [], stemmed: false,
     index: createIndex(), water, energy, units: 1,
     rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, inflow: 0, income: 0, need: 0,
-    prices: null, mmPerModelMetre: 0, shapes: null, blades: new Int32Array(0), values: new Float64Array(0),
+    prices: null, usual: null, mmPerModelMetre: 0, shapes: null, blades: new Int32Array(0), values: new Float64Array(0),
     freeSlots: [], rest: createRestMemo(),
     settled: false, restless: false, poseStale: true, healthStale: false, time: 0, lastDt: 0, clock: 0, lastClock: 0,
     shownClock: 0, dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),
@@ -238,77 +238,6 @@ export function createPlant(species, seed, paid = null) {
   plant.need = fullWater(plant, species);
   updatePose(plant);
   return plant;
-}
-
-/** Pays the water of the stem pieces, as far as it goes. They do not wilt from a shortage yet. */
-function payStemWater(plant, species, dt, books) {
-  const paid = Math.min(stemWater(plant, species) * dt, plant.water);
-  plant.water -= paid;
-  books.waterUsed += paid;
-}
-
-/**
- * Pays the water every organ always needs, the stem pieces first and then the leaves and flowers, youngest first, and
- * notes in the scratch what each of these missed.
- * @returns {boolean} whether any missed some
- */
-function payWater(plant, species, dt, books) {
-  const { values, index: { slots, flowerSlots, youngest } } = plant;
-  const { water } = species.organs.leaf.flows;
-  const flowerWater = plant.flowering ? flowerOf(species).flows.water : 0;
-  if (youngest.length > missed.length) missed = new Float64Array(2 * youngest.length);
-  if (plant.stemmed) payStemWater(plant, species, dt, books);
-  let short = false;
-  for (const k of youngest) {
-    const rate = k < slots.length ? water * values[slots[k] * VALUE_STRIDE + SIZE] :
-      flowerWater * values[flowerSlots[k - slots.length] * VALUE_STRIDE + SIZE];
-    const need = rate * dt;
-    const paid = Math.min(need, plant.water);
-    plant.water -= paid;
-    books.waterUsed += paid;
-    missed[k] = need - paid > SHARE_TOLERANCE * need ? (need - paid) / need : 0;
-    if (missed[k] > 0) short = true;
-  }
-  return short;
-}
-
-/**
- * Lets each leaf photosynthesize, youngest first, if that is worth its extra water, the water is there and the store
- * can still take the energy (GM4, GM5). Notes the plant's `income` and `need`.
- */
-function photosynthesize(plant, species, prices, dt, books) {
-  const { flows } = species.organs.leaf;
-  const { values, index: { slots, youngest } } = plant;
-  // What the store can take once the upkeep of this step has left it.
-  const room = species.energy.store_max - plant.energy + upkeepOf(plant, species) * dt;
-  let made = 0;
-  let need = steadyWater(plant, species);
-  for (const k of youngest) {
-    if (k >= slots.length) continue; // a flower
-    const extra = flows.photoWater * values[slots[k] * VALUE_STRIDE + SIZE];
-    if (!paysPhoto(prices, flows, potential[k], extra)) continue;
-    const energy = flows.income * caught[k] * dt;
-    if (made + energy > room) continue;
-    need += extra;
-    if (missed[k] > 0 || extra * dt > plant.water * (1 + SHARE_TOLERANCE)) continue;
-    const spent = Math.min(extra * dt, plant.water);
-    plant.water -= spent;
-    books.waterUsed += spent;
-    made += energy;
-  }
-  plant.energy += made;
-  plant.income = made / dt;
-  plant.need = need;
-  books.energyMade += made;
-}
-
-/** Pays the upkeep in energy. Returns the missing share, which all leaves and flowers bear alike. */
-function payUpkeep(plant, species, dt, books) {
-  const need = upkeepOf(plant, species) * dt;
-  const paid = Math.min(need, plant.energy);
-  plant.energy -= paid;
-  books.energyUsed += paid;
-  return need - paid > SHARE_TOLERANCE * need ? (need - paid) / need : 0;
 }
 
 /**
@@ -337,32 +266,58 @@ function buildOrgans(plant, targets, books) {
   books.births += finished.length;
 }
 
+/**
+ * Pays what the plant needs to stay alive, lets it make energy, lets wilt what goes without and drops what is not worth
+ * keeping: of a species without `reproduction`, by the rules of the grass. Afterwards the plant may be dead.
+ */
+function endure(plant, species, around, prices, dt, books) {
+  const short = payWater(plant, species, dt, books);
+  photosynthesize(plant, species, prices, plant.index.youngest, dt, books);
+  const missedUpkeep = payUpkeep(plant, species, dt, books);
+  if (short || missedUpkeep > 0) wilt(plant, species, around.map, missedWater, missedUpkeep, dt, books);
+  if (books.deaths > 0) {
+    retire(plant, species, books);
+    if (plant.dead) return;
+    readLight(plant, species, around);
+  }
+  dropLeaves(plant, species, around, prices, books);
+}
+
+/** The same of a species with `reproduction`: its organs are served, wither and are dropped by worth (GF27). */
+function endureByWorth(plant, species, around, prices, dt, books) {
+  updateUsual(plant, species, dt);
+  if (spendByWorth(plant, species, around, prices, dt, books)) {
+    wither(plant, species, around.map, missedWater, missedEnergy, dt, books);
+  }
+  if (books.deaths > 0) {
+    retire(plant, species, books);
+    if (plant.dead) return;
+    readLight(plant, species, around);
+  }
+  dropByWorth(plant, species, around, prices, books);
+}
+
 /** The full decision of a living plant, once its light is read. */
 function live(plant, species, around, dt, books) {
   plant.rest.species = null;
   plant.inflow = inflowAfter(plant, around.water, dt);
   const prices = priceResources(plant, species, around.supply);
   plant.prices = prices;
-  const short = payWater(plant, species, dt, books);
-  photosynthesize(plant, species, prices, dt, books);
-  const missedEnergy = payUpkeep(plant, species, dt, books);
-  if (short || missedEnergy > 0) wilt(plant, species, around.map, missed, missedEnergy, dt, books);
-  if (books.deaths > 0) {
-    retire(plant, species, books);
-    if (plant.dead) return;
-    readLight(plant, species, around);
-  }
-  dropOrgans(plant, species, around, prices, books);
+  const byWorth = species.reproduction !== undefined;
+  if (byWorth) endureByWorth(plant, species, around, prices, dt, books);
+  else endure(plant, species, around, prices, dt, books);
   if (plant.dead) return;
   startProjects(plant, species, around);
   let worthy = valueProjects(plant, species, around, prices);
-  if (plant.stemmed && dropPieces(plant, species, prices, books)) {
+  if (plant.stemmed && dropPieces(plant, species, around, prices, books)) {
+    if (plant.dead) return;
     worthy = valueProjects(plant, species, around, prices);
   }
   if (worthy) buildOrgans(plant, invest(plant, dt), books);
-  const seeding = species.reproduction !== undefined && paySeed(plant, species, dt);
-  if (!worthy && !seeding && plant.settled && !plant.restless) {
-    // Nothing built or paid, and nothing wilted or dropped, either of which would have made the plant restless.
+  const seeding = byWorth && paySeed(plant, species, dt);
+  // Nothing built or paid, and nothing wilted or dropped, either of which would have made the plant restless.
+  if (!worthy && !seeding && plant.settled && !plant.restless &&
+      !(byWorth && wouldDrop(plant, species, around, prices, dt))) {
     remember(plant, species, around, prices, caught, potential);
   }
 }
@@ -409,11 +364,12 @@ export function stepPlant(plant, species, around, dt) {
   if (!plant.dead) refreshLight(plant, species, around);
   advance(plant, species, dt);
   if (plant.restless) {
-    // Stem pieces that were dropped or whose plant is dead fade, also once no leaf or flower is left.
-    plant.restless = plant.stemmed && !plant.pieces.every(isAlive);
+    plant.restless = false;
+    if (plant.stemmed) agePieces(plant, dt);
+    const inOrder = !livesByWorth(plant);
     for (const { leaves, flowers } of plant.shoots) {
-      ageOrgans(plant, leaves, dt);
-      if (plant.flowering) ageOrgans(plant, flowers, dt);
+      ageOrgans(plant, leaves, inOrder, dt);
+      if (plant.flowering) ageOrgans(plant, flowers, inOrder, dt);
     }
   }
   if (plant.dead) {

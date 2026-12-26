@@ -78,10 +78,10 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
 
 **Look (the user, 2026-12-26)**
 - **GF26 Each flower is turned and tilted at random within a set tolerance,** so that plants look individual; in the photo no two face the same way. The species draws both with the plant's own randomness, and a slider sets the largest tilt. Drawn from Phase 2 on.
-- **GF27 Losing every leaf is not death** (the user). Every leaf and flower on a shoot with stem pieces is judged by the same sum, the last one too. A plant without any lives on from its store while it has a place left to grow from, and grows again when that pays. It is dead when no such place is left, or when it has no leaf or flower and cannot pay its upkeep.
+- **GF27 Losing every leaf is not death** (the user). Every leaf and flower on a shoot with stem pieces is judged by the same sum, the last one too. A plant without any lives on from its store while it has a place left to grow from, and grows again when that pays; no rule says when a new shoot may come. It is dead when no such place is left, or when it has no leaf or flower and cannot pay its upkeep.
   - Water is priced for a plant without leaves as if it had one full-size leaf. Its demand would otherwise be 0, and water would look plentiful in a drought.
   - What a bare stem piece could still carry is valued with water at its price in plenty, as a drought may end. Its upkeep is paid in energy, which gets dearer as the store empties, so the plant gives up its stems from their ends inwards.
-  - A shoot without pieces still never drops its last leaf (GM13), so the grass is unchanged.
+  - A shoot without pieces still never drops its last leaf (GM13), so the grass is unchanged until Phase 5.
 
 ## Values and reference numbers
 
@@ -211,7 +211,7 @@ WPs are written at its start. Contents:
 
 ## Phase 5: The grass follows
 
-The grass takes over blind seeds (GF10), water by worth (GF11) and reproduction as its goal (GF5), so that all species share one set of rules. To settle in its grill: whether the worth of what a shoot could still grow replaces the rule that a grass shoot never drops its last leaf (GM13, GF27). This changes how it grows on purpose:
+The grass takes over blind seeds (GF10), water by worth (GF11) and reproduction as its goal (GF5), so that all species share one set of rules. It also takes over GF27: a grass plant may lose every leaf and grow again from its tips and side buds. New shoots come whenever they pay, in a healthy plant or a dying one, without a rule for either (the user). To settle in its grill: which places of a grass shoot outlive its leaves (today they go with the leaf, and the last leaf never drops, GM13), and what a leafless shoot costs, as it has no stem piece whose upkeep would end it. This changes how it grows on purpose:
 
 - **Expected:** it spreads more slowly, as lost seeds must be paid again; plants in a full meadow keep paying for seeds, so fewer of them rest and a step takes longer. Measure both before building.
 - The user agrees to the new reference numbers. The old rules are then removed from the engine.

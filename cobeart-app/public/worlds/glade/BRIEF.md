@@ -16,7 +16,7 @@ Vegetation grows around a performer's feet. A foot carries a field that waters t
 2. **Expansion:** outward growth from saturated ground. Cap overflow (below) should produce it without a separate zone or timer, so it is part of the MVP model. The MVP phase tunes it.
 3. **Later:**
    - both feet
-   - several species
+   - more species (grass and Virginia stock share the meadow since GF Phase 4)
    - hand-driven wind (a global wind with gusts exists since GG Phase 1)
    - audio reactivity
 
@@ -34,7 +34,7 @@ Vegetation grows around a performer's feet. A foot carries a field that waters t
 
 ## Model
 
-Everything runs on a fixed simulation timestep `dt`, independent of frame arrival (`bridge_framerate`) and display rate (see Runtime). Each step uses the latest known foot position. The step is deterministic, `step(state, foot, params, species, scratch)`: it changes the one state in place (GE47) and draws from seeded RNGs held in the state and its plants, so runs are reproducible and testable.
+Everything runs on a fixed simulation timestep `dt`, independent of frame arrival (`bridge_framerate`) and display rate (see Runtime). Each step uses the latest known foot position. The step is deterministic, `step(state, foot, params, speciesList, scratch)`: it changes the one state in place (GE47) and draws from seeded RNGs held in the state and its plants, so runs are reproducible and testable.
 
 ### 1. Foot field
 
@@ -87,14 +87,14 @@ Per step, in order:
 
 ### 3. Plants
 
-Each plant grows live, organ by organ, from the rules of its species (GE1 to GE50, local archive `implementation/glade/archive/ENGINE_ROADMAP.md`) and by its own economy of water, light and energy (GM1 to GM38, local archive `implementation/glade/archive/METABOLISM_ROADMAP.md`). One species so far: grass, whose only organ is a leaf. A plant is a position, an `id` (birth order, which also sets when the plant has its turns), a `seed` that also sets its rotation and size, and a living engine plant: its string of symbols (shoots, leaves, buds, tips), its root units, a store of water and a store of energy.
+Each plant grows live, organ by organ, from the rules of its species (GE1 to GE50, local archive `implementation/glade/archive/ENGINE_ROADMAP.md`) and by its own economy of water, light and energy (GM1 to GM38, local archive `implementation/glade/archive/METABOLISM_ROADMAP.md`). Two species share the meadow: grass, whose only organ is a leaf, and Virginia stock, a flowering plant with stems and flowers. They live on the same water and light, and each plant follows the rules of its own species (`pool.kind`, an index into `SPECIES_NAMES`). A plant is a position, an `id` (birth order, which also sets when the plant has its turns), a `seed` that also sets its rotation and size, and a living engine plant: its string of symbols (shoots, leaves, buds, tips), its root units, a store of water and a store of energy.
 
 **Two resources and one condition:**
 - **Water** comes from the ground, so from the foot: the performer's only influence. Every living leaf uses it all the time.
-- **Light** falls evenly from straight above and is not stored. A leaf gets what the leaves above it let through, `exp(-extinction * leaf area above)`.
-- **Energy** is made by leaves from light (photosynthesis) and pays for new leaves, roots and seeds, and for a little upkeep of leaves and roots. It is counted in full-size leaves: 1 is what one costs. A seedling starts with a store of 2 (`seed_store`), which its parent has paid, or which comes from nowhere if it was sown automatically.
+- **Light** falls evenly from straight above and is not stored. A leaf gets what the leaves above it let through, `exp(-extinction * leaf area above)`; `extinction` is one value of the glade, as all species share the light (GF55).
+- **Energy** is made by leaves from light (photosynthesis) and pays for new leaves, roots and seeds, and for a little upkeep of leaves and roots. It is counted in full-size leaves: 1 is what one costs. A seedling starts with a store (`seed_store`, 20 for the grass), which its parent has paid, or which comes from nowhere if it was sown automatically.
 
-**Light map** (`engine/light.mjs`): columns of 25 x 25 mm with 24 layers of 30 mm. Each blade counts as 4 points with the area it shows from above, where the renderer draws it (`engine/blade.mjs`; wind and wilting left out). Areas are whole numbers, so a leaf that goes takes its shade with it exactly. The map notes its changes per tile of 200 mm, so that a resting plant reads its light only when something changed near it.
+**Light map** (`engine/light.mjs`): columns of 25 x 25 mm with 24 layers of 30 mm. Each blade counts as 4 points with the area it shows from above, where the renderer draws it (`engine/blade.mjs`; wind and wilting left out). Areas are whole numbers, so a leaf that goes takes its shade with it exactly. A flower counts as a level disc of the width it is drawn with, also while it opens (GF53). The map notes its changes per tile of 200 mm, so that a resting plant reads its light only when something changed near it.
 
 **One decision** (about 6 per second and plant, staggered by `id`), in this order:
 1. **Prices:** the plant compares each store and its inflow with what it needs over `horizon_s`. The scarcer a resource, the more it is worth and the less the plant cares for later yields.
@@ -104,13 +104,15 @@ Each plant grows live, organ by organ, from the rules of its species (GE1 to GE5
 5. **Dropping:** the oldest leaf of a shoot is dropped when keeping it is worth less than the share of its cost that comes back (`recover_share`, as far as the store can take it), mostly because newer leaves shade it. It stops counting at once, then wilts and fades without leaning its shoot. A shoot keeps its last leaf.
 6. **Projects:** every place that can grow holds one project, a next leaf or a side shoot. When it starts it compares `candidates` positions and keeps the one that adds the most light. A project's return is the discounted future yield of its leaf over what is left to pay. Projects with a return above 1 are paid in parts, the best first, each taking at least one phyllochron. A finished one becomes a leaf that extends by itself. Two more projects belong to the plant itself, its next root unit and its next seed; they compete for the same energy.
 
-The engine can also hold stem pieces and flowers, which no species uses yet (decisions GF21 to GF28 in `ROADMAP.md`). A place may offer several options, and the first payment decides between them. A stem piece is worth the leaf or flower that could grow on it, less its upkeep, and is dropped from the end of its stem once nothing on it lives and nothing worth its keep could grow there.
+The stock also builds stem pieces and flowers (decisions GF21 to GF28 in `ROADMAP.md`), and lives by the worth its organs have for its seeds (GF5). A place may offer several options, and the first payment decides between them. A stem piece is worth the leaf or flower that could grow on it, less its upkeep, and is dropped from the end of its stem once nothing on it lives and nothing worth its keep could grow there.
 
-A plant stops growing when no project is worth its price: its own leaves and its neighbours' shade each other, or water is dear. There is no stated maximum size. A lone plant ends at 12 to 17 full-size leaves, one in the middle of a glade at about 11.
+A plant stops growing when no project is worth its price: its own leaves and its neighbours' shade each other, or water is dear. There is no stated maximum size. A lone grass plant ends at 16 to 17 full-size leaves, a crowded one at 10 to 12.
 
 **Roots** (GM14, `engine/roots.mjs`) are not drawn. A plant starts with one unit. Each unit adds uptake (`root_uptake`) and area to draw from: n units reach `root_reach_mm * sqrt(n)`, in mm of ground whatever the plant's drawn size (GM31). Unit n costs `n ^ root_cost_power`, so root systems stay small, at 2 to 3 units. The return of the next unit is the extra water the ground could give it, less its upkeep.
 
-**Seeds** (GM15, `engine/seeds.mjs`): a seed costs all that its seedling will hold, its first leaf, first root and store. Its return is `seed_worth` over what is left to pay. A paid seed is ripe: it waits on the plant, not drawn, and keeps the next one from starting. Where it lands is in section 4.
+**Seeds** (GM15, `engine/seeds.mjs`): a seed costs all that its seedling will hold, its first leaf, first root and store. A paid seed is ripe and leaves the plant in the same step. Where it lands is in section 4.
+- **Grass** values a seed at `seed_worth` over what is left to pay, times the worth of energy, and pays while that is above 1. A seed costs about 21, so at 6.5 it is paid only from a nearly full store: a plant grows first and seeds from its surplus. The edge is close: at 6.3 no grass seeds, and in standing from about 7.5 a seedling spends its first store on a seed and stays at one leaf. Change `seed_store` and `seed_worth` together.
+- **Stock** pays for seeds while it has open flowers, as fast as they can make them (`seed_rate`), before any new growth, and keeps back only `seed_reserve_s` of its upkeep (GF50).
 
 **Death:** a plant dies with its last leaf and is removed once that leaf has faded. Until then it takes nothing and still blocks seeds.
 
@@ -118,19 +120,20 @@ A plant stops growing when no project is worth its price: its own leaves and its
 
 The result is deterministic, and both water and energy are booked: after every step, what ground and plants hold has changed by exactly what came in and went out.
 
-**Rest** (GM38): most turns of a full-grown plant would change nothing. After a decision that did nothing, a plant only checks at its next turns whether its store is nearly full, its water came, and its water and energy prices, the gain of one more root, its light, species and size are as that decision found them. While they are, it uses water, makes its upkeep again and ages; otherwise it decides in full on that same turn.
+**Rest** (GM38): most turns of a full-grown plant would change nothing. After a decision that did nothing, a plant only checks at its next turns whether its store is nearly full, its water came, and its water and energy prices, the gain of one more root, its light, species and size are as that decision found them. While they are, it uses water, makes its upkeep again and ages; otherwise it decides in full on that same turn. A stock plant rests at any store and pays for its seeds meanwhile. Grass that seeds hardly ever rests, as it always has a seed to save for or pay; Phase 5 of the roadmap changes that.
 
 ### 4. Seeds and spawning
 
 Both run after the plant exchange, so a new plant first drinks on the next step. The plants' own seeds come first, then the automatic ones, which are the founders (GM17).
 
-**Plants' seeds** (GM33): at each of its decisions a plant with a ripe seed tries one place, uniform over the disc of radius `seed_range_mm` around it. Outside the arena, on ground at or below `water_spawn_min`, too close to another plant or in a cell that cannot pay, the try fails and costs nothing. Otherwise the seedling takes root and holds exactly what its parent paid (GM32). In standing, about four of five plants come from such seeds.
+**Plants' seeds** (GM33): at each of its decisions a plant with a ripe seed tries one place, uniform over the disc of radius `seed_range_mm` around it. Seeds are sent out blindly: outside the arena, on ground at or below `water_spawn_min`, too close to another plant or in a cell that cannot pay, the seed is lost with its energy (GF10, GF51). Otherwise the seedling takes root as a plant of its parent's species and holds exactly what its parent paid (GM32). About a quarter of all plants come from such seeds, the others from automatic ones.
 
 **Automatic seeds:**
 
 - **Rate:** `lambda` is a density, in spawns per m² per second, so `h` does not change how fast the glade fills. It ramps linearly from 0 at `water_spawn_min` to `lambda_max` at `water_cap`, and stays flat above the cap. The glade's edge therefore shows sparse sprouts thickening towards the core.
 - **Per cell:** each cell spawns as a Poisson process with probability `p = 1 - exp(-lambda(rho) * h^2 * dt)` per step, using the cell's own density, with at most one spawn per cell per step. Cells are visited in a fixed order with a seeded PRNG.
 - **Position:** uniform random within the cell.
+- **Species:** a flowering plant with probability `flower_share`, else grass. The slider sets the automatic seeds only; the species then compete by their own seeds (GF49), and their seeding values are tuned so that the share of flowering plants stays within 5 points of the slider. It counts plants, not area: grass plants are much larger.
 - **Spacing:** a candidate within `min_spacing_mm` of another plant (checked through every cell within that distance) is rejected and charges nothing. This gives even, blue-noise spacing; spawning slows by itself as an area fills.
 - **Payment:** the candidate's own cell pays the species' `seed_water` (spawning is decided per cell, and validation guarantees a cell at `water_spawn_min` can pay). If the cell cannot pay, it does not spawn. Drinking stays bilinear (section 3).
 
@@ -139,7 +142,7 @@ Both run after the plant exchange, so a new plant first drinks on the next step.
 ### Emergent behaviour (expected, to be verified by tuning)
 
 - A walking foot never saturates cells, so it leaves a trail and the glade does not expand.
-- A planted foot saturates the ground beneath it, and the spill pushes growth outward. With walking values (thirsty leaves) the glade settles (simulated at z = 100 mm: about 720 plants, 90% of them within 1.3 m, after 20 s). With standing values (leaves that need a tenth of the water, a ground half-life) it keeps widening, slowing as it grows (simulated on the 6 x 6 m arena: about 3,500 plants after 30 s, 90% within 3 m).
+- A planted foot saturates the ground beneath it, and the spill pushes growth outward. With walking values (thirsty leaves) the glade settles (simulated at z = 100 mm: about 890 plants of grass alone, 90% of them within 1.5 m, after 20 s). With standing values (leaves that need a tenth of the water, a ground half-life) it keeps widening, slowing as it grows (simulated on the 6 x 6 m arena: about 2,900 plants of grass alone after 30 s and 3,800 after 60 s, 90% within 2.9 m).
 - Leaves turn over: new ones above shade old ones below, which are dropped. Plants in the middle of a glade carry fewer leaves than lone ones.
 - Spill reaching the reflecting edge backs up along it and fills inward, giving asymmetric growth near walls and corners.
 - After the foot leaves, plants live on the water left in the ground, which their leaves and the half-life drain, then lose their leaves oldest first. Walking growth is gone within about 20 s, standing growth takes a minute or more. Dense patches run dry sooner than sparse ones, and the glade dies from its rim inward.
@@ -148,7 +151,7 @@ Both run after the plant exchange, so a new plant first drinks on the next step.
 
 **Pipeline:**
 - WebGL2, instanced draws of single organs, one instance each. The leaf (`grass_leaf.vat.glb`, `stock_leaf.vat.glb`) and the flower (`stock_flower.vat.glb`) are bakes in `assets/organs/`, vertex animations over the organ's age (format in `dev/vat/vat_format.md`); stem pieces and flower stalks are four-sided tubes made in the vertex shader (GF48). `render/organ/species-look.mjs` names the bakes of each species.
-- A leaf is one record of 28 floats: shoot base and axis, azimuth, birth, size, health before and after the last decision, start of its fading, the older sheaths that enclose it, texture variant. It is written only when its plant decides in full (GM36); a resting plant keeps its records, whose births count from its last full decision. A group is uploaded when its plants have their turn. Stem pieces and flowers have records of their own that live as long (`render/organ/part-layout.mjs` describes them and reads them as the shaders do), and a leaf on a stem has a further one of 4 floats for how growing pieces below move it. A plant whose parts only got older keeps its records with older births. The records lie in buffers per group of plants that have their turns together (10 at 60 steps per s), with one draw per kind and group. A small table, of which the used rows are uploaded each frame, holds each plant's position, rotation, size, lean, wind, clock (with the time since its last full decision) and tint, from which the vertex shader ages and moves the leaves between decisions.
+- A leaf is one record of 28 floats: shoot base and axis, azimuth, birth, size, health before and after the last decision, start of its fading, the older sheaths that enclose it, texture variant. It is written only when its plant decides in full (GM36); a resting plant keeps its records, whose births count from its last full decision. A group is uploaded when its plants have their turn. Stem pieces and flowers have records of their own that live as long (`render/organ/part-layout.mjs` describes them and reads them as the shaders do), and a leaf on a stem has a further one of 4 floats for how growing pieces below move it. A plant whose parts only got older keeps its records with older births. The records lie in buffers per species and group of plants that have their turns together (10 at 60 steps per s), with one draw per kind of organ and group; each species has its own renderer, and the stems of all species, which are blended, are drawn last. A small table, of which the used rows are uploaded each frame, holds each plant's position, rotation, size, lean, wind, clock (with the time since its last full decision) and tint, from which the vertex shader ages and moves the leaves between decisions.
 - The vertex shader blends two stages of the bake by age, applies wilting by health (the leaf dries, droops and shrivels) and the wind. A shoot leans outward as its leaves lose health. The fragment shader blends the images of the variant from healthy to withered (the stock's leaf turns yellow in between, GF46); transparency cuts the outline. A depth buffer orders the leaves; antialiasing is on.
 - A flower passes through a closed bud, opens over `opening_age` and stays open; one that wilts before it opened shrivels closed, an open one hangs and turns beige (GF40, GF44). Its colour starts near that of its plant, pink to orchid, and drifts over `colour_age` to an end colour of its own between lilac and violet (GF43). `petal.png` holds masks for veins, streaks and throat, not colours (GF47).
 - No stem is drawn thinner than a pixel; what it gains in width it loses in alpha, so that it does not flicker.
@@ -168,7 +171,7 @@ Both run after the plant exchange, so a new plant first drinks on the next step.
 
 **Ground views:** `E` steps through off, water and light. The water view draws the cell grid under the plants, on a colour ramp from 0 to `water_cap` with a separate tint for the overshoot of the soft cap. The light view draws, without the plants (GM20), the share of light that reaches the floor per column of the light map, black for none and near-white for all of it.
 
-**Readout:** a corner line with the plant count, the leaf count, the flower count of a flowering species, frames per second and GPU ms (where the browser has the timer extension), shown and hidden with the tuning panel.
+**Readout:** a corner line with the plant count, the leaf count, the flower count, frames per second and GPU ms (where the browser has the timer extension), shown and hidden with the tuning panel.
 
 ## Runtime
 
@@ -185,7 +188,7 @@ Both run after the plant exchange, so a new plant first drinks on the next step.
 - **Presets** (G40): `PRESETS = { walking, standing }`, each a complete parameter set; walking is the defaults, standing overrides only what differs, and both share every structural value. The world starts in walking. A switch applies live without a reset and keeps the current `foot_role` (a site setting), `seed`, the wind parameters (GG13) and the structural value `h` (the live grid). Each preset remembers its panel edits until the page reloads (G46): a switch stores the active set under its name and loads the other preset's stored set, or its code values if it was never edited.
 - **Live** parameters apply on the next step (rates, coefficients, thresholds, size, wind). `h` is the only **structural** one: it reshapes the grid and therefore resets the glade.
 
-**Tuning panel:** lil-gui, vendored as a single ES module in `vendor/`, built by looping over the parameter metadata (a dropdown for `foot_role`), with the species values in a folder `grass` (GE45), in the groups water, energy and light, decisions, and shape (GM23). Structural parameters are marked. The panel is HTML over the canvas: it edits the `params` object, the simulation reads it each step, and the renderer passes visual values to the shaders as uniforms each frame.
+**Tuning panel:** lil-gui, vendored as a single ES module in `vendor/`, built by looping over the parameter metadata (a dropdown for `foot_role`), with the values of each species in a folder of its own (GE45), in groups such as water, energy and light, decisions, and shape (GM23). Structural parameters are marked. The panel is HTML over the canvas: it edits the `params` object, the simulation reads it each step, and the renderer passes visual values to the shaders as uniforms each frame.
 
 **Keys:**
 
@@ -204,7 +207,7 @@ Both run after the plant exchange, so a new plant first drinks on the next step.
 
 ## Parameters
 
-All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `water_input` 3000, `ground_half_life_s` 15, `lambda_max` 15 and the grass values in `GRASS_RATES` (`species/grass.mjs`).
+All values are starting guesses, tuned live through the panel (see Runtime). The Start column is the walking preset; standing overrides `water_input` 3000, `ground_half_life_s` 15, `lambda_max` 40 and, for each species, the values in `GRASS_RATES` (`species/grass.mjs`) and `STOCK_RATES` (`species/stock.mjs`).
 
 | Parameter | Role | Start |
 |---|---|---|
@@ -219,9 +222,11 @@ All values are starting guesses, tuned live through the panel (see Runtime). The
 | `D_spill` | excess (spill) diffusion (mm²/s) | 100,000 |
 | `water_spawn_min` | spawn threshold (water/m²) | 40 |
 | `lambda_max` | rate of automatic seeds at `water_cap` (spawns per m² per second) | 400 |
+| `flower_share` | share of the automatic seeds that are flowering plants, 0 to 1; affects new plants only (GF52) | 0.3 |
 | `min_spacing_mm` | minimum distance at which a new plant can take root (mm) | 75 |
 | `plant_scale` | plant size, 1 is real size | 1 |
 | `size_jitter` | per-plant size variation (fraction) | 0.2 |
+| `extinction` | how strongly leaves and flowers dim the light below them, for all species | 1 |
 | `wind_speed_mps` | wind speed (m/s) | 2 |
 | `wind_direction_deg` | direction the wind blows toward, arena axes (0 = +x, 90 = +y) | 30 |
 | `gust_mps` | peak extra speed of the gusts (m/s) | 4 |
@@ -229,6 +234,7 @@ All values are starting guesses, tuned live through the panel (see Runtime). The
 | `max_steps_per_frame` | catch-up limit before time is dropped | 4 |
 | `seed` | RNG seed, used at start and on reset | 1 |
 | `grass` | the values of the grass species: water, energy and light, decisions, shape (`GRASS_VALUES` in `species/grass.mjs`) | see there |
+| `stock` | the values of the Virginia stock (`STOCK_VALUES` in `species/stock.mjs`) | see there |
 
 ## Layout
 
@@ -239,13 +245,13 @@ public/worlds/glade/
   main.mjs          wiring: messages, fixed-step loop, render loop, keys
   params.mjs        parameter metadata, defaults, presets, validation
   panel.mjs         lil-gui panel built from the metadata
-  assets/organs/    the leaf bake and its textures
+  assets/organs/    the bakes of leaves and flowers and their textures
   vendor/           lil-gui (ES module)
   engine/           plants that grow from species rules, their economy, the light map and their leaf records (pure)
-  species/          the grass species: values and rules (pure)
+  species/          grass and stock: values and rules, and the list of both (pure)
   sim/              ground field, drinking, spawning, state, rng and one simulation step (pure)
   render/           WebGL2 renderer: context, ground views, view matrices, wind, per-plant wind state
-  render/organ/     leaf renderer, shader, bake checks and record layout
+  render/organ/     leaf, flower and stem renderers, one set per species, shaders, bake checks and record layout
   dev/              how the leaf bake is made and checked, the plant page and the speed page; runtime code never imports it
 test/glade-*.test.js   node --test on the pure modules
 ```

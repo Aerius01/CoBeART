@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GF`. Scope: a first flowering species, Virginia stock, that lives by the economy of the grass and shares the meadow with it. It is the template for flowering species, as the grass is for the others. Decisions are numbered `GF1`, `GF2` and so on.
 
-**Status (2026-12-27):** Phases 1 to 3 merged. Phase 4 under way on `gf-4-meadow`.
+**Status (2026-12-27):** Phases 1 to 4 done. Next: Phase 5, the grass follows.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour.
@@ -415,6 +415,7 @@ At the end of this phase grass and flowers share one meadow, with a slider for t
 - **GF51 Blind seeds for the grass come now,** not in Phase 5 (GF10), and its seeds get dearer. So a share of 0 no longer gives today's grass exactly: it spreads more slowly in standing (the user agreed).
 - **GF52 The share is a value per preset, 0.3 in both at the start.** Moving it affects new plants only.
 - **GF53 An opening flower shades by its drawn size** (GF17).
+- **GF56 The grass seeds from its surplus** (orchestrator, after 4.3): with `seed_store` 10 and `seed_worth` 11.6 a seedling spent its whole store on its first seed and stood at one leaf for 5 s. Now 20 and 6.5, with `lambda_max` 40 in standing to make up for its fewer seeds.
 - **GF54 Speed is measured, not worked on,** unless the mix falls below 60 frames per s.
 - **GF55 The extinction of light is one value of the glade,** not of a species, as all share one light map (orchestrator).
 
@@ -447,7 +448,7 @@ Interfaces settled by the orchestrator:
 - **Scope:**
   - GF50: seeds are paid before `invest`, from the store less the upkeep of `reproduction.reserve_s` (new, value `seed_reserve_s`, start 0.3), in the full decision and at rest alike. Comments, `seedWaitsFor` and the plant page follow.
   - GF51: every species' badly landed seed is lost with its energy, booked in `energyLost`; the code for seeds that wait goes.
-  - GF53: `flowerPoints` takes the radius the bake shows at that share of the opening (0.13 of the full one at 0.45, equal from 0.9 on; read the exact curve from `dev/organ/flower_mesh.py`).
+  - GF53: `flowerPoints` takes the radius the bake shows at that share of the opening (0.13 of the full one at 0.45, 0.95 at 0.9; read the exact curve from `dev/organ/flower_mesh.py`).
   - Tune by values only, starting from the facts above, first standing, then walking.
 - **Must pass:**
   - share of flowering plants, mean of 3 seeds, within 5 points of the slider at 0.25, 0.5 and 0.75, standing at 60 s and walking at 30 s; and over 180 s standing it moves by at most 5 points after 60 s
@@ -468,6 +469,12 @@ The grass takes over water by worth (GF11) and reproduction as its goal (GF5), s
 - The user agrees to the new reference numbers. The old rules are then removed from the engine.
 - `BRIEF.md` and `CLAUDE.md` describe the finished model.
 
+**From Phase 4:**
+- The grass's seeding works in a narrow range only: at `seed_worth` 6.3 or less, or `energy_value_min` 0.31, no plant seeds; from about 7.5 in standing seedlings are stunted. The stock's rule (spare energy, `reserve_s`) has no such edge.
+- In walking under deep shade (leaf area index 2.5 and more) a grass seedling can die of a seed it never finishes paying, against GF12.
+- Grass that seeds hardly rests (1% of its turns in standing, 57% before). Plants with `reproduction` rest while they pay for seeds, so this should go with the old rules. A prototype for today's rules saves about a third of a step in the settled standing mix: `implementation/glade/mix_prototype/seeding_rest/`.
+- About a quarter of all plants come from the plants' own seeds, so the share follows the slider partly because the automatic seeds are so many. Whether own seeds should count for more is a question for the grill, as is whether the flowers should stand higher: their tops are 2 to 4 cm below the grass (19 to 22 cm against 22 to 24).
+
 ## Deferred (not in this roadmap)
 
 - **Falling petals** (the user likes this idea very much, 2026-12-26): petals of a wilting flower come loose, drop and lie on the ground for a while before they fade, as in the photo.
@@ -475,7 +482,7 @@ The grass takes over water by worth (GF11) and reproduction as its goal (GF5), s
 - **A seeding burst at each footfall** (dropped for now, 2026-12-24): the foot crossing a low height plants a dense patch. Needs a much lower automatic rate in walking.
 - **Music shapes the light** (the user, 2026-12-24): aspects of the music turn the constant light into one that differs across the arena.
 - **Painted textures** from the user (GE19). Not to be raised before early January 2027.
-- **Structure and speed:** `sim/rng.mjs` belongs beside the engine, which imports it. `GrassField` splits into wind and leaf records (likely in Phase 3). `spill` over the span of wet cells per row instead of their box, 1 to 2% of a frame, about 15 lines.
+- **Structure and speed:** `sim/rng.mjs` belongs beside the engine, which imports it. `MeadowField` splits into wind and leaf records. `spill` over the span of wet cells per row instead of their box, 1 to 2% of a frame, about 15 lines.
 - **Carried over:** wind gust tuning and hand-driven wind; the wind clock's loss of precision over long runs; both feet, audio, an ellipsoid foot field, automatic preset switching.
 - **Stems that lost all their flowers.** GF24 stays: such a stem never blooms again, as its bare end goes with its tip. Its leaves earn more than it costs, so it stands on as a leafy stalk (after 2 s without water 90 of 132 stems of standing plants). The user's idea for a later roadmap is to prune unproductive branches: go along a stem and sum the worth of all that stands above each piece, and drop the branch where the sum is below what comes back of it. Tried on 40 plants per mode: the sum also counts the stem under the flowers, which today's rule for single organs misses, and it hardly ever acts on plants that lack nothing. But alone it does not remove these stems, as their sum is positive, and in a drought it drops whole clusters at once (13% of the flowers left after 1.5 s instead of 44%). It would need to weigh what else could grow in that place. The other cure tried is that a dropped end piece gives its tip back to the piece below: 86 of 90 such stems bloomed again, but it loosens GF24. Patches and results: `implementation/glade/flowering_prototype/pruning/`.
 
@@ -529,3 +536,19 @@ Built on `gf-3-look` from `6e54dc6`: 3.1 `76bad31`, 3.2 `e7d47cc`, 3.3 `27d615a`
   - An agent's list of owned files must include the typedefs of what it changes.
   - Copying a value to a variable in GLSL can change the rounding of positions; compare pictures of the grass after every shader refactor.
 - **Fixer models** (own choice; Jev): coverage fix Sonnet (sonnet, reach 0.09), right but its case still hung on tuning; render refactor Opus (opus, 0.97), engine refactor Sonnet (opus, 0.95), packing Opus (opus, 0.97), stem fading Sonnet (judge, 0.53), all right the first time.
+
+### Phase 4: The mixed meadow (2026-12-27)
+
+Built on `gf-4-meadow` from `dfbd6df`: renames and `pool.kind` `ee6aeb5`, 4.1 `79fc150`, 4.2 `5e8cfc3`, 4.3 `fd077b2` and `6574be5`; fixes of the reviews `9227fdb`, `e487ea8`, `84b7ce8`, `7735734`, `5b336b7`. The next phase starts from the head of `main` after the merge.
+
+- **Results:** grass and flowers share one meadow. Share of flowering plants, mean of 3 seeds, at 0.25, 0.5 and 0.75: standing at 60 s 22, 46 and 70%, walking at 30 s 24, 49 and 75%. 538 JavaScript tests, fitness 0 violations. 4.1 and 4.2 left the growth of the grass bit for bit the same; 4.3 changes it on purpose (fingerprint now `cb6cd5f5dfa34eb1`, 46 runs).
+- **Grass alone, standing:** 2,900 plants at 30 s and 3,800 at 60 s; leaf area 8,100 at 10 s (4,100 before the phase) and 34,800 at 30 s (36,600 before).
+- **Speed:** the mix holds 60 fps in both modes on the RTX 4070, 3 to 4.5 ms GPU. Step, slowest 5 s: mix 5.0 ms standing and 5.9 walking, grass 3.5 and 2.8, stock 7.7 and 9.1. **Accepted misses** by GF54: the 5% limit of 4.3 for stock and mix in standing, and the 5 ms of GF4 for the mix in walking.
+- **The user's judgement** (from videos and screenshots at 0.3): "The videos and screenshots look good!"
+- **Reviews:** correctness 1 round without defects (4 hardening items, 2 taken, 2 noted for Phase 5), structure (5 small leftovers, all taken), optimization (rest for seeding grass left for Phase 5, one slider text taken), final correctness without findings.
+- **Lessons:**
+  - Before calling a target out of reach by tuning, find out what limits it: here the order of paying, not the seed rate.
+  - A balance can be met by crippling one side. Look at the leaf area and at single plants, not only at the share.
+  - A value that decides by a threshold can sit right on its edge. Scan its neighbours before settling it.
+  - Pictures with a clock driven by the script run at true speed under any load and repeat pixel for pixel, which also checks refactors.
+- **Fixer models** (own choice; Jev): seed values Sonnet (opus, reach 0.96), slider texts and test bound Sonnet (opus, 0.94), leftovers Sonnet (opus, 0.95, blind checks), all right the first time.

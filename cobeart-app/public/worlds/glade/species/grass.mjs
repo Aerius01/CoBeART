@@ -38,7 +38,8 @@ export const GRASS_VALUES = Object.freeze([
   ...group('energy and light',
     ['leaf_income', 1.225, 0.1, 20, 0.005, 'leaf/s', 'energy a full-size leaf makes in full light'],
     ['leaf_upkeep', 0.07, 0, 2, 0.01, 'leaf/s', 'energy a full-size leaf uses to stay alive'],
-    ['energy_cap', 20, 1, 100, 1, 'leaf', 'most energy a plant stores; leaves make no more once it is full'],
+    ['energy_cap', 20, 1, 100, 1, 'leaf', 'most energy a plant stores, at least seed_store; leaves make no more ' +
+      'once it is full'],
     ['seed_store', 20, 0, 20, 0.1, 'leaf', 'energy a new plant starts with, and most of what a seed costs, so ' +
       'change seed_worth with it'],
     ['wilt_energy_s', 20, 1, 100, 1, 's', 'time a leaf without energy takes to die'],

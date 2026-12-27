@@ -68,7 +68,8 @@ export function uniformLocations(gl, program, names) {
 
 /** Names of the uniforms setViewAndWindUniforms sets. */
 export const VIEW_WIND_UNIFORMS = Object.freeze([
-  'viewProj', 'time', 'speedRef', 'leafBend', 'leafSwayHz', 'flutter', 'flutterHz', 'flip', 'dryWindResponse',
+  'viewProj', 'time', 'bendHeight', 'speedRef', 'leafBend', 'leafSwayHz', 'flutter', 'flutterHz', 'flip',
+  'dryWindResponse',
 ]);
 
 /**
@@ -76,6 +77,7 @@ export const VIEW_WIND_UNIFORMS = Object.freeze([
  * @typedef {object} ViewWindUniforms
  * @property {Float32Array} viewProj column-major
  * @property {number} time s
+ * @property {number} bendHeight model m, the height up to which the species' plants bend in the wind
  * @property {number} speedRef m/s
  * @property {number} leafBend rad
  * @property {number} leafSwayHz
@@ -86,7 +88,7 @@ export const VIEW_WIND_UNIFORMS = Object.freeze([
  */
 
 /**
- * Sets the per-draw uniforms of glsl.mjs GLSL_WIND_UNIFORMS (all but the bake's stem height) on the program in use.
+ * Sets the per-draw uniforms of glsl.mjs GLSL_WIND_UNIFORMS on the program in use.
  * @param {WebGL2RenderingContext} gl
  * @param {Record<string, WebGLUniformLocation | null>} u
  * @param {ViewWindUniforms} d
@@ -94,6 +96,7 @@ export const VIEW_WIND_UNIFORMS = Object.freeze([
 export function setViewAndWindUniforms(gl, u, d) {
   gl.uniformMatrix4fv(u.viewProj, false, d.viewProj);
   gl.uniform1f(u.time, d.time);
+  gl.uniform1f(u.bendHeight, d.bendHeight);
   gl.uniform1f(u.speedRef, d.speedRef);
   gl.uniform1f(u.leafBend, d.leafBend);
   gl.uniform1f(u.leafSwayHz, d.leafSwayHz);

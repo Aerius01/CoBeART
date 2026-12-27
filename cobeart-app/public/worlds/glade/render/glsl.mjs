@@ -1,4 +1,4 @@
-// Text chunks inserted into the leaf organ shader (organ/leaf-shader.mjs). Pure module: strings only.
+// Text chunks inserted into the organ shaders (organ/). Pure module: strings only.
 import { ELONGATION_AGE } from '../engine/blade.mjs';
 
 /** TAU and the snorm16 divisor of octDecode. */
@@ -165,7 +165,7 @@ export const GLSL_VAT_FETCH = /* glsl */ `vec3 octDecode(ivec2 e) {
 /** The view, time and wind uniforms of GLSL_WIND (gl.mjs setViewAndWindUniforms). */
 export const GLSL_WIND_UNIFORMS = /* glsl */ `uniform mat4 u_viewProj;
 uniform float u_time;
-uniform float u_stemHeight;   // model metres, the reference leaf's full sheath length
+uniform float u_bendHeight;   // model metres: up to here a plant bends, above it is straight
 uniform float u_speedRef;     // m/s
 uniform float u_leafBend;     // rad at full drive, at the leaf tip
 uniform float u_leafSwayHz;
@@ -175,63 +175,112 @@ uniform vec2 u_flip;          // wind speeds (m/s) where flipping starts and is 
 uniform float u_dryWindResponse; // drive factor of a dead leaf (health 0)
 `;
 
-/** The wind on a posed mesh and the plant's placement in the arena, a piece of main(). It needs
- * GLSL_WIND_UNIFORMS, GLSL_ROTATE_ABOUT and the constant TAU (GLSL_ANGLE_CONSTANTS). It reads the locals i_place,
- * i_motion, blade, s, phase, stemT and dv (position, normal, pivot, axis, sizeScale, health) and writes the output
- * v_normal. It declares in the caller's main(): cs, sn, toLocal, windL, speed, windDir, drive, p, n, leanL, phi, pl
- * and world. */
-export const GLSL_WIND = /* glsl */ `  // Wind on the posed mesh.
-  float cs = cos(i_place.z);
-  float sn = sin(i_place.z);
+/**
+ * The wind on a posed vertex and the plant's placement in the arena, for every organ. Needs GLSL_WIND_UNIFORMS,
+ * GLSL_ROTATE_ABOUT and the constant TAU (GLSL_ANGLE_CONSTANTS). main() calls usePlant first; then swayBlade for the
+ * blade of a leaf, ride and rideNormal for every organ, and placePoint and placeNormal last. Points are in plant
+ * coordinates (model metres, base at the origin, +Z up) until placePoint. Unused functions cost nothing, but the
+ * uniforms that only they read are then not active in the program.
+ */
+export const GLSL_WIND = /* glsl */ `// The plant of this vertex, set by usePlant.
+struct WindPlant {
+  vec4 place;    // x, y (arena mm), rotation (rad), mm per model metre
+  float cosTurn;
+  float sinTurn;
+  vec2 lean;     // rad, plant axes
+  vec3 windDir;  // unit, plant axes
+  float speed;   // m/s
+};
+WindPlant windPlant;
+
+// Takes the plant's first two texels of the plant table (organ/leaf-layout.mjs).
+void usePlant(vec4 place, vec4 motion) {
+  float cs = cos(place.z);
+  float sn = sin(place.z);
   mat2 toLocal = mat2(cs, -sn, sn, cs);
-  vec2 windL = toLocal * i_motion.zw;
-  float speed = length(windL);
-  vec3 windDir = speed > 1e-4 ? vec3(windL / speed, 0.0) : vec3(1.0, 0.0, 0.0);
-  float drive = tanh(speed / u_speedRef) * mix(1.0, u_dryWindResponse, 1.0 - dv.health);
-  vec3 p = dv.position;
-  vec3 n = dv.normal;
+  vec2 wind = toLocal * motion.zw;
+  float speed = length(wind);
+  vec3 windDir = speed > 1e-4 ? vec3(wind / speed, 0.0) : vec3(1.0, 0.0, 0.0);
+  windPlant = WindPlant(place, cs, sn, toLocal * motion.xy, windDir, speed);
+}
 
-  if (blade) {
-    vec3 A = normalize(dv.axis);
-    vec3 pivot = dv.pivot;
-    // Flip and flutter: twist about the leaf's base axis, growing over the first half of the blade.
-    vec3 flipSide = cross(vec3(0.0, 0.0, 1.0), A);
-    float flipSign = (length(flipSide) > 1e-3 && dot(flipSide, windDir) < 0.0) ? -1.0 : 1.0;
-    float flip = 3.14159265 * smoothstep(u_flip.x, u_flip.y, speed) * flipSign;
-    float flutter = u_flutter * drive * sin(u_time * TAU * u_flutterHz * (0.8 + 0.4 * phase) + phase * TAU);
-    float twist = (flip + flutter) * smoothstep(0.0, 0.5, s);
-    p = pivot + rotateAbout(p - pivot, A, twist);
-    n = rotateAbout(n, A, twist);
-    // Sway: bend toward the wind about the pivot, progressively along the blade.
-    vec3 K = cross(A, windDir);
-    float kLen = length(K);
-    if (kLen > 1e-3) {
-      K /= kLen;
-      float osc = 0.75 + 0.25 * sin(u_time * TAU * u_leafSwayHz * (0.8 + 0.4 * phase) + phase * TAU);
-      float bend = u_leafBend * drive * osc * s;
-      p = pivot + rotateAbout(p - pivot, K, bend);
-      n = rotateAbout(n, K, bend);
-    }
+// How strongly the wind moves an organ of the given health, 0 to 1.
+float windDrive(float health) {
+  return tanh(windPlant.speed / u_speedRef) * mix(1.0, u_dryWindResponse, 1.0 - health);
+}
+
+// Moves a blade vertex at s (0 at the pivot, 1 at the tip) and its normal n in the wind about the blade's start.
+void swayBlade(inout vec3 p, inout vec3 n, vec3 pivot, vec3 axis, float s, float phase, float health) {
+  vec3 windDir = windPlant.windDir;
+  float drive = windDrive(health);
+  vec3 A = normalize(axis);
+  // Flip and flutter: twist about the leaf's base axis, growing over the first half of the blade.
+  vec3 flipSide = cross(vec3(0.0, 0.0, 1.0), A);
+  float flipSign = (length(flipSide) > 1e-3 && dot(flipSide, windDir) < 0.0) ? -1.0 : 1.0;
+  float flip = 3.14159265 * smoothstep(u_flip.x, u_flip.y, windPlant.speed) * flipSign;
+  float flutter = u_flutter * drive * sin(u_time * TAU * u_flutterHz * (0.8 + 0.4 * phase) + phase * TAU);
+  float twist = (flip + flutter) * smoothstep(0.0, 0.5, s);
+  p = pivot + rotateAbout(p - pivot, A, twist);
+  n = rotateAbout(n, A, twist);
+  // Sway: bend toward the wind about the pivot, progressively along the blade.
+  vec3 K = cross(A, windDir);
+  float kLen = length(K);
+  if (kLen > 1e-3) {
+    K /= kLen;
+    float osc = 0.75 + 0.25 * sin(u_time * TAU * u_leafSwayHz * (0.8 + 0.4 * phase) + phase * TAU);
+    float bend = u_leafBend * drive * osc * s;
+    p = pivot + rotateAbout(p - pivot, K, bend);
+    n = rotateAbout(n, K, bend);
   }
+}
 
-  // Stem arc from the spring lean; each vertex rides with the stem point at its wilted attachment height.
-  vec2 leanL = toLocal * i_motion.xy;
-  float phi = length(leanL);
-  if (phi > 1e-5) {
-    float stemTd = stemT * dv.sizeScale;
-    vec3 ld = vec3(leanL / phi, 0.0);
-    vec3 B = vec3(-ld.y, ld.x, 0.0);
-    float h = stemTd * u_stemHeight;
-    float x = phi * stemTd;
-    float arcSide = x > 1e-4 ? h * (1.0 - cos(x)) / x : 0.5 * h * x;
-    float arcUp = x > 1e-4 ? h * sin(x) / x : h;
-    p = ld * arcSide + vec3(0.0, 0.0, arcUp) + rotateAbout(p - vec3(0.0, 0.0, h), B, x);
-    n = rotateAbout(n, B, x);
-  }
+// ride and rideNormal with the height as a share of u_bendHeight.
+vec3 rideAtShare(vec3 p, float share) {
+  float phi = length(windPlant.lean);
+  if (phi <= 1e-5) return p;
+  float t = min(1.0, share);
+  vec3 ld = vec3(windPlant.lean / phi, 0.0);
+  vec3 B = vec3(-ld.y, ld.x, 0.0);
+  float bent = t * u_bendHeight;
+  float x = phi * t;
+  float arcSide = x > 1e-4 ? bent * (1.0 - cos(x)) / x : 0.5 * bent * x;
+  float arcUp = x > 1e-4 ? bent * sin(x) / x : bent;
+  return ld * arcSide + vec3(0.0, 0.0, arcUp) + rotateAbout(p - vec3(0.0, 0.0, bent), B, x);
+}
 
-  vec3 pl = p * i_place.w;
-  vec3 world = vec3(cs * pl.x - sn * pl.y + i_place.x, sn * pl.x + cs * pl.y + i_place.y, pl.z);
-  v_normal = vec3(cs * n.x - sn * n.y, sn * n.x + cs * n.y, n.z);
+vec3 rideNormalAtShare(vec3 n, float share) {
+  float phi = length(windPlant.lean);
+  if (phi <= 1e-5) return n;
+  vec2 ld = windPlant.lean / phi;
+  return rotateAbout(n, vec3(-ld.y, ld.x, 0.0), phi * min(1.0, share));
+}
+
+// The plant's lean bends its axis into an arc up to u_bendHeight, from where it goes on straight. A point rides with
+// the axis point at height h (model metres, >= 0) as if fixed to it, so parts that meet in a point stay together if
+// they ride at the same h there.
+vec3 ride(vec3 p, float h) {
+  return rideAtShare(p, h / u_bendHeight);
+}
+
+// The direction n of an organ that rides at height h.
+vec3 rideNormal(vec3 n, float h) {
+  return rideNormalAtShare(n, h / u_bendHeight);
+}
+
+// A direction in plant axes turned to arena axes.
+vec3 placeNormal(vec3 n) {
+  float cs = windPlant.cosTurn;
+  float sn = windPlant.sinTurn;
+  return vec3(cs * n.x - sn * n.y, sn * n.x + cs * n.y, n.z);
+}
+
+// A point in plant coordinates to arena mm.
+vec3 placePoint(vec3 p) {
+  vec3 pl = p * windPlant.place.w;
+  float cs = windPlant.cosTurn;
+  float sn = windPlant.sinTurn;
+  return vec3(cs * pl.x - sn * pl.y + windPlant.place.x, sn * pl.x + cs * pl.y + windPlant.place.y, pl.z);
+}
 `;
 
 /** ign(pixel): the threshold of the dithered fade. */

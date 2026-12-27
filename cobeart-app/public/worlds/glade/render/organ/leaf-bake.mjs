@@ -4,7 +4,6 @@
 /** @typedef {import('../vat.mjs').Vat} Vat */
 /** @typedef {import('../vat.mjs').VatBlock} VatBlock */
 
-export const LEAF_SPECIES = 'grass_leaf';
 export const LEAF_SPECIES_VERSION = 1;
 
 /** The decline parameters leafLook reads. */
@@ -29,15 +28,16 @@ export const LEAF_BLOCKS = Object.freeze({
 /** Rows of the stage texture (RGBA per row, x the stage). */
 export const LEAF_STAGE_ROWS = Object.freeze(['collar xyz, arch', 'direction xyz, sheath_length', 'blade_length, 0, 0, 0']);
 
-const REBAKE = 'regenerate assets/organs with dev/organ/bake_grass_leaf.py';
+const REBAKE = 'regenerate assets/organs with the bake scripts of dev/organ/';
 
 /**
- * Throws an Error naming the field unless `vat` is a leaf bake of version 1 with every block.
+ * Throws an Error naming the field unless `vat` is the leaf bake `species` of version 1 with every block.
  * @param {Vat} vat
+ * @param {string} species species name of the bake, such as 'grass_leaf'
  */
-export function checkLeafVat(vat) {
-  if (vat.species !== LEAF_SPECIES) {
-    throw new Error(`leaf bake: species is ${JSON.stringify(vat.species)}, expected '${LEAF_SPECIES}'; ${REBAKE}`);
+export function checkLeafVat(vat, species) {
+  if (vat.species !== species) {
+    throw new Error(`leaf bake: species is ${JSON.stringify(vat.species)}, expected '${species}'; ${REBAKE}`);
   }
   if (vat.speciesVersion !== LEAF_SPECIES_VERSION) {
     throw new Error(`leaf bake: species_version is ${JSON.stringify(vat.speciesVersion)}, this renderer reads ` +
@@ -66,7 +66,7 @@ export function checkLeafVat(vat) {
  * @property {Record<string, number>} decline the LOOK_PARAM_NAMES by name
  * @property {number} collarBend geometry.collar_bend
  * @property {number} vCollar v of the collar in the textures
- * @property {number} stemHeight m, the reference leaf's full sheath length (the wind's stem height)
+ * @property {number} sheathLength m, the reference leaf's full sheath length
  */
 
 /**
@@ -96,7 +96,7 @@ export function leafParams(vat) {
     decline,
     collarBend: positive(species?.geometry?.collar_bend, 'species_params.geometry.collar_bend'),
     vCollar: positive(species?.v_collar, 'species_params.v_collar'),
-    stemHeight: positive(sheath[sheath.length - 1], 'the last sheath_length'),
+    sheathLength: positive(sheath[sheath.length - 1], 'the last sheath_length'),
   };
 }
 
@@ -165,6 +165,8 @@ export function packLeafStages(vat) {
  * @property {[number, number]} size width, height in pixels
  * @property {number} v_collar
  * @property {string[]} variants texture names, in variant index order
+ * @property {string[]} stages image names per variant, from health 1 to 0, evenly spaced; the image of a variant and
+ *   stage is `<variant>_<stage>.png`
  */
 
 /**
@@ -182,6 +184,11 @@ export function checkManifest(manifest, vCollar) {
   if (!Array.isArray(variants) || !variants.length || !variants.every((v) => typeof v === 'string' && v)) {
     throw new Error(`variants.json: variants must be a non-empty list of names, got ${JSON.stringify(variants)}`);
   }
+  const stages = manifest.stages;
+  if (!Array.isArray(stages) || stages.length < 2 || !stages.every((s) => typeof s === 'string' && s)) {
+    throw new Error('variants.json: stages must list at least 2 image names from health 1 to 0, such as ' +
+      `["healthy", "withered"], got ${JSON.stringify(stages)}`);
+  }
   if (!(Math.abs(manifest.v_collar - vCollar) < 1e-9)) {
     throw new Error(`variants.json: v_collar is ${JSON.stringify(manifest.v_collar)} but the leaf bake uses ${vCollar}; ` +
       'regenerate the textures (dev/organ/textures.py) or set v_collar to the value of the bake');
@@ -191,13 +198,13 @@ export function checkManifest(manifest, vCollar) {
 
 /**
  * Throws unless the textures hold the variants the species' leaves pick from, in the same order.
- * @param {readonly string[]} speciesVariants variants of the grass species
+ * @param {readonly string[]} speciesVariants organs.leaf.variants of the species
  * @param {readonly string[]} textureVariants variants of variants.json
  */
 export function checkVariants(speciesVariants, textureVariants) {
   if (JSON.stringify(speciesVariants) === JSON.stringify(textureVariants)) return;
-  throw new Error(`species/values.mjs has the texture variants ${JSON.stringify(speciesVariants)} but ` +
-    `assets/organs/grass_leaf/variants.json lists ${JSON.stringify(textureVariants)}; make the two equal`);
+  throw new Error(`the species' organs.leaf.variants are ${JSON.stringify(speciesVariants)} but the variants.json of ` +
+    `its leaf textures lists ${JSON.stringify(textureVariants)}; make the two equal`);
 }
 
 /**
@@ -212,3 +219,10 @@ export function checkImageSize(name, image, size) {
       'resize the image or change size in variants.json');
   }
 }
+
+/**
+ * The names of a leaf's images in the order of the texture's layers: those of a variant follow each other.
+ * @param {Pick<VariantManifest, 'variants' | 'stages'>} manifest
+ * @returns {string[]}
+ */
+export const imageNames = ({ variants, stages }) => variants.flatMap((v) => stages.map((s) => `${v}_${s}.png`));

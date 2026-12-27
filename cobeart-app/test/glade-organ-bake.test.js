@@ -1,7 +1,7 @@
 // Leaf bake and texture manifest checks, stage lookup and stage texture (public/worlds/glade/render/organ/leaf-bake.mjs).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { readFileSync, readdirSync } = require('node:fs');
 const path = require('node:path');
 
 const GLADE = path.join(__dirname, '../public/worlds/glade');
@@ -14,16 +14,19 @@ async function bake(name) {
   return parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
 }
 
-const manifest = () => JSON.parse(readFileSync(path.join(GLADE, 'assets/organs/grass_leaf/variants.json'), 'utf8'));
+const readManifest = () => JSON.parse(readFileSync(path.join(GLADE, 'assets/organs/grass_leaf/variants.json'), 'utf8'));
+
+/** The committed manifest's values with stages of the test's own. */
+const manifest = () => ({ ...readManifest(), stages: ['healthy', 'yellow', 'withered'] });
 
 test('the committed bake passes the check and gives the shader parameters', async () => {
   const { checkLeafVat, leafParams } = await load();
   const vat = await bake('grass_leaf.vat.glb');
-  checkLeafVat(vat);
+  checkLeafVat(vat, 'grass_leaf');
   assert.equal(vat.vertexCount, 40);
   const params = leafParams(vat);
   assert.equal(params.collarBend, 0.15);
-  assert.ok(Math.abs(params.stemHeight - 0.08) < 1e-6);
+  assert.ok(Math.abs(params.sheathLength - 0.08) < 1e-6);
   assert.ok(Math.abs(params.vCollar - 0.08 / 0.28) < 1e-9);
   assert.equal(params.decline.DECLINE_RESIDUAL, 0.7);
 });
@@ -31,14 +34,17 @@ test('the committed bake passes the check and gives the shader parameters', asyn
 test('a wrong species, version, block or parameter is named', async () => {
   const { checkLeafVat, leafParams } = await load();
   const vat = await bake('grass_leaf.vat.glb');
-  assert.throws(() => checkLeafVat({ ...vat, species: 'grass' }), /species is "grass"/);
-  assert.throws(() => checkLeafVat({ ...vat, speciesVersion: 2 }), /species_version is 2/);
-  assert.throws(() => checkLeafVat({ ...vat, organCount: 3 }), /organ_count is 3/);
+  const check = (changes) => checkLeafVat({ ...vat, ...changes }, 'grass_leaf');
+  assert.throws(() => check({ species: 'grass' }), /species is "grass", expected 'grass_leaf'/);
+  assert.throws(() => checkLeafVat(vat, 'stock_leaf'), /species is "grass_leaf", expected 'stock_leaf'/);
+  checkLeafVat({ ...vat, species: 'stock_leaf' }, 'stock_leaf');
+  assert.throws(() => check({ speciesVersion: 2 }), /species_version is 2/);
+  assert.throws(() => check({ organCount: 3 }), /organ_count is 3/);
   const blocks = new Map(vat.blocks);
   blocks.delete('blade_length');
-  assert.throws(() => checkLeafVat({ ...vat, blocks }), /block 'blade_length' is missing/);
+  assert.throws(() => check({ blocks }), /block 'blade_length' is missing/);
   blocks.set('blade_length', vat.blocks.get('position'));
-  assert.throws(() => checkLeafVat({ ...vat, blocks }), /block 'blade_length' is vertex/);
+  assert.throws(() => check({ blocks }), /block 'blade_length' is vertex/);
   assert.throws(() => leafParams({ ...vat, speciesParams: { ...vat.speciesParams, v_collar: 0 } }), /v_collar/);
   assert.throws(() => leafParams({ ...vat, speciesParams: { ...vat.speciesParams, params: {} } }),
     /DECLINE_RESIDUAL/);
@@ -80,11 +86,29 @@ test('the stage texture holds collar and arch, direction and sheath length, blad
   assert.equal(data[4 * (2 * n + k)], raw('blade_length')[k]);
 });
 
-test('the committed manifest passes and faulty ones are named', async () => {
+test('the committed manifest passes, and its images are the committed files', async () => {
+  const { checkManifest, imageNames } = await load();
+  const checked = checkManifest(readManifest(), 0.08 / 0.28);
+  assert.deepEqual(checked.variants, ['pointed', 'split_tip', 'frayed', 'torn']);
+  assert.deepEqual(checked.stages, ['healthy', 'withered']);
+  const files = readdirSync(path.join(GLADE, 'assets/organs/grass_leaf')).filter((name) => name.endsWith('.png'));
+  assert.deepEqual(imageNames(checked).sort(), files.sort());
+});
+
+test('the images of a variant follow each other from health 1 to 0', async () => {
+  const { imageNames } = await load();
+  assert.deepEqual(imageNames({ variants: ['a', 'b'], stages: ['healthy', 'yellow', 'withered'] }),
+    ['a_healthy.png', 'a_yellow.png', 'a_withered.png', 'b_healthy.png', 'b_yellow.png', 'b_withered.png']);
+});
+
+test('faulty manifests and images are named', async () => {
   const { checkImageSize, checkManifest } = await load();
   const good = manifest();
   const vCollar = 0.08 / 0.28;
-  assert.deepEqual(checkManifest(good, vCollar).variants, ['pointed', 'split_tip', 'frayed', 'torn']);
+  checkManifest(good, vCollar);
+  for (const stages of [undefined, [], ['healthy'], ['healthy', ''], 'healthy']) {
+    assert.throws(() => checkManifest({ ...good, stages }, vCollar), /stages must list at least 2 image names/);
+  }
   assert.throws(() => checkManifest({ ...good, size: [128] }, vCollar), /size must be/);
   assert.throws(() => checkManifest({ ...good, variants: [] }, vCollar), /non-empty list/);
   assert.throws(() => checkManifest({ ...good, v_collar: 0.5 }, vCollar), /v_collar is 0.5/);
@@ -92,12 +116,12 @@ test('the committed manifest passes and faulty ones are named', async () => {
   assert.throws(() => checkImageSize('a.png', { width: 64, height: 1024 }, good.size), /a.png is 64 x 1024/);
 });
 
-test('checkVariants accepts the same list and names both files and lists otherwise', async () => {
+test('checkVariants accepts the same list and names both lists otherwise', async () => {
   const { checkVariants } = await load();
   checkVariants(['a', 'b'], ['a', 'b']);
   for (const textures of [['b', 'a'], ['a'], ['a', 'b', 'c']]) {
     assert.throws(() => checkVariants(['a', 'b'], textures), (err) =>
-      err.message.includes('species/values.mjs') && err.message.includes('["a","b"]') &&
+      err.message.includes('organs.leaf.variants') && err.message.includes('["a","b"]') &&
       err.message.includes('variants.json') && err.message.includes(JSON.stringify(textures)));
   }
 });

@@ -2,22 +2,23 @@
 // leaf-bake.mjs.
 
 import { loadVat } from '../vat.mjs';
-import { checkImageSize, checkLeafVat, checkManifest, leafParams } from './leaf-bake.mjs';
+import { checkImageSize, checkLeafVat, checkManifest, imageNames, leafParams } from './leaf-bake.mjs';
 
 /** @typedef {import('../vat.mjs').Vat} Vat */
 
-const REGENERATE = 'restore it from git or regenerate with dev/organ/ (bake_grass_leaf.py, textures.py)';
+const REGENERATE = 'restore it from git or regenerate with the scripts of dev/organ/';
 
 /**
  * @typedef {object} LeafTextures
  * @property {[number, number]} size
  * @property {string[]} variants
- * @property {ImageBitmap[]} images two per variant, healthy then withered
+ * @property {string[]} stages the images per variant, from health 1 to 0
+ * @property {ImageBitmap[]} images in the order of leaf-bake.mjs imageNames
  */
 
 /**
  * @typedef {object} LeafAssets
- * @property {Vat} vat 40 vertices per leaf
+ * @property {Vat} vat
  * @property {LeafTextures} textures
  */
 
@@ -28,10 +29,10 @@ async function get(url) {
   return response;
 }
 
-/** @param {URL} url @returns {Promise<Vat>} */
-const loadLeafVat = (url) => named(url, async () => {
+/** @param {URL} url @param {string} species @returns {Promise<Vat>} */
+const loadLeafVat = (url, species) => named(url, async () => {
   const vat = await loadVat(url.href);
-  checkLeafVat(vat);
+  checkLeafVat(vat, species);
   return vat;
 });
 
@@ -52,22 +53,23 @@ async function named(url, read) {
 
 /**
  * @param {URL} base the assets/organs/ folder, with a trailing slash
+ * @param {string} [name] the bake's species and the name of its files: `<name>.vat.glb` and the folder `<name>/`
  * @returns {Promise<LeafAssets>}
  */
-export async function loadLeafAssets(base) {
-  const vat = await loadLeafVat(new URL('grass_leaf.vat.glb', base));
-  const folder = new URL('grass_leaf/', base);
+export async function loadLeafAssets(base, name = 'grass_leaf') {
+  const vat = await loadLeafVat(new URL(`${name}.vat.glb`, base), name);
+  const folder = new URL(`${name}/`, base);
   const manifestUrl = new URL('variants.json', folder);
   const manifestResponse = await get(manifestUrl);
   const manifest = checkManifest(await named(manifestUrl, () => manifestResponse.json()), leafParams(vat).vCollar);
-  const names = manifest.variants.flatMap((v) => [`${v}_healthy.png`, `${v}_withered.png`]);
-  const images = await Promise.all(names.map(async (name) => {
-    const url = new URL(name, folder);
+  const images = await Promise.all(imageNames(manifest).map(async (file) => {
+    const url = new URL(file, folder);
     const blob = await (await get(url)).blob();
     const image = await named(url,
       () => createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-    checkImageSize(name, image, manifest.size);
+    checkImageSize(file, image, manifest.size);
     return image;
   }));
-  return { vat, textures: { size: manifest.size, variants: manifest.variants, images } };
+  const { size, variants, stages } = manifest;
+  return { vat, textures: { size, variants, stages, images } };
 }

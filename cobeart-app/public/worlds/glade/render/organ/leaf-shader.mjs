@@ -1,8 +1,9 @@
 // Leaf organ shaders. One instance is one leaf. The vertex shader moves the leaf between the two states of its record
 // by its plant's pose clock (leaf-layout.mjs), blends the two stages of the single-leaf bake around the leaf's
 // age, places the reference leaf as dev/organ/placement.py place_vertex does, wilts it by its health as
-// dev/organ/decline.py look does, turns it onto its shoot and adds the grass wind (glsl.mjs). With CAPTURE defined it
-// also writes the clump-frame vertices before wind for transform feedback (dev/organ-check.html).
+// dev/organ/decline.py look does, turns it onto its shoot and adds the wind (glsl.mjs). With CAPTURE defined it
+// also writes the clump-frame vertices before wind, and the placed ones after it, for transform feedback
+// (dev/organ-check.html).
 
 import {
   GLSL_ANGLE_CONSTANTS, GLSL_CHORD_CHANGE, GLSL_DECLINE_BASE, GLSL_IGN, GLSL_LEAF_LOOK, GLSL_LEAF_POSE,
@@ -27,9 +28,11 @@ export const LEAF_TEXTURE_UNITS = Object.freeze({
   leafTextures: 4,
 });
 
-/** Transform feedback varyings of the capture program, interleaved: 11 floats per vertex. */
-export const LEAF_CAPTURE_VARYINGS = Object.freeze(['tf_position', 'tf_pivot', 'tf_axis', 'tf_browning', 'tf_opacity']);
-export const LEAF_CAPTURE_FLOATS = 11;
+/** Transform feedback varyings of the capture program, interleaved: 14 floats per vertex. */
+export const LEAF_CAPTURE_VARYINGS = Object.freeze([
+  'tf_position', 'tf_pivot', 'tf_axis', 'tf_browning', 'tf_opacity', 'tf_placed',
+]);
+export const LEAF_CAPTURE_FLOATS = 14;
 
 const VERTEX_BODY = /* glsl */ `
 precision highp float;
@@ -54,6 +57,7 @@ uniform sampler2D u_stages;          // RGBA32F, x stage, y row (leaf-bake.mjs L
 uniform float u_stageFirst;          // P
 uniform float u_stagesPerP;
 uniform int u_stageLast;
+uniform float u_sheathLength;        // model metres, the reference leaf's full sheath length
 uniform sampler2D u_plants;          // RGBA32F, the plant table (leaf-layout.mjs)
 uniform int u_plantsPerRow;
 
@@ -71,10 +75,12 @@ out vec3 tf_pivot;
 out vec3 tf_axis;
 out float tf_browning;
 out float tf_opacity;
+out vec3 tf_placed;
 #endif
 
 ${GLSL_ANGLE_CONSTANTS}
 ${GLSL_ROTATE_ABOUT}
+${GLSL_WIND}
 ${GLSL_DECLINE_BASE}
 ${GLSL_LEAF_LOOK}
 ${GLSL_LEAF_POSE}
@@ -85,18 +91,8 @@ const vec3 UP = vec3(0.0, 0.0, 1.0);
 // A birth and the clock that reaches it are rounded apart, by far less than this (P).
 const float CLOCK_TOLERANCE = 1e-5;
 
-/** What GLSL_WIND reads of a posed vertex. */
-struct Posed {
-  vec3 position;
-  vec3 normal;
-  vec3 pivot;
-  vec3 axis;
-  float sizeScale;
-  float health;
-};
-
 void main() {
-  // The plant's table entry; i_place and i_motion are the names GLSL_WIND reads.
+  // The plant's table entry.
   int plant = int(i_encloserA.w + 0.5);
   ivec2 cell = ivec2((plant % u_plantsPerRow) * ${PLANT_TEXELS}, plant / u_plantsPerRow);
   vec4 poseClock = texelFetch(u_plants, cell + ivec2(2, 0), 0); // clock, alpha, fade clock
@@ -152,7 +148,7 @@ void main() {
   vec3 posed = position * scale + vec3(0.0, 0.0, sheathOffset * (blade ? 1.0 : s));
   float blength = bladeLength * scale;
   // The engine's own sheath length, which it compares with the enclosing ones: the bake's is that between two stages.
-  float grownSheath = (scale * u_stemHeight + i_shape.w) * extension;
+  float grownSheath = (scale * u_sheathLength + i_shape.w) * extension;
   float enclosed = min(blength, max(max(
     enclosedBy(i_encloserA.xyz, grownSheath, clock, fadeClock),
     enclosedBy(i_encloserB.xyz, grownSheath, clock, fadeClock)),
@@ -200,29 +196,34 @@ void main() {
     pivot = rotateAbout(pivot, tiltAxis, tilt);
     axis = rotateAbout(axis, tiltAxis, tilt);
   }
-  Posed dv = Posed(posed + i_base.xyz, normal, pivot + i_base.xyz, axis, lk.sizeScale, health);
+  posed += i_base.xyz;
+  pivot += i_base.xyz;
 
 #ifdef CAPTURE
-  tf_position = dv.position;
-  tf_pivot = dv.pivot;
-  tf_axis = dv.axis;
+  tf_position = posed;
+  tf_pivot = pivot;
+  tf_axis = axis;
   tf_browning = lk.browning;
   tf_opacity = opacity;
 #endif
 
-  // The wind's stem height of this vertex, from the leaf's own sheath and enclosed length. The stem bends up to
-  // u_stemHeight and is straight above it, so that a taller one does not bend past the plant's lean.
-  float stemT = min(1.0, (blade ? ownSheath + enclosed : ownSheath * s) / u_stemHeight);
-
-  vec4 i_place = texelFetch(u_plants, cell, 0);
-  vec4 i_motion = texelFetch(u_plants, cell + ivec2(1, 0), 0);
-
-${GLSL_WIND}  v_uv = a_uv;
+  // The height at which this vertex rides on its plant: that of the leaf's base and, along its sheath, as much as the
+  // leaf has above it. That part is cut at the bend height before it shrinks with a wilted leaf.
+  float above = min(1.0, (blade ? ownSheath + enclosed : ownSheath * s) / u_bendHeight) * lk.sizeScale;
+  float share = i_base.z / u_bendHeight + above;
+  usePlant(texelFetch(u_plants, cell, 0), texelFetch(u_plants, cell + ivec2(1, 0), 0));
+  if (blade) swayBlade(posed, normal, pivot, axis, s, phase, health);
+  vec3 world = placePoint(rideAtShare(posed, share));
+  v_normal = placeNormal(rideNormalAtShare(normal, share));
+  v_uv = a_uv;
   v_variant = i_encloserB.w;
   v_s = s;
   v_browning = lk.browning;
   v_opacity = opacity;
   gl_Position = u_viewProj * vec4(world, 1.0);
+#ifdef CAPTURE
+  tf_placed = world;
+#endif
 }
 `;
 
@@ -247,7 +248,8 @@ in float v_browning;
 in float v_opacity;
 
 uniform vec3 u_lightDir;            // toward the light, arena axes
-uniform sampler2DArray u_leafTextures; // two layers per variant: healthy, withered
+uniform sampler2DArray u_leafTextures; // u_healthStages layers per variant, health 1 to 0
+uniform int u_healthStages;         // at least 2, evenly spaced in health
 uniform float u_vCollar;
 
 out vec4 outColor;
@@ -259,10 +261,13 @@ const float UNDERSIDE_MIX = 0.4;
 ${GLSL_IGN}
 void main() {
   if (v_opacity < 1.0 && v_opacity <= ign(gl_FragCoord.xy)) discard;
-  float layer = 2.0 * floor(v_variant + 0.5);
-  vec4 healthy = texture(u_leafTextures, vec3(v_uv, layer));
-  vec4 withered = texture(u_leafTextures, vec3(v_uv, layer + 1.0));
-  vec4 texel = mix(healthy, withered, clamp(v_browning, 0.0, 1.0));
+  // The two images around the leaf's health.
+  float at = clamp(v_browning, 0.0, 1.0) * float(u_healthStages - 1);
+  float stage = min(floor(at), float(u_healthStages - 2));
+  float layer = float(u_healthStages) * floor(v_variant + 0.5) + stage;
+  vec4 healthier = texture(u_leafTextures, vec3(v_uv, layer));
+  vec4 drier = texture(u_leafTextures, vec3(v_uv, layer + 1.0));
+  vec4 texel = mix(healthier, drier, at - stage);
   if (texel.a < 0.5) discard;
   vec3 n = normalize(v_normal);
   if (!gl_FrontFacing) n = -n;

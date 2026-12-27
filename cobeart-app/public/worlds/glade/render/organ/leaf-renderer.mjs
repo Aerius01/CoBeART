@@ -1,6 +1,6 @@
 // Leaf organ renderer: instanced draws of a single-leaf bake, one per group of leaf records and one instance per leaf
-// (leaf-layout.mjs), with the plants' places and wind in a float texture. `capture` reads the clump-frame
-// vertices before wind back by transform feedback. The page owns the context, the canvas size, the viewport and the
+// (leaf-layout.mjs), with the plants' places and wind in a float texture. `capture` reads the vertices before
+// wind and after it back by transform feedback. The page owns the context, the canvas size, the viewport and the
 // clear.
 
 import {
@@ -9,7 +9,7 @@ import {
 } from '../gl.mjs';
 import { decodeBlock } from '../vat.mjs';
 import {
-  LEAF_STAGE_ROWS, LOOK_PARAM_NAMES, checkLeafVat, leafParams, packLeafStages, stageLookup,
+  LEAF_STAGE_ROWS, LOOK_PARAM_NAMES, leafParams, packLeafStages, stageLookup,
 } from './leaf-bake.mjs';
 import { LEAF_FLOATS } from './leaf-layout.mjs';
 import {
@@ -25,13 +25,19 @@ import {
 /** @typedef {import('../gl.mjs').ViewWindUniforms} ViewWindUniforms */
 
 /**
- * Clump-frame values per vertex before wind and placement, leaf-major.
+ * A draw's uniforms; a leaf without `bendHeight` bends up to the length of its bake's full sheath, as the grass does.
+ * @typedef {Omit<ViewWindUniforms, 'bendHeight'> & Partial<Pick<ViewWindUniforms, 'bendHeight'>>} LeafUniforms
+ */
+
+/**
+ * Values per vertex, leaf-major: all but `placed` in the clump frame before wind and placement.
  * @typedef {object} LeafCapture
  * @property {Float32Array} positions 3 per vertex, m
  * @property {Float32Array} pivots 3 per vertex, the wind's pivot, m
  * @property {Float32Array} axes 3 per vertex, the wind's leaf axis
  * @property {Float32Array} browning 1 per vertex
  * @property {Float32Array} opacity 1 per vertex
+ * @property {Float32Array} placed 3 per vertex, after wind and placement, arena mm
  */
 
 /**
@@ -41,40 +47,40 @@ import {
  * @property {(table: PlantTable) => void} setPlants uploads the used rows of the plant table
  * @property {(groups: readonly LeafGroup[]) => void} setLeaves makes these the groups drawn and uploads those whose
  *   version is not the one uploaded for their place in the list
- * @property {(uniforms: ViewWindUniforms) => void} draw one instanced draw per group; binds its state,
+ * @property {(uniforms: LeafUniforms) => void} draw one instanced draw per group; binds its state,
  *   enables the depth test and disables culling and blending; draws into the bound framebuffer (no clear)
- * @property {() => LeafCapture} capture of the uploaded leaves
+ * @property {(uniforms: LeafUniforms) => LeafCapture} capture of the uploaded leaves
  * @property {() => void} dispose
  */
 
 const UNIFORMS = Object.freeze([
   'position', 'normal', 'stages', 'plants', 'leafTextures', 'stageFirst', 'stagesPerP', 'stageLast', 'plantsPerRow',
-  'collarBend', 'stemHeight', 'lightDir', 'vCollar', ...VIEW_WIND_UNIFORMS,
+  'collarBend', 'sheathLength', 'healthStages', 'lightDir', 'vCollar', ...VIEW_WIND_UNIFORMS,
 ]);
 
 /**
  * @param {WebGL2RenderingContext} gl
- * @param {Vat} vat a single-leaf bake
+ * @param {Vat} vat a single-leaf bake (checked with checkLeafVat)
  * @param {LeafTextures} textures
  * @returns {LeafRenderer}
  */
 export function createLeafRenderer(gl, vat, textures) {
-  checkLeafVat(vat);
   const params = leafParams(vat);
   const lookup = stageLookup(vat.stageTimes);
   const stageCount = vat.stageTimes.length;
   const { vertexCount } = vat;
   const variantCount = textures.variants.length;
+  const healthStages = textures.stages.length;
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   if (Math.max(vertexCount, stageCount) > maxSize) {
     throw new Error(`leaf renderer: ${vertexCount} vertices x ${stageCount} stages do not fit MAX_TEXTURE_SIZE ` +
       `${maxSize}; bake a leaf with fewer vertices or stages`);
   }
-  const layers = 2 * variantCount;
+  const layers = healthStages * variantCount;
   const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS);
   if (layers > maxLayers) {
-    throw new Error(`leaf renderer: ${variantCount} variants need ${layers} texture layers, above ` +
-      `MAX_ARRAY_TEXTURE_LAYERS ${maxLayers}; list fewer variants in variants.json`);
+    throw new Error(`leaf renderer: ${variantCount} variants of ${healthStages} stages need ${layers} texture ` +
+      `layers, above MAX_ARRAY_TEXTURE_LAYERS ${maxLayers}; list fewer variants or stages in variants.json`);
   }
 
   const block = (/** @type {string} */ name) => /** @type {VatBlock} */ (vat.blocks.get(name));
@@ -133,7 +139,8 @@ export function createLeafRenderer(gl, vat, textures) {
     gl.uniform1f(u.stagesPerP, lookup.perStage);
     gl.uniform1i(u.stageLast, lookup.last);
     gl.uniform1f(u.collarBend, params.collarBend);
-    gl.uniform1f(u.stemHeight, params.stemHeight);
+    gl.uniform1f(u.sheathLength, params.sheathLength);
+    gl.uniform1i(u.healthStages, healthStages);
     gl.uniform1f(u.vCollar, params.vCollar);
     gl.uniform3fv(u.lightDir, LIGHT_DIR);
     for (const name of LOOK_PARAM_NAMES) {
@@ -183,7 +190,11 @@ export function createLeafRenderer(gl, vat, textures) {
    *   feedback: WebGLTransformFeedback} | null} */
   let captureStage = null;
   let plantsPerRow = 0;
-  const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  /** @param {Record<string, WebGLUniformLocation | null>} u @param {LeafUniforms} d */
+  const setDrawUniforms = (u, d) => {
+    setViewAndWindUniforms(gl, u, { ...d, bendHeight: d.bendHeight ?? params.sheathLength });
+    gl.uniform1i(u.plantsPerRow, plantsPerRow);
+  };
 
   return {
     vertexCount,
@@ -232,8 +243,7 @@ export function createLeafRenderer(gl, vat, textures) {
       gl.disable(gl.BLEND);
       gl.useProgram(drawStage.program);
       bindTextures();
-      setViewAndWindUniforms(gl, drawStage.u, d);
-      gl.uniform1i(drawStage.u.plantsPerRow, plantsPerRow);
+      setDrawUniforms(drawStage.u, d);
       for (let g = 0; g < groupCount; g++) {
         const { vao, leafCount } = uploads[g];
         if (leafCount === 0) continue;
@@ -243,7 +253,7 @@ export function createLeafRenderer(gl, vat, textures) {
       gl.bindVertexArray(null);
     },
 
-    capture() {
+    capture(d) {
       if (!plantsPerRow) throw new Error('leaf renderer: call setPlants before capture');
       captureStage ??= {
         ...buildProgram({ capture: true }),
@@ -253,8 +263,7 @@ export function createLeafRenderer(gl, vat, textures) {
       const { program, u, buffer, feedback } = captureStage;
       gl.useProgram(program);
       bindTextures();
-      gl.uniformMatrix4fv(u.viewProj, false, identity);
-      gl.uniform1i(u.plantsPerRow, plantsPerRow);
+      setDrawUniforms(u, d);
       const drawn = uploads.slice(0, groupCount);
       const total = vertexCount * drawn.reduce((sum, { leafCount }) => sum + leafCount, 0);
       const raw = new Float32Array(total * LEAF_CAPTURE_FLOATS);
@@ -273,6 +282,7 @@ export function createLeafRenderer(gl, vat, textures) {
         axes: new Float32Array(total * 3),
         browning: new Float32Array(total),
         opacity: new Float32Array(total),
+        placed: new Float32Array(total * 3),
       };
       for (let i = 0; i < total; i++) {
         const o = i * LEAF_CAPTURE_FLOATS;
@@ -281,6 +291,7 @@ export function createLeafRenderer(gl, vat, textures) {
         out.axes.set(raw.subarray(o + 6, o + 9), 3 * i);
         out.browning[i] = raw[o + 9];
         out.opacity[i] = raw[o + 10];
+        out.placed.set(raw.subarray(o + 11, o + 14), 3 * i);
       }
       return out;
     },

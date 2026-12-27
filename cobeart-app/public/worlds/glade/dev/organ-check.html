@@ -31,13 +31,15 @@
 // are judged in all four groups (unenclosed healthy and senescent, partly and fully enclosed), each of which must have
 // leaves, and the blades of the fully enclosed leaves must have no extent. The wind's pivot and axis are compared on the
 // blade vertices of the unenclosed leaves, opacity and browning on all leaves. Normals are not compared, because the
-// capture does not hold them. Any non-finite value fails. Sets window.__organCheck = {ok, groups, browningMax,
-// opacityMax} (or {ok: false, error}).
+// capture does not hold them. Any non-finite value fails. The feet of leaves high on a stem are compared, after wind,
+// with the points of a bent stem at their height, for several bend heights. Sets window.__organCheck = {ok, groups,
+// browningMax, opacityMax, rideMax_mm} (or {ok: false, error}).
 import { decodeBlock } from '../render/vat.mjs';
 import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
 import { leafStagePair, stageLookup } from '../render/organ/leaf-bake.mjs';
-import { LEAF_FLOATS, createPlantTable, writeLeaf } from '../render/organ/leaf-layout.mjs';
+import { LEAF_FLOATS, createPlantTable, writeLeaf, writePlacement } from '../render/organ/leaf-layout.mjs';
 import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
+import { GRASS_WIND, windUniforms } from '../render/wind.mjs';
 
 const MEDIAN_M = 0.003;
 const MAX_M = 0.010;
@@ -47,7 +49,15 @@ const AXIS_MAX_DEG = 1;
 const BROWNING_TOLERANCE = 1e-3;
 const OPACITY_TOLERANCE = 1e-3;
 const ZERO_AREA_M = 1e-9;
+const KIND_SHEATH = 0;
 const KIND_BLADE = 1;
+const RIDE_MAX_MM = 0.1;
+/** Where the leaves of the ride check stand on their stem, model m; below, at and above the bend heights. */
+const RIDE_BASES = [[0.03, -0.02, 0.05], [0.03, -0.02, 0.15], [-0.04, 0.01, 0.3]];
+const RIDE_BEND_HEIGHTS_M = [0.08, 0.15, 0.25];
+const RIDE_HEALTHS = [1, 0.5, 0];
+/** The plant of the ride check: arena mm, rad, mm per model metre; lean along the arena axes in rad. */
+const RIDE_PLANT = { x: 1200, y: -800, rotation: 0.7, mmPerModelMetre: 900, leanX: 0.6, leanY: -0.4 };
 const CAPTURE_COLUMNS = 3; // vertices per row of the frozen capture
 const GROUPS = ['unenclosed healthy', 'unenclosed senescent', 'partly enclosed', 'fully enclosed'];
 /** The groups whose wind pivot and axis are judged. */
@@ -105,21 +115,78 @@ const median = (sorted) => {
  * @param {import('../render/vat.mjs').Vat} leafVat
  * @param {import('../render/organ/leaf-assets.mjs').LeafTextures} textures
  * @param {import('../render/organ/leaf-layout.mjs').LeafRecord[]} leaves
+ * @param {{table?: import('../render/organ/leaf-layout.mjs').PlantTable, bendHeight?: number}} [options] the table of
+ *   their one plant; without it one of zeros, as only the values before wind and placement count then
  * @returns {import('../render/organ/leaf-renderer.mjs').LeafCapture}
  */
-function captureLeaves(gl, leafVat, textures, leaves) {
+function captureLeaves(gl, leafVat, textures, leaves,
+  { table = createPlantTable(1, gl.getParameter(gl.MAX_TEXTURE_SIZE)), bendHeight } = {}) {
   const renderer = createLeafRenderer(gl, leafVat, textures);
   try {
-    // The capture stops before the wind and the placement, so a zeroed one-plant table is enough.
-    renderer.setPlants(createPlantTable(1, gl.getParameter(gl.MAX_TEXTURE_SIZE)));
+    renderer.setPlants(table);
     const records = new Float32Array(leaves.length * LEAF_FLOATS);
     const limits = { plantCount: 1, variantCount: renderer.variantCount };
     leaves.forEach((leaf, i) => writeLeaf(records, i, leaf, 0, 0, limits));
     renderer.setLeaves([{ records, leafCount: leaves.length, version: 1 }]);
-    return renderer.capture();
+    return renderer.capture({ viewProj: new Float32Array(16), time: 0, bendHeight, ...windUniforms(GRASS_WIND) });
   } finally {
     renderer.dispose();
   }
+}
+
+/**
+ * Where the point `p` of an upright stem goes when its plant leans, worked out here on its own: along the arc of the
+ * plant's axis up to `bendHeight` and straight on above, then across it. Plant and arena as in RIDE_PLANT.
+ * @param {number[]} p model m; its height is that at which it rides
+ * @param {number} bendHeight model m
+ * @returns {number[]} arena mm
+ */
+function bentStemPoint([px, py, h], bendHeight) {
+  const { x, y, rotation, mmPerModelMetre, leanX, leanY } = RIDE_PLANT;
+  const lean = Math.hypot(leanX, leanY);
+  const turn = [Math.cos(rotation), Math.sin(rotation)];
+  // The stem point turned to arena axes, then split along and across the lean.
+  const [ax, ay] = [turn[0] * px - turn[1] * py, turn[1] * px + turn[0] * py];
+  const [dx, dy] = [leanX / lean, leanY / lean];
+  const [along, across] = [ax * dx + ay * dy, ay * dx - ax * dy];
+  const angle = lean * Math.min(h, bendHeight) / bendHeight;
+  const radius = bendHeight / lean;
+  const straight = Math.max(h - bendHeight, 0);
+  const forward = radius * (1 - Math.cos(angle)) + straight * Math.sin(angle) + along * Math.cos(angle);
+  const up = radius * Math.sin(angle) + straight * Math.cos(angle) - along * Math.sin(angle);
+  return [x + mmPerModelMetre * (forward * dx - across * dy), y + mmPerModelMetre * (forward * dy + across * dx),
+    mmPerModelMetre * up];
+}
+
+/**
+ * The largest distance, over RIDE_BASES, RIDE_BEND_HEIGHTS_M and RIDE_HEALTHS, between a vertex at the foot of a leaf
+ * in the wind and the stem point where it stood before.
+ * @param {WebGL2RenderingContext} gl
+ * @param {import('../render/organ/leaf-assets.mjs').LeafAssets} assets
+ * @param {import('../render/organ/leaf-layout.mjs').LeafRecord} leaf any leaf; it is put on the upright stem
+ * @returns {number} mm of model size; NaN if any is not finite
+ */
+function rideDifference(gl, { vat, textures }, leaf) {
+  const table = createPlantTable(1, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  const { x, y, rotation, mmPerModelMetre, leanX, leanY } = RIDE_PLANT;
+  writePlacement(table.data, 0, { x: [x], y: [y], rotation: [rotation], scale: [1], leanX: [leanX], leanY: [leanY],
+    windX: [4], windY: [3] }, 0, mmPerModelMetre);
+  const leaves = RIDE_BASES.flatMap((base) =>
+    RIDE_HEALTHS.map((health) => ({ ...leaf, base, axis: [0, 0, 1], health, fade: 0 })));
+  const kind = vat.blocks.get('kind').raw;
+  const s = vat.blocks.get('s').raw;
+  const feet = [...kind.keys()].filter((v) => kind[v] === KIND_SHEATH && s[v] === 0);
+  if (!feet.length) throw new Error('the leaf bake has no sheath vertex at s = 0');
+  const at = (/** @type {Float32Array} */ data, /** @type {number} */ v) => [...data.subarray(3 * v, 3 * v + 3)];
+  const distances = RIDE_BEND_HEIGHTS_M.flatMap((bendHeight) => {
+    const { positions, placed } = captureLeaves(gl, vat, textures, leaves, { table, bendHeight });
+    return leaves.flatMap((_, i) => feet.map((foot) => {
+      const v = i * vat.vertexCount + foot;
+      const want = bentStemPoint(at(positions, v), bendHeight);
+      return 1000 * Math.hypot(...at(placed, v).map((value, k) => value - want[k])) / mmPerModelMetre;
+    }));
+  });
+  return maxOf(distances);
 }
 
 /**
@@ -271,23 +338,27 @@ async function run() {
   });
   const groups = summarise(groupOfLeaf, leaves.map((leaf) => leaf.id), differences);
 
+  const rideMax_mm = rideDifference(gl, assets, leaves[0]);
+
   const nonFinite = Object.values(groups).filter((g) => g.nonFinite).map((g) => g.nonFinite);
   const ok = !nonFinite.length
     && GROUPS.every((g) => groups[g].leaves > 0 && groups[g].median_m <= MEDIAN_M && groups[g].max_m <= MAX_M)
     && UNENCLOSED.every((g) => groups[g].pivot_median_m <= PIVOT_MEDIAN_M && groups[g].pivot_max_m <= PIVOT_MAX_M
       && groups[g].axis_max_deg <= AXIS_MAX_DEG)
     && groups['fully enclosed'].blade_extent_m <= ZERO_AREA_M
-    && browningMax <= BROWNING_TOLERANCE && opacityMax <= OPACITY_TOLERANCE;
+    && browningMax <= BROWNING_TOLERANCE && opacityMax <= OPACITY_TOLERANCE && rideMax_mm <= RIDE_MAX_MM;
   document.getElementById('out').innerHTML = table(groups) +
     `<p>largest browning difference ${browningMax.toExponential(2)} (tolerance ${BROWNING_TOLERANCE})</p>` +
-    `<p>largest opacity difference ${opacityMax.toExponential(2)} (tolerance ${OPACITY_TOLERANCE})</p>`;
+    `<p>largest opacity difference ${opacityMax.toExponential(2)} (tolerance ${OPACITY_TOLERANCE})</p>` +
+    `<p>largest distance of a leaf's foot from its bent stem ${rideMax_mm.toExponential(2)} mm ` +
+    `(tolerance ${RIDE_MAX_MM})</p>`;
   const verdict = /** @type {HTMLElement} */ (document.getElementById('verdict'));
   verdict.textContent = `${ok ? 'PASS' : 'FAIL'} (position in all groups: median <= ${1000 * MEDIAN_M} mm, ` +
     `max <= ${1000 * MAX_M} mm; unenclosed blade pivot median <= ${1000 * PIVOT_MEDIAN_M} mm, ` +
     `max <= ${1000 * PIVOT_MAX_M} mm, axis <= ${AXIS_MAX_DEG} deg; fully enclosed blades have no extent)` +
     (nonFinite.length ? `; non-finite distance at ${nonFinite.join(', ')}` : '');
   verdict.className = ok ? 'pass' : 'fail';
-  window.__organCheck = { ok, groups, browningMax, opacityMax };
+  window.__organCheck = { ok, groups, browningMax, opacityMax, rideMax_mm };
 }
 
 run().catch((err) => {

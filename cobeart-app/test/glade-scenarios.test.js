@@ -63,8 +63,9 @@ const meanSize = ({ livingSize }, { plants, count }, radius = Infinity) => {
   return sizes.reduce((sum, size) => sum + size, 0) / sizes.length;
 };
 
-// The numbers of the glade come from a prototype of the plants that was written apart from this simulation, as means
-// over 3 seeds, 6 for a plant whose seeds leave; here one seed runs, or as many as the prototype's for lone plants.
+// The numbers of plants without seeds come from a prototype that was written apart from this simulation. Those of
+// plants with seeds are means of this simulation over 3 seeds, 6 for lone plants, since seeds are sent out blindly and
+// cost more (GF51); a glade runs with one seed here.
 
 /** Living leaf area of the glade, in full-size leaves. */
 const totalArea = ({ livingSize }, { plants, count }) =>
@@ -93,30 +94,31 @@ async function liftedGlade(preset, lift, seconds) {
   return { state, at, tenth, worst: books.worst() };
 }
 
-test('standing, foot still for 30 s: 850, 2,500 and 3,500 plants out to 2.9 m, and both books close', async () => {
+test('standing, foot still for 30 s: 640, 1,650 and 2,640 plants out to 2.9 m, and both books close', async () => {
   const { state, at, worst } = await liftedGlade('standing', 30, 30);
   console.log(`standing: ${[10, 20, 30].map((t) => at[t].count).join(' / ')} plants, r90 ${at[30].radius.toFixed(0)} ` +
     `mm, ${(state.plants.plant.reduce((sum, plant) => sum + plant.units, 0) / state.count).toFixed(2)} root ` +
     `units, worst relative imbalance ${worst.toExponential(1)}`);
-  for (const [t, count, area] of [[10, 842, 3952], [20, 2531, 22604], [30, 3500, 38070]]) {
+  for (const [t, count, area] of [[10, 641, 387], [20, 1649, 6534], [30, 2644, 15902]]) {
     within(at[t].count, count, `plants at ${t} s`);
     within(at[t].area, area, `leaf area at ${t} s`);
   }
-  within(at[30].radius, 2921, 'r90 in mm');
+  within(at[30].radius, 2896, 'r90 in mm');
+  assert.ok(at[30].count >= 2500, `${at[30].count} plants`);
 });
 
-test('walking, foot still for 20 s: about 700 plants out to 1.3 m, a tenth of their leaf area 8 s after the lift, at ' +
+test('walking, foot still for 20 s: about 970 plants out to 1.5 m, a tenth of their leaf area 9 s after the lift, at ' +
   'most 1% of them after 20 s, none after 35 s, and then no shade', async () => {
   const { state, at, tenth, worst } = await liftedGlade('walking', 20, 55);
   console.log(`walking: ${at[10].count} / ${at[20].count} plants, r90 ${at[20].radius.toFixed(0)} mm, a tenth after ` +
     `${tenth} s, ${at[35].count} left after 15 s, ${at[40].count} after 20 s, worst relative imbalance ` +
     `${worst.toExponential(1)}`);
-  for (const [t, count, area] of [[10, 653, 6971], [20, 698, 7629]]) {
+  for (const [t, count, area] of [[10, 736, 5381], [20, 966, 8189]]) {
     within(at[t].count, count, `plants at ${t} s`);
     within(at[t].area, area, `leaf area at ${t} s`);
   }
-  within(at[20].radius, 1295, 'r90 in mm');
-  assert.ok(Math.abs(tenth - 8) <= 1, `a tenth of the leaf area after ${tenth} s`);
+  within(at[20].radius, 1550, 'r90 in mm');
+  assert.ok(Math.abs(tenth - 9) <= 1, `a tenth of the leaf area after ${tenth} s`);
   assert.ok(at[40].count <= 0.01 * at[20].count, `${at[40].count} plants left 20 s after the lift`);
   assert.equal(state.count, 0);
   assert.equal(state.plants.plant.length, 0);
@@ -166,7 +168,7 @@ test('a lone plant buys roots, and with a single unit stays at half the size, in
 
 test('a lone plant whose every seed leaves the scene pays for them with its size, in both presets', async () => {
   const { hasRipeSeed, releaseSeed } = await loadSim();
-  for (const [preset, seconds, size] of [['standing', 50, 13.8], ['walking', 25, 15.1]]) {
+  for (const [preset, seconds, size] of [['standing', 50, 11.9], ['walking', 25, 14.2]]) {
     let released = 0;
     const each = ({ plants: { plant } }) => {
       if (!hasRipeSeed(plant[0])) return;
@@ -181,10 +183,10 @@ test('a lone plant whose every seed leaves the scene pays for them with its size
   }
 });
 
-test('a single plant fills a square metre with its own seeds, of about 11.5 full-size leaves each', async () => {
+test('a single plant fills a square metre with its own seeds, of about 9.6 full-size leaves each', async () => {
   const { sow } = await loadSim();
   const metre = { x: [-500, 500], y: [-500, 500], z: [0, 2500] };
-  for (const [preset, seconds, size, count] of [['standing', 50, 11.6, 120], ['walking', 25, 11.5, 112]]) {
+  for (const [preset, seconds, size, count] of [['standing', 110, 9.6, 98], ['walking', 25, 9.6, 105]]) {
     const grown = await sownAlone(preset, seconds, { arena: metre, each: sow });
     console.log(`${preset}: ${grown.count.toFixed(0)} plants of ${grown.size.toFixed(1)} full-size leaves from one`);
     within(grown.size, size, `${preset}: living area`);
@@ -192,17 +194,20 @@ test('a single plant fills a square metre with its own seeds, of about 11.5 full
   }
 });
 
-test('crowded plants reach about 11.5 full-size leaves, stop and hold a ripe seed, in both presets', async () => {
+test('crowded plants reach their size, stop and keep no seed past its try, in both presets', async () => {
   const sim = await loadSim();
-  for (const [preset, seconds, size] of [['standing', 50, 12.0], ['walking', 25, 11.5]]) {
+  for (const [preset, seconds, size] of [['standing', 50, 9.3], ['walking', 25, 9.5]]) {
     const params = await presetWith(preset, {});
     const species = sim.createGrass(params.grass);
     const { state, scratch } = sim.resetState(params, PATCH);
     const steps = Math.round(seconds / params.dt);
     let threeQuarters = 0;
+    let sent = 0;
     for (let k = 1; k <= steps; k++) {
+      const seeding = state.plants.plant.filter(({ seed }) => seed !== null);
       state.grid.density.fill(params.water_cap);
       sim.step(state, null, params, [species], scratch);
+      sent += seeding.filter(({ seed, dead }) => seed === null && !dead).length;
       if (k === Math.round(0.75 * steps)) threeQuarters = meanSize(sim, state, 500);
     }
     const last = meanSize(sim, state, 500);
@@ -210,11 +215,25 @@ test('crowded plants reach about 11.5 full-size leaves, stop and hold a ripe see
       `${threeQuarters.toFixed(1)} after three quarters`);
     within(last, size, `${preset}: living area`);
     assert.ok(Math.abs(last / threeQuarters - 1) < 0.05, `${preset}: from ${threeQuarters} to ${last}`);
-    // They find no room for it, and their stores stay below the cap while it waits.
+    // They find no room for their seeds, which are lost.
     const { plant } = state.plants;
-    const waiting = plant.filter((each) => sim.hasRipeSeed(each)).length;
-    assert.ok(waiting > 0.85 * plant.length, `${preset}: ${waiting} of ${plant.length} hold a ripe seed`);
+    assert.equal(plant.filter((each) => sim.hasRipeSeed(each)).length, 0, `${preset}: ripe seeds`);
+    assert.ok(sent > 10 * plant.length, `${preset}: ${sent} seeds sent out by ${plant.length} plants`);
     const most = Math.max(...plant.map((each) => each.energy));
     assert.ok(most <= species.energy.store_max + 1e-9, `${preset}: a store of ${most}`);
+  }
+});
+
+test('with half of the automatic seeds flowers, about half of the plants are, in both presets', async () => {
+  const sim = await loadSim();
+  for (const [preset, seconds, footAt] of [
+    ['standing', 30, still],
+    ['walking', 20, (t) => ({ x: 2200 * Math.sin(0.35 * t), y: 2200 * Math.sin(0.5 * t), z: 60 })],
+  ]) {
+    const { count, plants } = await run(await presetWith(preset, { flower_share: 0.5 }), ARENA, seconds, footAt);
+    const kinds = Array.from(plants.kind.subarray(0, count)).filter((_, i) => !plants.plant[i].dead);
+    const share = kinds.filter((kind) => kind === sim.KINDS.stock).length / kinds.length;
+    console.log(`${preset}: ${(100 * share).toFixed(1)}% of ${kinds.length} plants are flowers`);
+    assert.ok(kinds.length > 1000 && Math.abs(share - 0.5) < 0.07, `${preset}: ${share} of ${kinds.length}`);
   }
 });

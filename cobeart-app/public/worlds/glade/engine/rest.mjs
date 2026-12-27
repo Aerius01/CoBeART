@@ -218,8 +218,9 @@ const keepsAll = (plant, species, dt) =>
  * seed, light, prices and root gain are as its last full decision found them. Changes nothing but what the memo notes
  * of the light.
  * A plant with the need to reproduce rests at any store, as it may spend for ever on seeds what it could fill it with:
- * its leaves make at least the upkeep and seeds leave the upkeep of the next `horizon_s`, so that nothing in it can go
- * short, and once the store moves enough to matter to what it would build, the price of energy has moved.
+ * its leaves make at least the upkeep and seeds leave that of the next `reserve_s`, so that nothing in it can go short.
+ * Seeds are paid before new organs, but it rests only where none was worth paying, whatever the store then held, and
+ * once the store moves enough to matter to what it would build, the price of energy has moved.
  * @param {Plant} plant
  * @param {Species} species
  * @param {Surroundings} around

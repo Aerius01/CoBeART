@@ -19,9 +19,9 @@ const load = async () => ({
   ...await import('../public/worlds/glade/dev/plant-view.mjs'),
 });
 
-async function setUp(count, seed = 1) {
+async function setUp(count, seed = 1, values = {}) {
   const m = await load();
-  const species = m.createGrass(m.grassDefaults());
+  const species = m.createGrass({ ...m.grassDefaults(), ...values });
   const row = m.createRow(species, { seed, count });
   const run = (seconds, supply = 1, autoRestart = false, dt = 1 / 60) => {
     for (let i = 0; i < Math.round(seconds / dt); i++) {
@@ -88,10 +88,10 @@ test('the readout gives size, stores and flows, and whether the plant grows', as
   const seedless = await presetRow('standing', { seed_worth: 0 });
   for (let i = 0; i < 300; i++) seedless.step();
   assert.equal(seedless.m.readout(seedless.row, seedless.species, 0).status, 'waiting');
-  assert.ok(r.size > 12 && r.size < 19 && r.shoots > 1, `${r.size} in ${r.shoots} shoots`);
+  assert.ok(r.size > 9 && r.size < 15 && r.shoots > 1, `${r.size} in ${r.shoots} shoots`);
   assert.deepEqual([r.waterMax, r.energyMax], [0.1, 20]);
-  // It asks for the water of full photosynthesis, which a full store then does not use.
-  assert.ok(r.water > 0.09 && r.water < 0.12 && r.energy > 18 && r.energy < 21, `${r.water}, ${r.energy}`);
+  // Its seeds take all it stores.
+  assert.ok(r.water > 0.09 && r.water < 0.12 && r.energy >= 0 && r.energy < 10, `${r.water}, ${r.energy}`);
   const most = m.uptakeOf(species, row.plants[0].plant.units);
   assert.ok(r.takenPerS > 0 && r.takenPerS <= most + 1e-9 && r.madePerS >= 0, `${r.takenPerS}, ${r.madePerS}`);
 });
@@ -228,8 +228,9 @@ test('a plant sown under shade gets it too, and dead plants leave only the shade
 });
 
 test('a heavily shaded watered plant stops growing', async () => {
-  const open = await setUp(1);
-  const shaded = await setUp(1);
+  // With seeds a shaded seedling spends its store on one instead, and starves.
+  const open = await setUp(1, 1, { seed_worth: 0 });
+  const shaded = await setUp(1, 1, { seed_worth: 0 });
   shaded.m.setShade(shaded.row, 5);
   open.run(30);
   shaded.run(30);

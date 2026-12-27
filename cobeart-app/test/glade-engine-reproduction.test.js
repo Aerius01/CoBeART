@@ -207,20 +207,21 @@ test('of two candidates for a flower the one in more light is kept', async () =>
   }
 });
 
-test('seeds are paid only while a flower is open, no faster than flowers can make them, and never from the upkeep',
+test('seeds are paid only while a flower is open, no faster than flowers can make them, before growth, not from upkeep',
   async () => {
     const engine = await loadEngine();
     const random = seededRandom(5);
-    const seen = { paid: 0, held: 0, closed: 0, limited: 0, scarce: 0 };
+    const seen = { paid: 0, held: 0, closed: 0, limited: 0, scarce: 0, beforeGrowth: 0, belowHorizon: 0 };
     for (let life = 0; life < 40; life++) {
       const species = life % 2 ? randomSettings(random) : stemmedSettings(random);
-      const { reproduction: { seed_rate: rate }, decisions: { horizon_s: horizon } } = species;
+      const { reproduction: { seed_rate: rate, reserve_s: reserve }, decisions: { horizon_s: horizon } } = species;
       const plant = engine.createPlant(species, life);
       const bed = createBed(engine, species, { widens: true });
       let before = held(engine, plant);
       let [paidBefore, cost] = [0, 0];
       // By hand: the share of the next seed its flowers could have made before, one seed at most.
       let pace = 0;
+      let [store, upkeep] = [plant.energy, engine.upkeepOf(plant, species)];
       for (const result of liveThrough(engine, plant, species, bed)) {
         const what = `life ${life} at ${plant.time}`;
         checkBooks(engine, plant, before, result, result.water, what);
@@ -234,7 +235,13 @@ test('seeds are paid only while a flower is open, no faster than flowers can mak
           const dt = plant.time - before.time;
           assert.ok(open > 0, `${what}: paid without an open flower`);
           assert.ok(paid <= cost * (pace + now) * (1 + 1e-9), `${what}: ${paid} in ${dt} s`);
-          assert.ok(plant.energy >= engine.upkeepOf(plant, species) * horizon - 1e-9, `${what}: the upkeep is spent`);
+          // The store when it paid, before it built anything, where nothing came back of a lost organ or project.
+          if (result.deaths + result.drops === 0) {
+            const left = store + result.energyMade - result.energyUsed - paid;
+            assert.ok(left >= upkeep * reserve - 1e-9, `${what}: the upkeep is spent`);
+            if (left < 0.9 * upkeep * horizon) seen.belowHorizon++;
+          }
+          if (plant.energy < 0.9 * upkeep * reserve) seen.beforeGrowth++;
           seen.paid++;
           if (paid > 0.999 * cost * now) seen.limited++;
           pace = Math.min(1, pace + now - paid / cost);
@@ -247,9 +254,11 @@ test('seeds are paid only while a flower is open, no faster than flowers can mak
         if (engine.hasRipeSeed(plant)) engine.releaseSeed(plant);
         paidBefore = engine.paidForSeed(plant);
         before = { ...held(engine, plant), time: plant.time };
+        [store, upkeep] = [plant.energy, engine.upkeepOf(plant, species)];
       }
     }
     assert.ok(seen.paid > 500 && seen.limited > 100 && seen.scarce > 20, JSON.stringify(seen));
+    assert.ok(seen.beforeGrowth > 50 && seen.belowHorizon > 50, JSON.stringify(seen));
   });
 
 test('flowers that could make many seeds at once save up the pace of at most one', async () => {
@@ -370,30 +379,31 @@ test('a resting plant whose leaves make all they can uses the water of just that
   assert.ok(rested > 20 && off === rested, `${rested} turns, in ${off} the mean differs`);
 });
 
-test('a plant that paid for seeds and then loses all its light does not fall short of its upkeep for the horizon',
+test('a plant that paid for seeds and then loses all its light does not fall short of its upkeep for the reserve',
   async () => {
     const engine = await loadEngine();
     let checked = 0;
     for (const seed of SEEDS) {
-      const species = makeStemmed({ seedEnergy: 0.75 });
+      const species = makeStemmed({ seedEnergy: 0.75 }, {}, {}, { reserve_s: 2 });
+      const { reserve_s: reserve } = species.reproduction;
       const plant = engine.createPlant(species, seed);
       const bed = createBed(engine, species, { widens: true });
       let paid = 0;
+      // Until a turn in which it pays all it can spare and builds nothing.
+      const paidAll = () => paid > 0 && Math.abs(plant.energy - engine.upkeepOf(plant, species) * reserve) < 1e-9;
       for (let k = 0; k < 240; k++) {
         const before = engine.paidForSeed(plant);
         // Hardly more than the upkeep it keeps, once it has made energy in this turn.
-        const kept = engine.upkeepOf(plant, species) * species.decisions.horizon_s;
+        const kept = engine.upkeepOf(plant, species) * reserve;
         if (k > 60) plant.energy = Math.max(0, Math.min(plant.energy, kept + 0.1 - plant.income * DT));
         feed(engine, plant, species, bed);
         paid = engine.paidForSeed(plant) - before;
         if (engine.hasRipeSeed(plant)) engine.releaseSeed(plant);
-        if (k > 60 && paid > 0 && engine.spareForSeeds(plant, species) === 0) break;
+        if (k > 60 && paidAll()) break;
       }
-      if (paid === 0 || engine.spareForSeeds(plant, species) > 0) continue;
+      if (!paidAll()) continue;
       setRoof(engine, bed, true);
-      const upkeep = engine.upkeepOf(plant, species);
-      assert.ok(plant.energy >= upkeep * species.decisions.horizon_s - 1e-9);
-      for (let t = 0; t < species.decisions.horizon_s - DT; t += DT) {
+      for (let t = 0; t < reserve - DT; t += DT) {
         const result = feed(engine, plant, species, bed);
         assert.equal(result.energyMade, 0);
         assert.equal(result.deaths, 0, `seed ${seed}: an organ starved after ${t} s`);

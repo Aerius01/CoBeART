@@ -254,6 +254,7 @@ export const DROPPED_LAST = 3;
  * @property {number} offset
  * @property {number} least from 0 to 1
  * @property {number} seed_rate most seeds per s an open flower of size 1 can make
+ * @property {number} reserve_s s of its upkeep a plant keeps back from its seeds (GF50)
  * @property {number} memory_s s over which prices are smoothed into usual ones (GF34)
  */
 
@@ -297,7 +298,8 @@ const SHAPE = {
   seedling: { water: atLeast0, energy: atLeast0, leaf_area: positive, stem_size: positive },
   seeds: { worth: atLeast0, range_mm: atLeast0 },
   reproduction: {
-    wish: positive, steepness: positive, offset: atLeast0, least: share, seed_rate: positive, memory_s: positive,
+    wish: positive, steepness: positive, offset: atLeast0, least: share, seed_rate: positive, reserve_s: atLeast0,
+    memory_s: positive,
   },
   decisions: {
     rates: { base: positive, hunger: atLeast0 },

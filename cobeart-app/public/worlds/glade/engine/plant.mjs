@@ -337,9 +337,9 @@ function live(plant, species, around, dt, books) {
     if (plant.dead) return;
     worthy = valueProjects(plant, species, around, prices);
   }
-  if (worthy) buildOrgans(plant, invest(plant, dt), books);
   if (byWorth) paySeed(plant, species, openFlowerSize(plant, species), upkeepOf(plant, species), dt);
-  // Nothing built or paid but a seed. A resting plant with the need to reproduce pays for seeds too, and what it has
+  if (worthy) buildOrgans(plant, invest(plant, dt), books);
+  // Nothing was worth paying but a seed. A resting plant with the need to reproduce pays for seeds too, and what it has
   // lost goes on fading, but a bare stem piece is only waiting to be dropped. Any other must have lost nothing lately.
   const keeps = byWorth ? dropRoom > 0 && barePieces(plant).length === 0 : !plant.restless;
   if (!worthy && plant.settled && keeps) {

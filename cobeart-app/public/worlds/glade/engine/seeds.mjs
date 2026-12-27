@@ -1,7 +1,7 @@
 // A plant's own seeds (GM15, GM32): a project of the plant itself that pays for all its seedling holds. Once paid the
 // seed is ripe: it waits on the plant, takes no more, and keeps the next one from opening until releaseSeed takes it.
 // Where it lands is the simulation's business. The seeds of a species with `reproduction` need an open flower and are
-// paid from what the plant can spare (GF9, GF37), those of the others by their worth. Pure module apart from the plant
+// paid from what the plant can spare (GF9, GF50), those of the others by their worth. Pure module apart from the plant
 // it changes.
 
 import { upkeepOf } from './needs.mjs';
@@ -48,10 +48,10 @@ export function openFlowerSize({ clock, index: { flowers } }, species) {
  * @param {Plant} plant
  * @param {Species} species with `reproduction`
  * @param {number} [upkeep] the plant's, energy per s
- * @returns {number} energy it can spend on seeds: what its store holds beyond its own upkeep for `horizon_s` (GF37)
+ * @returns {number} energy it can spend on seeds: what its store holds beyond its own upkeep for `reserve_s` (GF50)
  */
 export const spareForSeeds = (plant, species, upkeep = upkeepOf(plant, species)) =>
-  Math.max(0, plant.energy - upkeep * species.decisions.horizon_s);
+  Math.max(0, plant.energy - upkeep * species.reproduction.reserve_s);
 
 /**
  * Opens a seed if the plant has none, unless seeds are worth nothing or need an open flower that it lacks. Its cost is

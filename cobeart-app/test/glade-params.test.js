@@ -215,7 +215,8 @@ test('seeding: 30 grass values, one seed worth and range, and fewer automatic se
   const { PRESETS } = await loadParams();
   for (const [name, rate] of [['walking', 400], ['standing', 15]]) {
     const { lambda_max: lambda, grass } = PRESETS[name];
-    assert.deepEqual([lambda, grass.seed_worth, grass.seed_range_mm], [rate, 3.6, 1200], name);
+    assert.deepEqual([lambda, grass.seed_worth, grass.seed_range_mm], [rate, 11.6, 1200], name);
+    assert.equal(grass.seed_store, 10, name);
     assert.equal(Object.keys(grass).length, 30, name);
   }
 });

@@ -97,6 +97,8 @@ test('reproduction, flowers, stems and the worth of seeds must fit each other', 
       (s) => { s.reproduction[key] = 0; }, new RegExp(`reproduction\\.${key} is 0; `)]),
     [(s) => { s.reproduction.offset = -1; }, /reproduction\.offset is -1; /],
     [(s) => { s.reproduction.least = 1.1; }, /reproduction\.least is 1\.1; /],
+    [(s) => { s.reproduction.reserve_s = -1; }, /reproduction\.reserve_s is -1; /],
+    [(s) => { delete s.reproduction.reserve_s; }, /reproduction\.reserve_s is missing/],
     [(s) => { delete s.reproduction.memory_s; }, /reproduction\.memory_s is missing/],
     [(s) => { s.reproduction.seen = 1; }, /reproduction\.seen/],
   ];

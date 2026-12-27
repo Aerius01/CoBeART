@@ -131,6 +131,24 @@ export function stalkEnd(base, { azimuth, splay, stalk_m: length }, out) {
 }
 
 /**
+ * How wide a flower is shown at every twentieth of its opening, over its open width (GF53): the radius of each stage of
+ * the bake (dev/organ/flower_mesh.py), with the bud swelling to its size at first.
+ */
+const OPENING_WIDTHS = Object.freeze([0, 0.031, 0.08, 0.093, 0.101, 0.109, 0.113, 0.12, 0.128, 0.13, 0.149, 0.21, 0.299,
+  0.409, 0.546, 0.714, 0.845, 0.913, 0.954, 0.987, 1]);
+
+/**
+ * @param {number} opened share of the opening that has passed, from 0; above 1 it is open
+ * @returns {number} the width it shows over that of the open flower
+ */
+export function openingWidth(opened) {
+  const at = opened * (OPENING_WIDTHS.length - 1);
+  const stage = Math.floor(at);
+  if (stage >= OPENING_WIDTHS.length - 1) return 1;
+  return OPENING_WIDTHS[stage] + (at - stage) * (OPENING_WIDTHS[stage + 1] - OPENING_WIDTHS[stage]);
+}
+
+/**
  * Writes the points of a flower into `out` as bladePoints does: one per quarter of its disc, with the quarter's area.
  * The disc lies level at the end of the stalk, however the flower is tilted (GF33).
  * @param {readonly number[]} base x, y, z in m where the flower grows, plant coordinates
@@ -141,7 +159,7 @@ export function stalkEnd(base, { azimuth, splay, stalk_m: length }, out) {
  */
 export function flowerPoints(base, flower, organ, age, out) {
   const { size, turn } = flower;
-  const radius = organ.radius_m * Math.sqrt(size) * smoothstep(age / organ.opening_age);
+  const radius = organ.radius_m * Math.sqrt(size) * openingWidth(age / organ.opening_age);
   stalkEnd(base, flower, out);
   const x = out[0];
   const y = out[1];

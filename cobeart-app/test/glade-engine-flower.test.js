@@ -1,6 +1,8 @@
 // Flowers beside leaves, and places with several options, in public/worlds/glade/engine/.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const {
   DT, L, FLOWER, SEEDLESS, loadEngine, addFlower, fixedSpecies, leafSymbol, flowerSymbol,
   shootSymbol, createBed, setRoof, coverOrgan, isBare, step, feed, run, optionsOf, checkSlots, close, held, checkBooks,
@@ -299,9 +301,9 @@ test('a plant with flowers and unpaid options rests only where a full decision w
   const engine = await loadEngine();
   const seen = compareRest(engine, seededRandom(5), 40, () => () => ({ shade: 0, share: 1 }));
   assert.ok(seen.withOptions > 300 && seen.plants >= 5, `too few such turns: ${JSON.stringify(seen)}`);
-  // The gate lets prices move by 2%. In one life a leaf at 0.99 passes 1 that way, while the plant's water rises.
+  // The gate lets prices move by 2%. Now and then a leaf at 0.99 passes 1 that way and stays there for the whole time.
   assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
-  assert.ok(seen.dropped === 0 && seen.paid <= 0.01 * seen.rested && seen.bestRatio < 1.03, JSON.stringify(seen));
+  assert.ok(seen.dropped === 0 && seen.paidLives <= 2 && seen.bestRatio < 1.03, JSON.stringify(seen));
 });
 
 test('where light and ground drift, a resting plant misses only what the tolerances of the gate allow', async () => {
@@ -356,3 +358,27 @@ test('a resting plant uses the water and upkeep of its flowers, and decides when
     close(result.energyUsed, (0.07 * leafArea + 0.15 * flowerSize) * DT, 'energy');
     assert.equal(turn(enough() - 0.1 * flowerNeed).decided, true);
   });
+
+test('an opening flower is as wide in the light map as the bake shows it, and shades by that disc', async () => {
+  const engine = await loadEngine();
+  const { decodeBlock, parseVat } = await import('../public/worlds/glade/render/vat.mjs');
+  const bytes = readFileSync(path.join(__dirname, '../public/worlds/glade/assets/organs/stock_flower.vat.glb'));
+  const vat = parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+  const positions = decodeBlock(vat.blocks.get('position'));
+  const stages = vat.speciesParams.opening_stages;
+  assert.equal(stages, 20);
+  const smoothstep = (x) => Math.min(1, x) ** 2 * (3 - 2 * Math.min(1, x));
+  for (let stage = 0; stage <= stages; stage++) {
+    const at = Array.from({ length: vat.vertexCount }, (_, v) => 3 * (stage * vat.vertexCount + v));
+    const radius = Math.max(...at.map((o) => Math.hypot(positions[o], positions[o + 1])));
+    const opened = stage / stages;
+    // BUD_SWELLS of render/organ/flower-shader.mjs: the newborn bud swells to its size.
+    close(engine.openingWidth(opened), radius * smoothstep(opened / 0.12), `width at ${opened}`, 2e-3);
+  }
+  close(engine.openingWidth(0.475), (engine.openingWidth(0.45) + engine.openingWidth(0.5)) / 2, 'between stages');
+  assert.equal(engine.openingWidth(7), 1);
+  const points = new Float64Array(16);
+  engine.flowerPoints([0, 0, 0], { size: 1, azimuth: 0, splay: 0, turn: 0, stalk_m: 0 }, FLOWER,
+    0.45 * FLOWER.opening_age, points);
+  close(points[3], Math.PI * (0.13 * FLOWER.radius_m) ** 2 / 4, 'a quarter of the bud\'s disc');
+});

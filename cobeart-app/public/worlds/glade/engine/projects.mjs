@@ -424,10 +424,11 @@ export function invest(plant, dt) {
 
 /**
  * Pays the seed of a species with `reproduction`, which needs no return, as the worth of the open flowers counts on it
- * (GF9): as fast as these can make seeds, and from what the plant can spare. This comes last in a decision, once all
- * that is worth its price has been paid and built, so that a seed takes nothing from a leaf or flower and leaves the
- * upkeep of what the plant has then. A plant holds one seed at a time, so it finishes at most one per turn; the pace
- * its flowers had left when that was paid counts for the next one, up to a whole seed.
+ * (GF9): as fast as these can make seeds, and from what the plant can spare. This comes before `invest` (GF50): a
+ * growing plant spends all it has on new organs, and would make no seeds until it is full-grown. The upkeep of the turn
+ * is paid already, and that of the next `reserve_s` stays, so a seed never leaves the plant short of it. A plant holds
+ * one seed at a time, so it finishes at most one per turn; the pace its flowers had left when that was paid counts for
+ * the next one, up to a whole seed.
  * @param {Plant} plant changed in place
  * @param {Species} species with `reproduction`
  * @param {number} open openFlowerSize of the plant

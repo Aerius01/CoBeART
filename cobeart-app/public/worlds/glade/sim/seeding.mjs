@@ -2,7 +2,6 @@
 // (BRIEF.md section 4). Operators change the state they are handed in place.
 import { createPlant } from '../engine/plant.mjs';
 import { hasRipeSeed, leastPaid, paidForSeed, releaseSeed } from '../engine/seeds.mjs';
-import { reproduces } from '../engine/species.mjs';
 import { KINDS } from '../species/index.mjs';
 import { dueGroup, engineInterval } from './plants.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
@@ -195,10 +194,9 @@ function takeRoot(state, speciesList, kind, cell, px, py, paid) {
  * The plants' own seeds (GM15, GM33): each plant that took its engine step in this simulation step and holds a ripe
  * seed tries one place, uniform over the disc of `seeds.range_mm` around it, in slot order. The two draws of a try come
  * from the state's stream. A seed that lands in the arena and finds room leaves its parent, whose payment the seedling
- * holds in full (GM32), and grows into a plant of its parent's species. At any other try the seed stays and nothing is
- * lost, unless the species has `reproduction`: its plants send their seeds out blindly, and such a seed is lost with
- * its energy (GF10). A seed whose energy no longer pays for a seedling, as the species has become dearer since its
- * first payment, is lost the same way without a try.
+ * holds in full (GM32), and grows into a plant of its parent's species. Plants send their seeds out blindly: at any
+ * other try the seed is lost with its energy (GF10, GF51). A seed whose energy no longer pays for a seedling, as the
+ * species has become dearer since its first payment, is lost the same way without a try.
  * Follows `feed`. Writes `state` and `scratch`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
@@ -235,7 +233,7 @@ export function sow(state, params, speciesList, scratch) {
     const cell = isInside ? cellOf(grid, px, py) : -1;
     if (isInside && hasRoom(state, params, species, scratch, cell, px, py)) {
       takeRoot(state, speciesList, kind, cell, px, py, releaseSeed(parent));
-    } else if (reproduces(species)) {
+    } else {
       energyLost += releaseSeed(parent);
     }
   }

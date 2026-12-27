@@ -164,7 +164,9 @@ test('h = 25 and h = 50 give matching ground water and plant count (G20)', async
 
 test('resting plants keep both books through live changes of values and presets', async () => {
   const sim = await loadSim();
-  const params = await presetWith('standing', {});
+  const standing = await presetWith('standing', {});
+  // Without seeds: grass that sows blindly always has a seed to pay for, and never rests.
+  const params = { ...standing, grass: { ...standing.grass, seed_worth: 0 } };
   const { createGrass } = await import('../public/worlds/glade/species/grass.mjs');
   const { state, scratch } = sim.resetState(params, PATCH);
   const book = follow(sim, state);

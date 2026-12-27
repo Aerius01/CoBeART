@@ -17,13 +17,13 @@ import { M_PER_MM, checkValues, defaultsOf, group, presetsOf, rad, spread } from
  *   wilt_water_s: number, leaf_income: number, leaf_upkeep: number, flower_cost: number, flower_upkeep: number,
  *   stem_cost: number, stem_start: number, spike_share: number, stem_upkeep: number, energy_cap: number,
  *   seed_store: number, wilt_energy_s: number, wish: number, need_steepness: number,
- *   need_offset: number, need_min: number, seed_rate: number, seed_range_mm: number, rate_base: number,
- *   rate_hunger: number, horizon_s: number, memory_s: number, water_value_min: number, energy_value_min: number,
- *   water_scarcity: number, energy_scarcity: number, recover_share: number, candidates: number,
- *   phyllochron_s: number, fade_s: number, shoot_lean_deg: number, leaf_mm: number, tuft_leaves: number,
- *   stem_mm: number, stem_lean_deg: number, righting: number, carry_ref: number, flower_place: number,
- *   spike_mm: number, flower_mm: number, stalk_mm: number, stalk_lean_deg: number, flower_tilt_deg: number,
- *   opening_age: number, colour_age: number
+ *   need_offset: number, need_min: number, seed_rate: number, seed_reserve_s: number, seed_range_mm: number,
+ *   rate_base: number, rate_hunger: number, horizon_s: number, memory_s: number, water_value_min: number,
+ *   energy_value_min: number, water_scarcity: number, energy_scarcity: number, recover_share: number,
+ *   candidates: number, phyllochron_s: number, fade_s: number, shoot_lean_deg: number, leaf_mm: number,
+ *   tuft_leaves: number, stem_mm: number, stem_lean_deg: number, righting: number, carry_ref: number,
+ *   flower_place: number, spike_mm: number, flower_mm: number, stalk_mm: number, stalk_lean_deg: number,
+ *   flower_tilt_deg: number, opening_age: number, colour_age: number
  * }} StockValues  one number per STOCK_VALUES entry, keyed by `key`
  */
 
@@ -66,20 +66,21 @@ export const STOCK_VALUES = Object.freeze([
     ['wilt_energy_s', 20, 1, 100, 1, 's', 'time an organ without energy takes to die'],
   ),
   ...group('reproduction',
-    ['wish', 0.95, 0.01, 20, 0.01, 'seeds/s', 'seeds a plant wishes for per full-size leaf of living area; more ' +
+    ['wish', 1.9, 0.01, 20, 0.01, 'seeds/s', 'seeds a plant wishes for per full-size leaf of living area; more ' +
       'gives more flowers per leaf'],
     ['need_steepness', 8, 0.5, 30, 0.5, '', 'how suddenly the need for a further flower falls once the wish is met'],
     ['need_offset', 5, 0, 20, 0.5, '', 'how much of the wish must be met before the need falls: about offset over ' +
       'steepness of it'],
     ['need_min', 0, 0, 1, 0.01, 'fraction', 'need for a further flower that is always left'],
-    ['seed_rate', 0.05, 0.005, 5, 0.005, 'seeds/s', 'most seeds an open flower makes'],
+    ['seed_rate', 0.1, 0.005, 5, 0.005, 'seeds/s', 'most seeds an open flower makes'],
+    ['seed_reserve_s', 0.3, 0, 20, 0.1, 's', 'upkeep a plant keeps back from its seeds, which it pays before new ' +
+      'organs; more lets it grow first and seed later'],
     ['seed_range_mm', 1200, 100, 6000, 50, 'mm', 'how far from its plant a seed can land'],
   ),
   ...group('decisions',
     ['rate_base', 0.18, 0.01, 3, 0.01, '1/s', 'how little a plant cares for later yields; more keeps plants smaller'],
     ['rate_hunger', 0.1, 0, 2, 0.01, '1/s', 'how much more impatient a shortage makes a plant'],
-    ['horizon_s', 3, 0.2, 20, 0.1, 's', 'how far ahead a plant looks when it judges its stores, and the upkeep it ' +
-      'keeps back from its seeds'],
+    ['horizon_s', 3, 0.2, 20, 0.1, 's', 'how far ahead a plant looks when it judges its stores'],
     ['memory_s', 30, 0.5, 60, 0.5, 's', 'time over which prices are smoothed into the usual ones, by which a plant ' +
       'judges what to keep'],
     ['water_value_min', 0.02, 0, 1, 0.01, '', 'worth of water when there is plenty'],
@@ -333,7 +334,7 @@ export function createStock(values) {
     seeds: { range_mm: v.seed_range_mm },
     reproduction: {
       wish: v.wish, steepness: v.need_steepness, offset: v.need_offset, least: v.need_min, seed_rate: v.seed_rate,
-      memory_s: v.memory_s,
+      reserve_s: v.seed_reserve_s, memory_s: v.memory_s,
     },
     decisions: {
       rates: { base: v.rate_base, hunger: v.rate_hunger },

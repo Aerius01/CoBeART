@@ -113,7 +113,7 @@ function makeSpecies(values = {}) {
 const FLOWER = {
   cost: 4, flows: { water: 0.004, upkeep: 0.15 }, fade_s: 0.7, radius_m: 0.02, opening_age: 1.5, colour_age: 40,
 };
-const REPRODUCTION = { wish: 0.06, steepness: 8, offset: 5, least: 0, seed_rate: 0.1, memory_s: 15 };
+const REPRODUCTION = { wish: 0.06, steepness: 8, offset: 5, least: 0, seed_rate: 0.1, reserve_s: 0.3, memory_s: 15 };
 /** Flowers that make next to no seeds, so that none is paid for and the need for more of them stays 1. */
 const SEEDLESS = { seed_rate: 1e-15 };
 const STEM = { cost: 0.5, flows: { water: 0.001, upkeep: 0.01 }, fade_s: 0.5, elongation_age: 2 };

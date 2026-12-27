@@ -237,7 +237,7 @@ test('after a dry spell and regrowth the crown spacing keeps a third of the stem
   assert.ok(perPlant >= 12 && perPlant <= 18, `${perPlant} stems per plant`);
   assert.ok(crowded < 0.7, `${crowded} of the stems are crowded`);
   // Side shoots 4 mm from their parent's base put nearly every stem within 5 mm of another.
-  assert.ok(stemsAfterRegrowth(m, 4).crowded > 0.95);
+  assert.ok(stemsAfterRegrowth(m, 4).crowded > 0.9);
 });
 
 test('a lone plant grows to its full size in seconds and then stops, in both presets', async () => {

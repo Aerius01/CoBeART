@@ -8,7 +8,7 @@ const {
   decidedIn, forgetRest,
 } = require('./helpers/glade-engine-species.js');
 const {
-  makeStemmed, stemmedSettings, standsOf, centreOf, noteSheaths, checkBlades, compareRest, smoothstep,
+  makeStemmed, stemmedSettings, standsOf, centreOf, noteSheaths, checkBlades, compareRest,
   flowerWorthByHand, litByHand,
 } = require('./helpers/glade-engine-lives.js');
 const { posedLeaves, referenceLeaves } = require('./helpers/glade-leaf-records.js');
@@ -347,7 +347,7 @@ test('a flower shades by its drawn disc, and the leaf below catches less by the 
     for (let k = 0; k < 12; k++) {
       engine.refreshLight(plant, species, bed);
       const at = plant.flowers[0].slot * engine.BLADE_STRIDE;
-      const open = smoothstep((plant.clock - plant.flowers[0].birth) / FLOWER.opening_age);
+      const open = engine.openingWidth((plant.clock - plant.flowers[0].birth) / FLOWER.opening_age);
       const area = Math.PI * (radius * open) ** 2;
       close(engine.bladeArea(plant.blades, at) / 100, area, `area of size ${size}`, 0.01 * area + 0.02);
       assert.ok([...plant.blades.subarray(leaf, leaf + 8)].every((n, i) => n === alone[i]));
@@ -1187,7 +1187,7 @@ test('a plant that grows stems rests only where a full decision would do nothing
 
 test('where light and ground drift, a resting plant with stems misses only what the gate allows', async () => {
   const engine = await loadEngine();
-  const seen = compareRest(engine, seededRandom(9), 30, (draw) => {
+  const seen = compareRest(engine, seededRandom(9), 50, (draw) => {
     let [shade, share] = [0, 1];
     return () => {
       const move = (small, large) => (draw() < 0.05 ? large : small) * (draw() - 0.5);

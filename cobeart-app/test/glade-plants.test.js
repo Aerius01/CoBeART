@@ -337,7 +337,8 @@ test('on a trickle that pays one plant, the one whose turn follows the longer wa
 /** Two plants that share their cells, on a trickle too small for both and then on nothing. */
 test('plants that share scarce ground never take more than is there, and both books close after every step',
   async () => {
-    const t = await setup();
+    // Without seeds, which take the energy a young plant would grow with.
+    const t = await setup({ grass: { seed_worth: 0 } });
     const { state, sim } = t;
     for (let k = 0; k < 2; k++) t.add(240, 260, { seed: 5 });
     grow(t, 3);
@@ -658,7 +659,8 @@ test('a new plant is paid for by its cell with grass.seed_water and starts with 
   near(before - sim.totalWater(state.grid), 0.03 * state.count, 'ground paid', 1e-9);
   near(sim.totalPlantWater(state), 0.03 * state.count, 'plants hold it', 1e-12);
   const firstLeaf = sim.livingSize(state.plants.plant[0]);
-  near(sim.totalPlantEnergy(state), (3 + firstLeaf) * state.count, 'first leaf, first root unit and store', 1e-9);
+  near(sim.totalPlantEnergy(state), (params.grass.seed_store + 1 + firstLeaf) * state.count,
+    'first leaf, first root unit and store', 1e-9);
   const pool = state.plants;
   assert.equal(pool.plant.length, state.count);
   for (let i = 0; i < state.count; i++) assert.deepEqual([pool.owed[i], pool.foundUnits[i]], [0, 0]);
@@ -821,17 +823,19 @@ test('spawn sees a plant that sow rooted in the same step, also in an index alre
   const { sim, params, state, species, seeds, add, search } = await indexed();
   add(25, 25);
   search();
-  // One seed for the first plant, which may land anywhere but on its parent.
+  // The first plant gets a seed until one lands, which it may do anywhere but on its parent.
   const spacing = { ...params, min_spacing_mm: 60, dt: 1 / 6 };
   const sowing = sim.createGrass({ ...params.grass, seed_range_mm: 200 });
   const { startSeed } = await import('../public/worlds/glade/engine/seeds.mjs');
   const { PAID, SIZE, VALUE_STRIDE } = await import('../public/worlds/glade/engine/slots.mjs');
   const parent = state.plants.plant[0];
-  startSeed(parent, sowing);
-  parent.values[parent.seed.slot * VALUE_STRIDE + PAID] = parent.values[parent.seed.slot * VALUE_STRIDE + SIZE];
   state.tick = 0;
   let sown = 0;
-  for (let k = 0; k < 100 && sown === 0; k++) ({ sown } = sim.sow(state, spacing, [sowing], seeds));
+  for (let k = 0; k < 100 && sown === 0; k++) {
+    startSeed(parent, sowing);
+    parent.values[parent.seed.slot * VALUE_STRIDE + PAID] = parent.values[parent.seed.slot * VALUE_STRIDE + SIZE];
+    ({ sown } = sim.sow(state, spacing, [sowing], seeds));
+  }
   assert.equal(sown, 1);
   assert.equal(seeds.indexed, 1, 'the seedling is entered at the next search');
   const [x, y] = [state.plants.x[1], state.plants.y[1]];

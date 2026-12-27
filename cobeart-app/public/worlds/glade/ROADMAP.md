@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GF`. Scope: a first flowering species, Virginia stock, that lives by the economy of the grass and shares the meadow with it. It is the template for flowering species, as the grass is for the others. Decisions are numbered `GF1`, `GF2` and so on.
 
-**Status (2026-12-27):** Phases 1 to 3 merged. Next: Phase 4, from the head of `main`; its WPs are written at its start.
+**Status (2026-12-27):** Phases 1 to 3 merged. Phase 4 under way on `gf-4-meadow`.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour.
@@ -104,7 +104,7 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
 - **GF39 The stock's leaves are as wide as in the photo, about 14 mm at 80 mm length, in the drawing and in the light map** (the user), as flowers are (GF17). Trial at 2.5 times the width and equal income per leaf: lone plants 17 leaves, 2.9 stems, 13 flowers instead of 26, 4.2, 12. The stock is tuned back towards 4 to 5 stems and judged again at the gate.
 - **GF40 Every flower passes through a bud stage** (the user): a closed green bud grows, shows colour at its tip, then unfolds. No buds that stand for flowers to come. The time to open is a slider.
 - **GF41 Colours take their hue from the photo and are brighter where it is dark** (upper stems, calyx, shaded leaves): black is no light under the projector.
-- **GF42 A dropdown `species` in the panel picks the species of the whole meadow** and resets the glade; it starts on grass. Phase 4 replaces it.
+- **GF42 (replaced by the share slider, GF52) A dropdown `species` in the panel picks the species of the whole meadow** and resets the glade; it starts on grass. Phase 4 replaces it.
 - **GF43 Each flower drifts with age towards an end colour of its own,** between lilac and deep violet, so that an old glade stays mixed. Flowers do not die of age, so one common end colour would turn a glade violet.
 - **GF44 Wilting:** stems keep their line, dry to straw and fade; flowers hang their heads; leaves droop.
 - **GF45 Wind:** stems bend with the lean of their plant, more the higher they reach, and carry leaves and flowers; flowers also nod a little.
@@ -398,23 +398,73 @@ Interfaces settled by the orchestrator:
 
 ## Phase 4: The mixed meadow
 
-WPs are written at its start. Contents:
+At the end of this phase grass and flowers share one meadow, with a slider for the flowers' share of the automatic seeds, and neither species crowds out the other.
 
-- **Several species in one pool,** one light map and one ground. The light map has one `extinction` today, taken from the grass values. Drinking, seeds, spacing and drawing take a plant's own species.
-- **The share slider** (GF2), and the panel, presets and `D` dump with values for each species.
-- **To check:** whether one species crowds out the other, over several minutes and shares, in both modes. A share of 0 gives today's grass exactly.
-- **Speed** (GF4), with the mix that costs most. After Phase 3 the walking stock has the least room: about 5 to 6 ms of simulation and 1.4 to 2 ms of `packDueLeaves` per frame. More room has to come from the simulation step.
-- **What Phase 3 leaves ready:** `SPECIES`, `SPECIES_LOOK`, `partShape`, one plant table with tint, and one renderer per species over shared `PlantData`. **What takes a single species still:** `createPlantRenderer.draw` draws every group, so groups need a split by species; `packDueLeaves`, `writePlantTable` (one fade clock from the leaf's `fade_s`) and `createState` (one `extinction`).
-- **Renames first,** as one mechanical commit: `GrassField` and its functions, `GRASS_WIND` and `packDueLeaves` serve every species (`PlantField` is taken in `wind.mjs`).
-- **Open for the grill:** an opening flower shades more than it is drawn (at 0.45 of the opening the light map has 0.43 of the radius, the bake 0.13; equal from 0.9 on; `flowerPoints` and `stalkEnd` in `engine/blade.mjs`). Correcting it follows GF17 but changes growth, so it needs tuning.
+**Facts (2026-12-27),** from a throwaway mix of both species (`implementation/glade/mix_prototype/`, local; `node run.mjs <preset> <share> <seconds> [stay|leave] [seed]`, settings by the environment: `PRIO`, `RES`, `BLIND`, `OV`; its code is not to be copied as it stands):
+- With the values of Phase 3 the slider at 0.5 gives 43% flowering plants in walking but 10% in standing, settled within 30 s and stable from then on: in 30 s the grass makes 148,000 tries with seeds, the stock 258. A grass plant has its first seed at 4.6 s, a flowering one at 20 s.
+- The cause is not the seed rate. A plant of the stock pays for seeds last, from what its store holds beyond 3 s of upkeep (GF37), and a growing plant never holds that. Higher `seed_rate`, dearer grass seeds or blind grass seeds alone changed next to nothing.
+- Together these balance standing: seeds paid before new growth with 0.3 s of upkeep kept back, `seed_rate` and `wish` doubled (0.1 and 1.9), blind grass seeds, grass `seed_store` 10 with `seed_worth` 11.6. Share of flowering plants at 0.25, 0.5 and 0.75: 23 to 25%, 47 to 51% and 72 to 73% at 60 s; 23, 47 and 72% at 90 s. Without the blind seeds 26% at 0.5 and 30 s, without paying first 41%.
+- Walking with these rules and unchanged values: 20, 40 and 67%; with `seed_rate` 0.7 and `wish` 10 for the stock and the dear grass seeds 48% at 0.5.
+- Grass alone then spreads more slowly in standing: 2640 plants at 30 s instead of 3520, 3830 instead of 4250 at 60 s, with half the leaves at 30 s.
+- No mix measured costs more than flowers alone: walking 6.0 ms per step at 0.5, 7.4 at 0.75, 8.2 at 1.
+- Shading an opening flower by its drawn size changes the number of flowers by 1 to 3%.
 
-**For the user at the gate:** the mixed meadow in both modes.
+**Decisions (grill of Phase 4, 2026-12-27)**
+- **GF49 The species compete by their own seeds** (the user). The slider sets the flowers' share of the automatic seeds only (GF2), and the balance comes from tuning the seeding of both, not from a rule that draws the species of every seed.
+- **GF50 A flowering plant pays for seeds before new growth** and keeps back only a short upkeep, a value of its own instead of `horizon_s` (changes GF9's order and GF37's reserve). Its flowers are valued by the seeds they will make, so it has to make them while it grows.
+- **GF51 Blind seeds for the grass come now,** not in Phase 5 (GF10), and its seeds get dearer. So a share of 0 no longer gives today's grass exactly: it spreads more slowly in standing (the user agreed).
+- **GF52 The share is a value per preset, 0.3 in both at the start.** Moving it affects new plants only.
+- **GF53 An opening flower shades by its drawn size** (GF17).
+- **GF54 Speed is measured, not worked on,** unless the mix falls below 60 frames per s.
+- **GF55 The extinction of light is one value of the glade,** not of a species, as all share one light map (orchestrator).
+
+Interfaces settled by the orchestrator:
+- Done before the WPs: `pool.kind` (Uint8Array, index into `SPECIES_NAMES` of `species/index.mjs`), `MeadowField` and its functions, `PLANT_WIND`, `packDueRecords`.
+- "The species list": `readonly Species[]` in the order of `SPECIES_NAMES`, all species always present. It replaces the single `species` in `step`, `feed`, `sow`, `spawn`, `supplyOf`'s callers, `packDueRecords(field, state, speciesList, dt)`, `writePlantTable(field, plants, speciesList, intervalS, plantScale)` and `renderer.render(state, params, speciesList, field, time, options)`. Functions for one plant (`stepPlant`, `demand`, `supplyOf`, `appendPosed`) keep taking its species.
+- `appendPlant(state, speciesList, kind, x, y, seed, paid = null)`.
+- `params.flower_share`: number, 0 to 1, step 0.01, live, 0.3 in both presets. `params.extinction`: number, live, range and default of today's species value; `species.extinction` and the species' `extinction` values go. `params.species` goes (GF42).
+- Which species an automatic seed is: one draw from the state's stream after its place is drawn and before the check for room, and none at a share of 0 or 1. So with a share of 0 the streams are as today.
+
+### 4.1 Two species in one simulation (Opus, wave 1)
+
+- **Owns:** `sim/`, `params.mjs`, `panel.mjs`, `main.mjs`, `species/`, `engine/species.mjs`, `dev/plant-row.mjs`, `dev/step-bench.mjs`; tests `glade-state`, `glade-step`, `glade-seeds`, `glade-plants`, `glade-scenarios`, `glade-params`, `glade-field`, `glade-roots`, `glade-economy`, `glade-species-*`, `glade-engine-species`, `glade-engine-plant`, `glade-engine-reproduction`, `test/helpers/`
+- **Scope:** the species list and `kind` through the simulation; `flower_share` and `extinction` with panel, presets and `D`; the dropdown `species` goes. `main.mjs` keeps one list, rebuilt when a value of either species changes, with only the changed species made anew, and calls the renderer by the interfaces above; the readout always names flowers. `dev/step-bench.mjs` takes `grass`, `stock` or `mix` (share 0.5). `createStepScratch` and the map check what they checked. The grass's seeds and all values stay as they are.
+- **Expected failures until 4.2 is in:** `glade-meadow-field` and tests of `glade-plants` that call the field; name them.
+- **Must pass:** growth fingerprint `fbcf5280e89a38f9` with a share of 0 (the orchestrator adapts `growth.mjs`; the agent uses a copy adapted by itself); at a share of 1 the state after 20 s in both modes equals that of the base with `species: 'stock'`, checked by a hash of named values as in `growth.mjs`; at 0.5 the balances of water and energy hold after every step over 20 s in both modes; a test counts that over 2,000 automatic seeds the share is within 3 points of the slider; `kind` moves with its plant when older ones go (test that fails without `kind` in `TYPED_KEYS`); a value of one species changed live leaves the object of the other the same; step time of the grass at most 3% above the base (8 alternating runs); `npm test` but for the named, fitness.
+
+### 4.2 Two species in one picture (Opus, wave 1)
+
+- **Owns:** `render/`, `dev/plant.html`, `dev/organ-check.html`, `dev/organ-bench.html`; tests `glade-meadow-field`, `glade-part-records`, `glade-organ-*`, `glade-view`
+- **Scope:** records in groups by species and turn, so that each species' renderer draws only its own; the plant table's fade clock and all else that reads a species by the plant's own; a change of one species' values packs that species anew, not both. Each renderer keeps its own `bendHeight`. Counts and height cover both. No work per frame for a species without plants beyond a constant.
+- **Until 4.1 is in:** `main.mjs` still passes one species. Check the world with a local, uncommitted patch.
+- **Must pass:** a glade of grass alone and one of stock alone are drawn pixel for pixel as on the base, in one fixed scene each, with and without wind; over 20 s of a mix built by hand (kinds set in the test, plants dying and slots moving) the records equal those packed from nothing at every step, and no record lies in a group of the other species; a screenshot of a mix at 0.5, standing at 30 s, without console errors; time of `packDueRecords` and `writePlantTable` for the mix not above that of the dearer species alone; `npm test` but for tests that need 4.1, named; fitness.
+
+### 4.3 The balance (Opus, wave 2)
+
+- **Owns:** `engine/`, `species/`, `sim/seeding.mjs`, `params.mjs` (values only), `dev/plant-row.mjs`, `dev/step-bench.mjs`; all `glade-*` tests but those of 4.2
+- **Uses:** 4.1
+- **Why Opus:** the order of paying meets the rest gate and the bookkeeping, and values are tuned against two sets of targets at once.
+- **Scope:**
+  - GF50: seeds are paid before `invest`, from the store less the upkeep of `reproduction.reserve_s` (new, value `seed_reserve_s`, start 0.3), in the full decision and at rest alike. Comments, `seedWaitsFor` and the plant page follow.
+  - GF51: every species' badly landed seed is lost with its energy, booked in `energyLost`; the code for seeds that wait goes.
+  - GF53: `flowerPoints` takes the radius the bake shows at that share of the opening (0.13 of the full one at 0.45, equal from 0.9 on; read the exact curve from `dev/organ/flower_mesh.py`).
+  - Tune by values only, starting from the facts above, first standing, then walking.
+- **Must pass:**
+  - share of flowering plants, mean of 3 seeds, within 5 points of the slider at 0.25, 0.5 and 0.75, standing at 60 s and walking at 30 s; and over 180 s standing it moves by at most 5 points after 60 s
+  - lone stock plants, 40 per mode: the bounds of `glade-species-stock.test.js` as they stand, none loosened without a reason in the report; drought results beside those of Phase 3
+  - grass alone, standing: at least 2,500 plants at 30 s and 3,700 at 60 s; lone grass plants grow as before but for their start and seeds
+  - balances of water and energy over whole lives and in the mixed glade; the comparison of plants that may rest with plants forced to decide, over random settings
+  - tests that fail if seeds are paid after growth, if the reserve is `horizon_s`, or if a grass seed survives a bad landing
+  - step times of the bench for grass, stock and mix in both modes, stock and mix not above 5% over the base
+  - `npm test`, fitness
+
+**For the user at the gate:** screenshots and short videos of the mixed meadow in both modes, and the world itself in `npm start`. The questions are the mix at 0.3, whether the thinner young grass is right, and the flowers' look beside grass.
 
 ## Phase 5: The grass follows
 
-The grass takes over blind seeds (GF10), water by worth (GF11) and reproduction as its goal (GF5), so that all species share one set of rules. It also takes over GF27: a grass plant may lose every leaf and grow again from its tips and side buds. New shoots come whenever they pay, in a healthy plant or a dying one, without a rule for either (the user). To settle in its grill: which places of a grass shoot outlive its leaves (today they go with the leaf, and the last leaf never drops, GM13), and what a leafless shoot costs, as it has no stem piece whose upkeep would end it. Roots cost water to keep from here on (GF27). The grass can drop a leaf before its blade has any area, as it then looks worthless (5 of 40 random settings, never at the presets); plants with stems or flowers are guarded against it in `dropOrgans`, and the grass gets the same guard here. This changes how it grows on purpose:
+The grass takes over water by worth (GF11) and reproduction as its goal (GF5), so that all species share one set of rules. It also takes over GF27: a grass plant may lose every leaf and grow again from its tips and side buds. New shoots come whenever they pay, in a healthy plant or a dying one, without a rule for either (the user). To settle in its grill: which places of a grass shoot outlive its leaves (today they go with the leaf, and the last leaf never drops, GM13), and what a leafless shoot costs, as it has no stem piece whose upkeep would end it. Roots cost water to keep from here on (GF27). The grass can drop a leaf before its blade has any area, as it then looks worthless (5 of 40 random settings, never at the presets); plants with stems or flowers are guarded against it in `dropOrgans`, and the grass gets the same guard here. This changes how it grows on purpose:
 
-- **Expected:** it spreads more slowly, as lost seeds must be paid again; plants in a full meadow keep paying for seeds, so fewer of them rest and a step takes longer. Measure both before building.
+- **Expected:** the balance with the flowers (GF49) has to be tuned again. Blind seeds came with Phase 4 (GF51).
 - The user agrees to the new reference numbers. The old rules are then removed from the engine.
 - `BRIEF.md` and `CLAUDE.md` describe the finished model.
 

@@ -288,7 +288,7 @@ test('every value at its minimum and maximum grows for 20 s or is rejected with 
       assert.ok(records.every(Number.isFinite), `${spec.key}=${end}`);
     }
   }
-  assert.deepEqual(rejected, ['energy_cap=1']);
+  assert.deepEqual(rejected, ['energy_cap=1', 'seed_store=40']);
 });
 
 test('the store of a lone plant never exceeds its cap, also when a lost leaf gives back all it cost', async () => {

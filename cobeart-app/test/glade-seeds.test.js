@@ -241,7 +241,7 @@ test('seeds land uniformly within seed_range_mm of their parent, which pays all 
     state.grid.density.fill(400);
   }
   assert.equal(sim.plantEnergy(parent), own);
-  close(sim.plantEnergy(state.plants.plant[1]), 10 + 0.09 + 1, 'store, first leaf and first root unit');
+  close(sim.plantEnergy(state.plants.plant[1]), 20 + 0.09 + 1, 'store, first leaf and first root unit');
   const share = new Array(10).fill(0);
   const turn = new Array(10).fill(0);
   for (let i = 1; i <= n; i++) {
@@ -449,7 +449,7 @@ test('plants\' seeds are sown before the automatic ones, and only those count as
   assert.ok(sown === 1 && spawned > 10, `${sown} of ${spawned}`);
   const held = state.plants.plant.map((plant) => sim.plantEnergy(plant));
   assert.equal(held.length, 1 + spawned);
-  close(held[1], 11.09, 'the first new plant is the parent\'s');
+  close(held[1], 21.09, 'the first new plant is the parent\'s');
   held.slice(2).forEach((energy) => close(energy, 1.59, 'the others are automatic'));
   close(energySeeded, 1.59 * (spawned - 1), 'energy from nowhere', 1e-9);
   assert.ok(holdings > 22);

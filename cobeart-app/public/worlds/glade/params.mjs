@@ -126,7 +126,7 @@ const WALKING = Object.freeze(/** @type {GladeParams} */ (/** @type {unknown} */
 export const PRESETS = Object.freeze({
   walking: WALKING,
   standing: Object.freeze({
-    ...WALKING, water_input: 3000, ground_half_life_s: 15, lambda_max: 15, ...presetSpecies('standing'),
+    ...WALKING, water_input: 3000, ground_half_life_s: 15, lambda_max: 40, ...presetSpecies('standing'),
   }),
 });
 

@@ -79,16 +79,16 @@ test('a starved plant goes, and grows again with the next seed only under auto r
 
 test('the readout gives size, stores and flows, and whether the plant grows', async () => {
   const { m, species, row, run } = await setUp(1);
-  run(3);
+  run(0.5);
   assert.equal(m.readout(row, species, 0).status, 'growing');
-  run(47);
+  run(49.5);
   const r = m.readout(row, species, 0);
   // Full grown, it still pays for seeds; without them it only waits.
   assert.equal(r.status, 'growing');
   const seedless = await presetRow('standing', { seed_worth: 0 });
   for (let i = 0; i < 300; i++) seedless.step();
   assert.equal(seedless.m.readout(seedless.row, seedless.species, 0).status, 'waiting');
-  assert.ok(r.size > 9 && r.size < 15 && r.shoots > 1, `${r.size} in ${r.shoots} shoots`);
+  assert.ok(r.size > 12 && r.size < 19 && r.shoots > 1, `${r.size} in ${r.shoots} shoots`);
   assert.deepEqual([r.waterMax, r.energyMax], [0.1, 20]);
   // Its seeds take all it stores.
   assert.ok(r.water > 0.09 && r.water < 0.12 && r.energy >= 0 && r.energy < 10, `${r.water}, ${r.energy}`);

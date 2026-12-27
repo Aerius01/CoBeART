@@ -340,7 +340,8 @@ test('plants that share scarce ground never take more than is there, and both bo
     // Without seeds, which take the energy a young plant would grow with.
     const t = await setup({ grass: { seed_worth: 0 } });
     const { state, sim } = t;
-    for (let k = 0; k < 2; k++) t.add(240, 260, { seed: 5 });
+    // Grass dies with its last leaf. With this seed one of the two keeps a leaf on the trickle and drinks on.
+    for (let k = 0; k < 2; k++) t.add(240, 260, { seed: 1 });
     grow(t, 3);
     const books = follow(sim, state);
     let drunk = 0;

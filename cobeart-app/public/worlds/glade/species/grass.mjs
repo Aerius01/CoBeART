@@ -39,7 +39,7 @@ export const GRASS_VALUES = Object.freeze([
     ['leaf_income', 1.225, 0.1, 20, 0.005, 'leaf/s', 'energy a full-size leaf makes in full light'],
     ['leaf_upkeep', 0.07, 0, 2, 0.01, 'leaf/s', 'energy a full-size leaf uses to stay alive'],
     ['energy_cap', 20, 1, 100, 1, 'leaf', 'most energy a plant stores; leaves make no more once it is full'],
-    ['seed_store', 10, 0, 20, 0.1, 'leaf', 'energy a new plant starts with, and most of what a seed ' +
+    ['seed_store', 20, 0, 40, 0.1, 'leaf', 'energy a new plant starts with, and most of what a seed ' +
       'costs; more gives fewer seeds'],
     ['wilt_energy_s', 20, 1, 100, 1, 's', 'time a leaf without energy takes to die'],
   ),
@@ -53,7 +53,7 @@ export const GRASS_VALUES = Object.freeze([
     ['energy_scarcity', 0, 0, 5, 0.1, '', 'how much extra a shortage of energy weighs'],
     ['recover_share', 0.3, 0, 1, 0.05, 'fraction', 'part of its cost that a lost leaf or bud gives back'],
     ['candidates', 3, 1, 8, 1, '', 'positions tried for each new leaf; more finds more light and grows taller', true],
-    ['seed_worth', 11.6, 0, 20, 0.1, 'leaf', 'worth of a seed to its plant; more spreads the grass faster and keeps ' +
+    ['seed_worth', 6.5, 0, 20, 0.1, 'leaf', 'worth of a seed to its plant; more spreads the grass faster and keeps ' +
       'plants smaller, 0 stops plants seeding'],
     ['seed_range_mm', 1200, 100, 6000, 50, 'mm', 'how far from its plant a seed can land'],
   ),

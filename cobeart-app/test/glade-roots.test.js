@@ -388,8 +388,8 @@ async function scarceSize(density, pinned) {
 
 test('on scarce water a plant whose units reach further grows larger than one whose units only take faster',
   async () => {
-    const reaching = await scarceSize(8, false);
-    const taking = await scarceSize(8, true);
+    const reaching = await scarceSize(12, false);
+    const taking = await scarceSize(12, true);
     console.log(`scarce water: ${reaching.size.toFixed(1)} leaves on ${reaching.units} units that reach, ` +
       `${taking.size.toFixed(1)} on ${taking.units} that do not`);
     assert.ok(reaching.size > 1.2 * taking.size, `${reaching.size} against ${taking.size}`);

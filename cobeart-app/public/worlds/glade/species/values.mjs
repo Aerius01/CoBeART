@@ -84,9 +84,6 @@ export function checkValues(name, specs, values) {
   }
 }
 
-/** Texture variants in variants.json order: those of the grass, which the stock uses until it has its own (Phase 3). */
-export const VARIANTS = Object.freeze(['pointed', 'split_tip', 'frayed', 'torn']);
-
 export const M_PER_MM = 0.001;
 
 /** @param {number} deg @returns {number} rad */

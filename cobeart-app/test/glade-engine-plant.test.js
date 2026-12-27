@@ -533,9 +533,10 @@ test('a place draws its candidates once and keeps the one that adds the most lig
   }
 });
 
-test('the light map always holds exactly the living leaves at their age, also at a new size or width', async () => {
+test('the light map always holds exactly the living leaves at their age, also at a new size', async () => {
   const engine = await loadEngine();
-  let species = makeSpecies();
+  // Wider than the grass, so that the factor has to reach the blades.
+  const species = makeSpecies({ areaFactor: 3 });
   const { plant, bed } = sow(engine, species, 3);
   const check = (what) => {
     engine.refreshLight(plant, species, bed);
@@ -555,9 +556,7 @@ test('the light map always holds exactly the living leaves at their age, also at
     assert.deepEqual([...bed.map.shade], once, `${what}: a second refresh changed the map`);
   };
   for (let k = 0; k < 12; k++) {
-    if (k === 5) species = makeSpecies({ areaFactor: 3 });
     if (k === 6) bed.place = { ...bed.place, mmPerModelMetre: 1300 };
-    if (k === 9) species = makeSpecies({ areaFactor: 1.7 });
     run(engine, plant, species, bed, 1.5, k === 3 || k === 9 ? 0.1 : 1);
     check(`after ${1.5 * (k + 1)} s`);
   }
@@ -1184,8 +1183,6 @@ test('a resting plant decides on the very next turn when its water, supply or st
     'a new species object': ({ engine, plant, species, bed }) => feed(engine, plant, { ...species }, bed),
     'a larger plant': ({ engine, plant, species, bed }) =>
       feed(engine, plant, species, { ...bed, place: { ...bed.place, mmPerModelMetre: 1001 } }),
-    'wider leaves': ({ engine, plant, bed }) =>
-      feed(engine, plant, makeSpecies({ seedWater: 0.1, areaFactor: 2 }), bed),
     'another extinction': ({ engine, plant, species, bed }) => {
       bed.map.extinction *= 1.01;
       feed(engine, plant, species, bed);

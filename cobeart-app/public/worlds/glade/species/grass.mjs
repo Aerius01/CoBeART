@@ -3,7 +3,7 @@
 
 import { BLADE_M, ELONGATION_AGE } from '../engine/blade.mjs';
 import { validateSpecies } from '../engine/species.mjs';
-import { M_PER_MM, VARIANTS, checkValues, defaultsOf, group, presetsOf, rad, spread } from './values.mjs';
+import { M_PER_MM, checkValues, defaultsOf, group, presetsOf, rad, spread } from './values.mjs';
 
 /** @typedef {import('../engine/species.mjs').Species} Species */
 /** @typedef {import('../engine/species.mjs').PlantSymbol} PlantSymbol */
@@ -72,6 +72,9 @@ export const GRASS_RATES = presetsOf(GRASS_VALUES, {
   root_uptake: 0.5, root_upkeep: 0.08, leaf_water: 0.075, photo_share: 0, leaf_income: 8.75, leaf_upkeep: 0.5,
   rate_base: 1, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
 });
+
+/** Texture variants in the order of assets/organs/grass_leaf/variants.json. */
+const VARIANTS = Object.freeze(['pointed', 'split_tip', 'frayed', 'torn']);
 
 /** The renderer's reference leaf (dev/organ): the plateau sizes, and the age at which a leaf is full size. */
 const REFERENCE = Object.freeze({ sheath_m: 0.08, blade_m: BLADE_M, elongation_age: ELONGATION_AGE, area_factor: 1 });

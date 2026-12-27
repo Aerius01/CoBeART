@@ -3,15 +3,22 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 
 const load = async () => ({
   ...await import('../public/worlds/glade/engine/stems.mjs'),
   ...await import('../public/worlds/glade/sim/rng.mjs'),
   ...await import('../public/worlds/glade/species/stock.mjs'),
   ...await import('../public/worlds/glade/dev/plant-row.mjs'),
+  ...await import('../public/worlds/glade/render/vat.mjs'),
 });
 
 const SEEDS = 10;
+/** Widths along the fold, m, which the bakes do not record: WIDTH_M of dev/organ/bake_stock_leaf.py and the
+ * default `width_m` of CurveParams in dev/organ/leaf_curves.py, the grass's. */
+const STOCK_WIDTH_M = 0.0358;
+const GRASS_WIDTH_M = 0.013;
 /** Plants for the means held against the targets: those of 10 plants differ by up to 1 flower from set to set. */
 const MANY = 40;
 /** Per preset: the seconds to grow, and the largest share of stems without a flower. */
@@ -28,6 +35,12 @@ const mean = (numbers) => numbers.reduce((sum, x) => sum + x, 0) / numbers.lengt
 const isAlive = (organ) => organ.death === null;
 const living = (plant, kind) => plant.symbols.filter((symbol) => symbol.kind === kind && isAlive(symbol));
 const valuesOf = (m, preset, over = {}) => ({ ...m.stockDefaults(), ...m.STOCK_RATES[preset], ...over });
+
+/** The leaf geometry a committed bake records. */
+function bakedGeometry(m, name) {
+  const bytes = readFileSync(path.join(__dirname, '../public/worlds/glade/assets/organs', `${name}.vat.glb`));
+  return m.parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)).speciesParams.geometry;
+}
 
 function seededDraw(m) {
   const rng = m.seedRng(1);
@@ -128,20 +141,28 @@ test('leaves are 14 mm wide at 80 mm length, and flowers open and change colour 
   const m = await load();
   const { leaf, flower } = m.createStock({ ...m.stockDefaults(), opening_age: 5, colour_age: 60 }).organs;
   assert.deepEqual([flower.opening_age, flower.colour_age], [5, 60]);
-  // The width each shows along the blade, mm at full size: outline and curl of dev/organ/bake_stock_leaf.py, and those
-  // of the grass in dev/organ/leaf_mesh.py.
-  const shown = (width, curl) => width * (Math.sin(curl / 2) / (curl / 2));
+  // The width each shows along the blade, mm at full size: outline and curl of the two committed bakes.
+  const stock = bakedGeometry(m, 'stock_leaf');
+  const grass = bakedGeometry(m, 'grass_leaf');
+  const shown = (width_m, { curl_base_rad: base, curl_gain_rad: gain, curl_power: power }, s) => {
+    const curl = base + gain * (1 - s) ** power;
+    return 1000 * width_m * (Math.sin(curl / 2) / (curl / 2));
+  };
   const smoothstep = (x) => {
     const at = Math.min(1, Math.max(0, x));
     return at * at * (3 - 2 * at);
   };
-  const share = (s) => (s <= 0.62 ? 0.17 + 0.83 * smoothstep((s - 0.04) / 0.58) : 1 - ((s - 0.62) / 0.38) ** 2.2);
-  const ofStock = (s) => shown(35.8 * share(s), 0.35 + (1 - s));
-  const ofGrass = (s) => shown(13 * Math.min(1, 0.5 + 1.6 * s) * (1 - s) ** 0.6, 0.35 + 2.6 * (1 - s) ** 1.5);
+  const { stalk_share: stalk, stalk_end: stalkEnd, widest, tip_power: tipPower } = stock;
+  const share = (s) => (s <= widest
+    ? stalk + (1 - stalk) * smoothstep((s - stalkEnd) / (widest - stalkEnd))
+    : 1 - ((s - widest) / (1 - widest)) ** tipPower);
+  const ofStock = (s) => shown(STOCK_WIDTH_M * share(s), stock, s);
+  const { outline_base: base, outline_rise: rise, outline_taper: taper } = grass;
+  const ofGrass = (s) => shown(GRASS_WIDTH_M * Math.min(1, base + rise * s) * (1 - s) ** taper, grass, s);
   const along = Array.from({ length: 1000 }, (_, i) => (i + 0.5) / 1000);
   const ratio = mean(along.map(ofStock)) / mean(along.map(ofGrass));
   const { area_factor: factor } = leaf.reference;
-  assert.ok(Math.abs(factor / ratio - 1) < 0.03, `${factor}, not ${ratio}`);
+  assert.equal(factor, Math.round(100 * ratio) / 100, `the two bakes give ${ratio}`);
   // At 80 mm length.
   assert.ok(Math.abs(0.4 * Math.max(...along.map(ofStock)) - 14) < 0.2);
 });

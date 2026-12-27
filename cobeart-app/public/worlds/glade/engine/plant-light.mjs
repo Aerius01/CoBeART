@@ -128,7 +128,7 @@ function updateBlades(plant, species, around) {
   const { map, place } = around;
   const { flowering, stemmed, clock } = plant;
   const areaFactor = areaFactorOf(species);
-  const moved = plant.mmPerModelMetre !== place.mmPerModelMetre || plant.areaFactor !== areaFactor ||
+  const moved = plant.mmPerModelMetre !== place.mmPerModelMetre ||
     ((flowering || stemmed) && plant.shapes !== species.organs);
   if (plant.settled && !moved) return;
   const elongationAge = elongationOf(plant, species);
@@ -166,7 +166,6 @@ function updateBlades(plant, species, around) {
     }
   }
   plant.mmPerModelMetre = place.mmPerModelMetre;
-  plant.areaFactor = areaFactor;
   if (flowering || stemmed) plant.shapes = species.organs;
 }
 

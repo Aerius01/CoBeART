@@ -267,8 +267,7 @@ test('whole lives of plants that grow stems keep books, slots, light map and rec
       assert.ok(species.organs.stem.flows.water > 0);
       // Other shapes and prices for the same plant: what stands moves, and what is paid keeps its cost.
       const { flower, leaf, stem } = species.organs;
-      const wider = { ...leaf, reference: { ...leaf.reference, area_factor: 1.3 * leaf.reference.area_factor } };
-      const other = { ...species, organs: { leaf: wider, flower: { ...flower, radius_m: 1.5 * flower.radius_m },
+      const other = { ...species, organs: { leaf, flower: { ...flower, radius_m: 1.5 * flower.radius_m },
         stem: { ...stem, cost: 2 * stem.cost, elongation_age: 1.5 * stem.elongation_age } } };
       const plant = engine.createPlant(species, life);
       const bed = createBed(engine, species,

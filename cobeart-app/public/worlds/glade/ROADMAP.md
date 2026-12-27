@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GF`. Scope: a first flowering species, Virginia stock, that lives by the economy of the grass and shares the meadow with it. It is the template for flowering species, as the grass is for the others. Decisions are numbered `GF1`, `GF2` and so on.
 
-**Status (2026-12-27):** Phases 1 and 2 merged. Phase 3 built and reviewed on `gf-3-look`, from `6e54dc6`; its merge waits for the user.
+**Status (2026-12-27):** Phases 1 to 3 merged. Next: Phase 4, from the head of `main`; its WPs are written at its start.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour.

@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GF`. Scope: a first flowering species, Virginia stock, that lives by the economy of the grass and shares the meadow with it. It is the template for flowering species, as the grass is for the others. Decisions are numbered `GF1`, `GF2` and so on.
 
-**Status (2026-12-26):** Phase 1 merged. Phase 2 under way on `gf-2-life`, from `aa395f0`.
+**Status (2026-12-27):** Phases 1 and 2 merged. Phase 3 under way on `gf-3-look`, from `6e54dc6`.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour.
@@ -99,6 +99,18 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
 - **GF36 A plant is dead when its last leaf, flower and stem piece has withered.** Until then it lives from its stores and grows again when that pays. A tuft without stems dies with its last leaf.
 - **GF37 Seeds are paid only from what the store holds beyond the plant's own upkeep for the next `horizon_s`,** so a plant does not die of seeding (GF12).
 - **GF38 The stock grows as the real plant does** (the user, after seeing the plants of 2.5: far too many shoots, dense at the bottom, forks near the ground). Whole-plant photos (iNaturalist observations 194603467 and 194603466) show a flat tuft, one upright stem from its middle, a ring of stems that lean outward and curve up, hardly any forks, small leaves on the lower part of each stem, and flowers only at the top, one after another on short side stalks while the tip goes on. So: stems do not branch; a stem carries leaves up to a given place and from then on only flowers; a flower sits on the side of its stem, whose tip offers a further short piece with the next flower; the tip of the tuft may become the middle stem once the tuft has enough leaves, and then the tuft makes no more leaves. The cost of a piece keeps growing with the square of its place (GF31) without the old limit at place 8, and starting a stem costs extra, which sets how many there are. The user chose variant B (4 to 5 stems, leaning outward) and flowers of 3 cm, down from 5, on the slider: large flowers shade their neighbours and keep clusters small. Prototype: `implementation/glade/flowering_prototype/structure_b/`.
+
+**Shapes and drawing (grill of Phase 3, 2026-12-27)**
+- **GF39 The stock's leaves are as wide as in the photo, about 14 mm at 80 mm length, in the drawing and in the light map** (the user), as flowers are (GF17). Trial at 2.5 times the width and equal income per leaf: lone plants 17 leaves, 2.9 stems, 13 flowers instead of 26, 4.2, 12. The stock is tuned back towards 4 to 5 stems and judged again at the gate.
+- **GF40 Every flower passes through a bud stage** (the user): a closed green bud grows, shows colour at its tip, then unfolds. No buds that stand for flowers to come. The time to open is a slider.
+- **GF41 Colours take their hue from the photo and are brighter where it is dark** (upper stems, calyx, shaded leaves): black is no light under the projector.
+- **GF42 A dropdown `species` in the panel picks the species of the whole meadow** and resets the glade; it starts on grass. Phase 4 replaces it.
+- **GF43 Each flower drifts with age towards an end colour of its own,** between lilac and deep violet, so that an old glade stays mixed. Flowers do not die of age, so one common end colour would turn a glade violet.
+- **GF44 Wilting:** stems keep their line, dry to straw and fade; flowers hang their heads; leaves droop.
+- **GF45 Wind:** stems bend with the lean of their plant, more the higher they reach, and carry leaves and flowers; flowers also nod a little.
+- **GF46 Withering leaves of the stock turn yellow, then straw.**
+- **GF47 The petal image holds masks** (pigment, white streaks, yellow throat, outline); the shader mixes the colours. It can be repainted (GE19).
+- **GF48 A stem piece is a plain tube made in the vertex shader,** without a bake, against the letter of GF20: it has nothing to paint, and there are up to 100,000 of them (orchestrator).
 
 ## Values and reference numbers
 
@@ -324,15 +336,65 @@ Interfaces settled by the orchestrator:
 
 ## Phase 3: Shapes and drawing
 
-At the end of this phase the world can show a meadow of flowers alone. WPs are written at its start. Contents:
+At the end of this phase the world can show a meadow of flowers alone, drawn after the photo, with wind.
 
-- **Bakes** (`dev/organ/`): leaf, stem and flower with bud, opening, open and drooping stages (GF15, GF19, GF20).
-- **Renderer** (`render/organ/`): stems and flowers as further instanced draws, with wind that carries a flower along with its stem. `GLSL_WIND` becomes a function once a second organ shader exists.
-- **Colour** (GF18) from plant, flower and age; no texture per colour.
-- **Flower size** (GF16) as a slider that also reaches the light map.
-- **A temporary choice of species** for the whole meadow, which Phase 4 replaces.
+**Facts (2026-12-27):**
+- Full standing meadow of flowers at 60 s: 3673 plants, 68,000 leaves, 34,000 flowers, 99,000 stem pieces; walking at 20 s: 2669, 45,000, 18,000, 52,000. The arena is 6 x 6 m on about 1050 px, so a pixel is about 6 mm and a flower about 4 px.
+- `flower_mm` already sets the drawn size and the light map (GF16, GF17), so no work is left there.
+- `engine/pose-parts.mjs` writes the parts of the plant page anew every frame for one moment. The world needs records that live from one step of a plant to the next, as those of the leaves do (GM36).
+- The leaf shader takes the height at which a leaf rides on its plant's lean from its sheath alone, not from `i_base.z`: right for grass, wrong on stems.
+- `bladePoints` has one width for all species, and what a leaf catches is divided by `fullLeafArea`.
+- The photo: four petals, narrow at the base, broad and slightly notched at the end, two and two a little closer together; white streaks around a yellow-green throat, fine darker veins; a long calyx tube, green in the bud and reddish later; the disc stands across the tube. Stems green, darker towards the top. Leaves widest in the outer half, narrowed to a short stalk, few small teeth, mid green; old ones yellow.
 
-**For the user at the gate:** a standing and a walking meadow of flowers in `npm start`. The look of the flower is the question.
+Interfaces settled by the orchestrator:
+- `species.organs.leaf.reference.area_factor`: visible area of a blade over that of a grass blade of the same length; the grass states 1. `bladePoints` multiplies its areas by it and `fullLeafArea` too, so that light stays a share and `leaf_income` keeps its meaning.
+- `species.organs.flower.opening_age` (exists) and `colour_age` (new, P: age at which a flower has its end colour; the engine never reads it). `STOCK_VALUES` gains `opening_age` (default 3) and `colour_age` (default 120), group shape.
+- Assets, all under `assets/organs/`: `stock_leaf.vat.glb` with the blocks and reference length of `grass_leaf.vat.glb` (species `stock_leaf`, version 1; the drawing scale 0.4 makes it 80 mm) and folder `stock_leaf/` with `variants.json`; `stock_flower.vat.glb` (species `stock_flower`, version 1) and `stock_flower/petal.png`.
+- `variants.json` gains `stages`, the images per variant from health 1 to 0, evenly spaced: `["healthy", "withered"]` for the grass, `["healthy", "yellow", "withered"]` for the stock. File names stay `<variant>_<stage>.png`; the layers of a variant follow each other.
+- The flower bake: unit is the radius of the open flower; origin the centre of the open flower, +Z the way it faces; the calyx reaches down to z = -0.8, where the stalk begins. `stage_times` run from 0 to 2: 0 to 1 the share of `opening_age` that has passed (up to 0.45 a closed, growing bud; colour at the tip from 0.3; then the petals unfold), at 2 wilted. The shader blends the stage of the age with stage 2 by lost health. Vertex blocks `position`, `normal` (stage), `part` (u32: 0 calyx, 1 petal), `uv` (static; on a petal u across and v from the throat to the edge).
+- `petal.png`: R pigment, G white streaks, B yellow throat, A outline.
+- Colour (GF18, GF43): the unused fourth number of a plant's pose clock texel holds the plant's tint in [0, 1), from its seed. Start and end colour of a flower follow from that tint and the flower's `phase` in the shader.
+- `species/index.mjs`: `SPECIES`, by name `{ values, defaults, rates, create }`, the one list for world, plant page and bench. `params.species` (enum, structural), `params.grass`, `params.stock`.
+- Wind (GF45): `ride(p, h)` in GLSL places a point of plant coordinates on the bent plant, taking it along with the stem point at height `h`. A stem vertex uses its own height, a leaf that of its base plus its sheath as today, a flower that of the foot of its stalk. So joints stay closed.
+
+### 3.1 Wide leaves in the simulation (Opus, wave 1)
+
+- **Owns:** `engine/` except `pose.mjs` and `pose-parts.mjs`, `species/stock.mjs`, `species/grass.mjs`, `species/values.mjs`; tests `glade-light`, `glade-engine-*` except `glade-engine-pose`, `glade-species-stock`, `glade-species-grass`
+- **Scope:** `area_factor` as above, the two new flower values, and the stock's factor from a flat leaf 14 mm wide at its widest and 80 mm long with the photo's outline (compute it against `visibleWidth`, state the sum in the report). Then tune the stock back to the targets of 2.7 by values only, no new rules.
+- **Must pass:** growth fingerprint of the grass equal; the bounds of 2.7 as they stand in `glade-species-stock.test.js` for 40 lone plants per mode (none loosened without a reason in the report); drought results beside those of 2.7; a test that fails if either `bladePoints` or `fullLeafArea` ignores the factor; step times of the bench for grass standing and stock in both modes, not above 2.7's by more than 5%.
+
+### 3.2 The bakes (Opus, wave 1)
+
+- **Owns:** `dev/organ/`, `assets/organs/`
+- **Scope:** leaf and flower of the stock with their images, as above, from the shared code where it fits (`leaf_mesh.py` takes its outline as a parameter). Flower at most 120 triangles, stock leaf at most as many as the grass leaf (the page and world draw 34,000 and 68,000). Teeth are cut by the image. Three leaf variants. The grass's `variants.json` gains `stages`.
+- **Must pass:** `grass_leaf.vat.glb` and the grass images byte for byte the same when baked again; a second bake of the stock gives the same bytes; Python tests: closed bud up to 0.45 (no petal point further from the axis than 0.35), four petals with a notch, radius 1 at stage 1, petals hang at stage 2, no triangle with a flipped normal at stages 0.6 to 1, leaf width 14 mm at scale 0.4; pytest and flake8. A picture of the flower at 0.2, 0.45, 0.7, 1 and 2 from above and from the side, and of the leaf, beside crops of the photo, in the scratchpad with its path in the report.
+
+### 3.3 Wind as a function, leaves of any species (Opus, wave 1)
+
+- **Owns:** `render/glsl.mjs`, `render/organ/leaf-*.mjs`, `render/gl.mjs`, `dev/organ-check.html`, `dev/organ-bench.html`; tests `glade-organ-*`
+- **Scope:** `GLSL_WIND` becomes functions, `ride` among them; leaves ride at the height of their base plus sheath; `stages` per variant; the leaf renderer and its assets take the species' bake by name (`loadLeafAssets(base, name)`). Until 3.2 is merged, test with the grass files and a manifest of three stages made in the test. A manifest without `stages` is an error; add it to a local copy for checks, as 3.2 owns the file.
+- **Must pass:** the grass is drawn pixel for pixel as before, with and without wind, in one fixed scene (before and after pictures from the same browser, difference 0; where compilers round differently, name the largest difference); a test or capture shows that a leaf with `base.z` 0.15 moves with a stem point of that height to within 0.1 mm; `npm test`.
+
+### 3.4 One list of species, and the choice (Sonnet, wave 1)
+
+- **Owns:** `species/index.mjs`, `params.mjs`, `panel.mjs`, `main.mjs`, `sim/`, `dev/plant-row.mjs`, `dev/step-bench.mjs`; tests `glade-params`, `glade-seeds`, `glade-state`, `glade-step`, `glade-scenarios`, `glade-plants`, `glade-field`, `glade-species-page`
+- **Scope:** `SPECIES`, `params.species` (structural, default `grass`) and `params.stock` with its rates in both presets; the panel gets the dropdown and a folder per species; `main.mjs` builds the chosen species (parts are not drawn yet); `createState` takes the extinction of the chosen species. A seed whose energy no longer pays for a seedling is lost with its energy booked in `energyLost`, instead of stopping the glade (open point of 2.7).
+- **Must pass:** the energy and water books of a stock glade balance over 20 s in both modes; a test with `leaf_mm` raised while cheap seeds are under way fails on the old code and passes; a switch of preset keeps `species` and does not reset; both species' `seed_water` are checked against `water_spawn_min`; `D` holds both sets; growth fingerprint of the grass equal; `npm test`, fitness.
+
+### 3.5 Records of stems and flowers that live between steps (Opus, wave 1)
+
+- **Owns:** `engine/pose.mjs`, `engine/pose-parts.mjs`, `render/field.mjs`, `render/organ/part-layout.mjs` (new); tests `glade-part-records`, `glade-engine-pose`, `glade-grass-field`
+- **Scope:** records of stem pieces and flowers in the groups of the leaf records, written only when their plant decided or its pieces still grow, and moved by the shader through the plant's clock: base at the start and end of the step, direction, birth, health before and after, fade, `phase`, `turn`, stalk, row. Leaves on stem pieces get their moving base the same way (a further vec4 is allowed; say what it costs the grass). A JavaScript function that reads a record at a moment, as the shader will, for tests and for 3.6 to mirror. The plant's tint in the table. `heightMm` covers stems and flowers. The old per-frame functions stay until 3.6 removes them.
+- **Must pass:** over 40 random stock plants in both modes, growing, resting, in drought and fading, each record read at 5 moments per step agrees with `poseParts` and `poseLeafBases` to 0.5 mm, 0.01 health, 0.01 fade; a resting plant writes nothing; leaf records of the grass unchanged in what they show; time of `packDueLeaves` and `writePlantTable` in a full standing meadow of flowers reported, aim 1.5 ms per frame or less.
+
+### 3.6 Flowers and stems in world and page (Opus, wave 2)
+
+- **Owns:** `render/`, `main.mjs`, `panel.mjs`, `dev/plant.html`, `dev/plant-row.mjs`, `engine/pose-parts.mjs`, `engine/pose.mjs`, `species/stock.mjs` (the texture variants only), their tests
+- **Uses:** all of wave 1
+- **Scope:** the flower renderer (`flower-bake.mjs`, `flower-assets.mjs`, shader), the stem tube of 3 or 4 sides, both by group from the records of 3.5; colour GF18, GF41, GF43, wilting GF44, wind GF45; the world draws the chosen species, the page both with the same renderers and with wind on the stock. The stand-ins and per-frame records go. The readout names flowers. Stems thinner than a pixel must not flicker: say how that was checked.
+- **Must pass:** grass pictures unchanged against 3.3; screenshots of page and world (standing at 60 s, walking at 20 s, drought, wind) with paths; no console errors; joints closed in wind to 0.5 mm in a capture; at least 60 fps and GPU ms reported in the full standing meadow on the RTX 4070 (name checked), time per frame of the CPU parts; `npm test`, fitness.
+
+**For the user at the gate:** a standing and a walking meadow of flowers in `npm start`, and single plants on the plant page. The look of the flower is the question, then the structure with wide leaves (GF39) and the time a flower takes to open (GF40).
 
 ## Phase 4: The mixed meadow
 

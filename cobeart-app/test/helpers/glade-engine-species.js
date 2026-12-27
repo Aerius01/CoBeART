@@ -56,13 +56,13 @@ const shootSymbol = (order, base, azimuth, splay) => ({ kind: 'S', order, base, 
 function makeSpecies(values = {}) {
   const {
     uptake = 0.15, water = 0.0075, photoShare = 0.6, reserve = 0.1, wiltWater = 1, income = 1.225, upkeep = 0.07,
-    store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3, extinction = 1,
+    store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3,
     phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3, rootUpkeep = 0, reach = 56,
     costPower = 3, seedWorth = 0, seedRange = 1200, energyFloor = 0.3, leafSize = 1,
     areaFactor = 1,
   } = values;
   return {
-    name: 'test grass', phyllochron_s: phyllochron, shoot_lean_deg: lean, extinction,
+    name: 'test grass', phyllochron_s: phyllochron, shoot_lean_deg: lean,
     water: { reserve_max: reserve, wilt_s: wiltWater },
     roots: { uptake, upkeep: rootUpkeep, reach_mm: reach, cost_power: costPower },
     energy: { store_max: store, wilt_s: wiltEnergy },
@@ -196,9 +196,10 @@ function fixedSpecies(symbols, values = {}) {
 /**
  * The light and place of one plant: what stepPlant is handed beside its water. With `widens` the ground `feed` offers
  * gives one more root unit its full uptake, so that the plant buys roots; without it one more brings nothing.
+ * `extinction` is that of the light by leaf area.
  */
-function createBed(engine, species, { mmPerModelMetre = 1000, rotation = 0, widens = false } = {}) {
-  const map = engine.createLightMap({ x: [-500, 500], y: [-500, 500], z: [0, 2500] }, species.extinction);
+function createBed(engine, species, { mmPerModelMetre = 1000, rotation = 0, widens = false, extinction = 1 } = {}) {
+  const map = engine.createLightMap({ x: [-500, 500], y: [-500, 500], z: [0, 2500] }, extinction);
   return { map, own: engine.createOwnIndex(map), place: { x: 0, y: 0, rotation, mmPerModelMetre }, widens };
 }
 

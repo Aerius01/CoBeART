@@ -1,13 +1,13 @@
-// Times the simulation step in a full glade of one species: node dev/step-bench.mjs [grass|stock] [standing|walking],
-// by default the grass, standing. The arena is 6 x 6 m; standing, the foot rests in its middle, walking, it moves on a
-// winding path. The figures are of the last 3 s, and of the slowest 5 s from 10 s on, when the glade grows fastest. Run
-// it with nothing else on the machine.
+// Times the simulation step in a full glade: node dev/step-bench.mjs [grass|stock|mix] [standing|walking], by default
+// the grass, standing; half of the automatic seeds of the mix are flowers. The arena is 6 x 6 m; standing, the foot
+// rests in its middle, walking, it moves on a winding path. The figures are of the last 3 s, and of the slowest 5 s
+// from 10 s on, when the glade grows fastest. Run it with nothing else on the machine.
 import { PRESETS } from '../params.mjs';
 import { decay, deposit, diffuse, spill } from '../sim/field.mjs';
 import { engineInterval, feed, isDue } from '../sim/plants.mjs';
 import { sow, spawn } from '../sim/seeding.mjs';
 import { resetState, step } from '../sim/step.mjs';
-import { SPECIES } from '../species/index.mjs';
+import { SPECIES_NAMES, createSpeciesList } from '../species/index.mjs';
 
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000], z: [0, 2500] };
 const MEASURED_S = 3;
@@ -15,10 +15,13 @@ const STRETCH_S = 5;
 const STRETCHES_FROM_S = 10;
 const PROGRESS_S = 5;
 
-/** By species and preset the seconds to a full glade. */
+/** By meadow the flowers' share of the automatic seeds. */
+const SHARES = { grass: 0, stock: 1, mix: 0.5 };
+/** By meadow and preset the seconds to a full glade. */
 const SECONDS = {
   grass: { standing: 30, walking: 30 },
   stock: { standing: 80, walking: 30 },
+  mix: { standing: 80, walking: 30 },
 };
 /** By preset where the foot is after `t` seconds. */
 const FEET = {
@@ -27,15 +30,15 @@ const FEET = {
 };
 
 const [name = 'grass', preset = 'standing'] = process.argv.slice(2);
-if (!Object.hasOwn(SPECIES, name)) {
-  throw new Error(`species is ${name}; choose one of ${Object.keys(SPECIES).join(', ')}`);
+if (!Object.hasOwn(SHARES, name)) {
+  throw new Error(`meadow is ${name}; choose one of ${Object.keys(SHARES).join(', ')}`);
 }
 if (!Object.hasOwn(FEET, preset)) {
   throw new Error(`preset is ${preset}; choose one of ${Object.keys(FEET).join(', ')}`);
 }
 
-const params = { ...PRESETS[preset], species: name };
-const species = SPECIES[name].create(params[name]);
+const params = { ...PRESETS[preset], flower_share: SHARES[name] };
+const speciesList = createSpeciesList(params);
 const { state, scratch } = resetState(params, ARENA);
 const steps = Math.round(SECONDS[name][preset] / params.dt);
 const measured = Math.round(MEASURED_S / params.dt);
@@ -60,7 +63,7 @@ function census() {
 const progress = Math.round(PROGRESS_S / params.dt);
 const all = [];
 for (let k = 0; k < steps; k++) {
-  all.push(time(() => step(state, footAt(k), params, species, scratch)));
+  all.push(time(() => step(state, footAt(k), params, speciesList, scratch)));
   if ((k + 1) % progress === 0) {
     const recent = meanOf(all.slice(-progress)).toFixed(2);
     console.log(`${((k + 1) * params.dt).toFixed(0)} s: ${census()}, step ${recent} ms`);
@@ -69,7 +72,9 @@ for (let k = 0; k < steps; k++) {
 const times = all.slice(-measured);
 const sorted = times.toSorted((a, b) => a - b);
 const leaves = state.plants.plant.reduce((sum, plant) => sum + plant.leaves.length, 0);
-console.log(`${state.count} plants, ${leaves} leaves`);
+const counts = SPECIES_NAMES.map((each, kind) =>
+  `${state.plants.kind.subarray(0, state.count).filter((of) => of === kind).length} ${each}`);
+console.log(`${state.count} plants (${counts.join(', ')}), ${leaves} leaves`);
 console.log(`step: mean ${meanOf(times).toFixed(2)} ms, median ${sorted[measured >> 1].toFixed(2)} ms, ` +
   `worst ${sorted.at(-1).toFixed(2)} ms`);
 
@@ -99,11 +104,11 @@ for (let k = 0; k < measured; k++) {
   const due = state.plants.plant.slice(0, state.count)
     .filter((plant, i) => isDue(next, i, engineInterval(params.dt)) && !plant.dead)
     .map((plant) => ({ plant, prices: plant.prices }));
-  split.plants += time(() => feed(state, params, species, scratch.plants));
+  split.plants += time(() => feed(state, params, speciesList, scratch.plants));
   turns += due.length;
   rested += due.filter(({ plant, prices }) => plant.prices === prices).length;
-  split.sow += time(() => sow(state, params, species, scratch.seeds));
-  split.spawn += time(() => spawn(state, params, species, scratch.seeds));
+  split.sow += time(() => sow(state, params, speciesList, scratch.seeds));
+  split.spawn += time(() => spawn(state, params, speciesList, scratch.seeds));
 }
 console.log(`split, mean ms: ${Object.entries(split).map(([part, ms]) => `${part} ${(ms / measured).toFixed(2)}`)
   .join(', ')}`);

@@ -212,7 +212,6 @@ export const DROPPED_LAST = 3;
  * @property {string} name
  * @property {number} phyllochron_s
  * @property {number} shoot_lean_deg
- * @property {number} extinction of the light by leaf area
  * @property {{reserve_max: number, wilt_s: number}} water most stored, and s from healthy to dead without any
  * @property {Roots} roots
  * @property {{store_max: number, wilt_s: number}} energy
@@ -292,7 +291,6 @@ const SHAPE = {
   name: 'name',
   phyllochron_s: positive,
   shoot_lean_deg: [(x) => x >= 0 && x <= 90, 'from 0 to 90'],
-  extinction: atLeast0,
   water: { reserve_max: atLeast0, wilt_s: positive },
   roots: { uptake: atLeast0, upkeep: atLeast0, reach_mm: atLeast0, cost_power: atLeast0 },
   energy: { store_max: atLeast0, wilt_s: positive },

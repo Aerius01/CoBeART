@@ -15,9 +15,9 @@ const seedOf = (engine, plant) => seedsOf(engine, plant)[0];
 
 /** A plant of one leaf at no place to build at, which can pay only roots, that bring nothing, and seeds. */
 function seeder(engine, values = {}) {
-  const defaults = { seedWater: 0.1, seedEnergy: 2, seedWorth: 3.6, extinction: 0 };
+  const defaults = { seedWater: 0.1, seedEnergy: 2, seedWorth: 3.6 };
   const species = fixedSpecies([MAIN, L()], { ...defaults, ...values });
-  return { species, plant: engine.createPlant(species, 1), bed: createBed(engine, species) };
+  return { species, plant: engine.createPlant(species, 1), bed: createBed(engine, species, { extinction: 0 }) };
 }
 
 /** Its price: the store of a seedling, its first leaf and its first root unit. */
@@ -212,7 +212,7 @@ async function setUp(places, { grass = {}, arena = square(1000), dt = 1 / 60, ..
   const species = sim.createGrass(params.grass);
   const { state, scratch } = sim.resetState(params, arena);
   params.dt = dt;
-  places.forEach(([x, y], i) => sim.appendPlant(state, species, x, y, 100 + i));
+  places.forEach(([x, y], i) => sim.appendPlant(state, [species], 0, x, y, 100 + i));
   state.grid.density.fill(params.water_cap);
   /** Gives plant `i` a ripe seed at the price of `of`, as if it had paid for it. */
   const ripen = (i, of = species) => {
@@ -221,7 +221,7 @@ async function setUp(places, { grass = {}, arena = square(1000), dt = 1 / 60, ..
     const o = plant.seed.slot * VALUE_STRIDE;
     plant.values[o + PAID] = plant.values[o + SIZE];
   };
-  const sow = (of = species, by = params) => sim.sow(state, by, of, scratch.seeds);
+  const sow = (of = species, by = params) => sim.sow(state, by, [of], scratch.seeds);
   return { sim, params, species, state, scratch, ripen, sow };
 }
 
@@ -330,7 +330,7 @@ test('a plant tries one place per engine step, with two draws from the stream of
   let tries = 0;
   for (let k = 0; k < 60; k++) {
     const times = state.plants.plant.map((plant) => plant.time);
-    assert.equal(sim.step(state, null, t.params, t.species, t.scratch).spawned, 0);
+    assert.equal(sim.step(state, null, t.params, [t.species], t.scratch).spawned, 0);
     const stepped = state.plants.plant.filter((plant, i) => plant.time !== times[i]).length;
     for (let draw = 0; draw < 2 * stepped; draw++) nextU32(expected, expected);
     assert.deepEqual([...state.rng], [...expected], `step ${k}`);
@@ -359,7 +359,7 @@ test('seeds and automatic seedlings of one step keep the spacing, also where sev
     for (let i = 0; i < 60; i++) if (!sim.hasRipeSeed(state.plants.plant[i])) t.ripen(i);
     state.grid.density.fill(4000);
     const { sown } = t.sow();
-    const spawned = sim.spawn(state, params, species, scratch.seeds);
+    const spawned = sim.spawn(state, params, [species], scratch.seeds);
     const { x, y } = state.plants;
     const cells = new Map();
     for (let i = 60; i < state.count; i++) {
@@ -387,7 +387,7 @@ test('a lone plant that a high root or seed price met only briefly still roots a
     let released = 0;
     for (let k = 0; k < 30 * 60; k++) {
       state.grid.density.fill(params.water_cap);
-      sim.feed(state, params, k < 30 ? early : species, scratch.plants);
+      sim.feed(state, params, [k < 30 ? early : species], scratch.plants);
       if (!sim.hasRipeSeed(plant)) continue;
       sim.releaseSeed(plant);
       released++;
@@ -408,7 +408,7 @@ test('a parent is found again after plants before it were removed, and while the
   state.plants.plant[0].gone = true;
   state.plants.plant[1].gone = true;
   const quiet = { ...params, lambda_max: 0 };
-  for (let k = 0; k < 20 && state.nextId === 4; k++) sim.step(state, null, quiet, t.species, t.scratch);
+  for (let k = 0; k < 20 && state.nextId === 4; k++) sim.step(state, null, quiet, [t.species], t.scratch);
   const [parent, other, child] = [0, 1, 2].map((i) => [state.plants.x[i], state.plants.y[i]]);
   assert.deepEqual([parent, other], [[0, 0], [800, 800]]);
   assert.ok(Math.hypot(...child) <= 150 + 1e-3 && Math.hypot(...child) >= params.min_spacing_mm, `${child}`);
@@ -417,7 +417,7 @@ test('a parent is found again after plants before it were removed, and while the
   const big = await setUp([], { arena: square(3000), min_spacing_mm: 0, grass: { seed_range_mm: 100 } });
   const parents = Array.from({ length: 40 }, (_, k) => 10 * k);
   for (let i = 0; i < big.sim.INITIAL_CAPACITY - 5; i++) {
-    big.sim.appendPlant(big.state, big.species, -2800 + 80 * (i % 70), -2800 + 90 * Math.floor(i / 70), i);
+    big.sim.appendPlant(big.state, [big.species], 0, -2800 + 80 * (i % 70), -2800 + 90 * Math.floor(i / 70), i);
   }
   parents.forEach((i) => big.ripen(i, big.sim.createGrass({ ...big.params.grass, seed_store: i / 100 })));
   const first = big.state.count;
@@ -439,7 +439,7 @@ test('plants\' seeds are sown before the automatic ones, and only those count as
   // The books start after the seed, which the test gives.
   const books = follow(sim, state);
   const holdings = sim.plantEnergy(state.plants.plant[0]);
-  const stats = sim.step(state, null, t.params, cheap, t.scratch);
+  const stats = sim.step(state, null, t.params, [cheap], t.scratch);
   books.check(stats, 'the step');
   const { sown, spawned, energySeeded } = stats;
   assert.ok(sown === 1 && spawned > 10, `${sown} of ${spawned}`);
@@ -472,13 +472,13 @@ test('under changing values every seedling holds what its own parent paid, and b
     sim.spill(state.grid, params, scratch.field);
     const waterDecayed = sim.decay(state.grid, params);
     const seeding = state.plants.plant.filter((plant) => plant.seed !== null);
-    const fed = sim.feed(state, params, species, scratch.plants);
+    const fed = sim.feed(state, params, [species], scratch.plants);
     seen.lost += seeding.filter((plant) => plant.dead).length;
     const ripe = state.plants.plant.filter((plant) => sim.hasRipeSeed(plant));
     const paid = ripe.map((plant) => sim.openProjects(plant).find(({ action }) => action === 'seed').paid);
     const holdings = ripe.map((plant) => sim.plantEnergy(plant));
     const count = state.count;
-    const { sown } = sim.sow(state, params, species, scratch.seeds);
+    const { sown } = sim.sow(state, params, [species], scratch.seeds);
     const children = state.plants.plant.slice(count);
     const parents = ripe.map((_, i) => i).filter((i) => ripe[i].seed === null);
     assert.deepEqual([children.length, parents.length], [sown, sown]);
@@ -487,7 +487,7 @@ test('under changing values every seedling holds what its own parent paid, and b
       close(sim.plantEnergy(children[j]), paid[i], `step ${k}, seedling ${j}`, 1e-11);
       seen.prices.add(paid[i].toFixed(6));
     });
-    sim.spawn(state, params, species, scratch.seeds);
+    sim.spawn(state, params, [species], scratch.seeds);
     const energySeeded = state.plants.plant.slice(count + sown).reduce((sum, plant) => sum + sim.plantEnergy(plant), 0);
     books.check({ waterDeposited, waterDecayed, ...fed, energySeeded }, `step ${k}`);
     seen.sown += sown;
@@ -521,7 +521,7 @@ test('the energy of blind seeds that find no room is in the books of the step', 
   let blind = 0;
   for (let k = 1; k <= 20 * 60; k++) {
     const holding = state.plants.plant.filter((plant) => plant.seed !== null);
-    const stats = sim.step(state, { x: 0, y: 0, z: 100 }, params, species, scratch);
+    const stats = sim.step(state, { x: 0, y: 0, z: 100 }, params, [species], scratch);
     books.check(stats, `step ${k}`);
     blind += holding.filter((plant) => plant.seed === null && !plant.dead).length - stats.sown;
   }
@@ -532,15 +532,15 @@ test('a seed that no longer pays for a seedling of its species is lost with its 
   const sim = await loadSim();
   const { createStock, stockDefaults } = await import('../public/worlds/glade/species/stock.mjs');
   const cheap = { ...stockDefaults(), seed_store: 0, seed_range_mm: 300 };
-  const params = { ...await presetWith('standing', { min_spacing_mm: 0, lambda_max: 1 }), species: 'stock' };
+  const params = await presetWith('standing', { min_spacing_mm: 0, lambda_max: 1 });
   const [small, large] = [createStock(cheap), createStock({ ...cheap, leaf_mm: 200 })];
   const { state, scratch } = sim.resetState(params, square(1000));
-  sim.appendPlant(state, small, 0, 0, 100);
+  sim.appendPlant(state, [small], 0, 0, 0, 100);
   const parent = state.plants.plant[0];
   // The plant grows and pays a seed at the small size; nothing is sown meanwhile.
   for (let k = 0; k < 60 * 60 && !sim.hasRipeSeed(parent); k++) {
     state.grid.density.fill(params.water_cap);
-    sim.feed(state, params, small, scratch.plants);
+    sim.feed(state, params, [small], scratch.plants);
   }
   assert.ok(sim.hasRipeSeed(parent), 'no ripe seed within 60 s');
   const paid = sim.paidForSeed(parent);
@@ -548,9 +548,28 @@ test('a seed that no longer pays for a seedling of its species is lost with its 
   // One turn in every step, so the parent is due.
   params.dt = EVERY_STEP;
   const books = follow(sim, state);
-  const stats = sim.step(state, null, params, large, scratch);
+  const stats = sim.step(state, null, params, [large], scratch);
   books.check(stats, 'the step');
   assert.equal(stats.sown, 0);
   assert.ok(stats.energyLost >= paid - 1e-9, `${stats.energyLost} lost, ${paid} paid`);
   assert.ok(!sim.hasRipeSeed(parent));
+});
+
+test('a plant\'s seeds grow into its own species, whatever the share of the automatic ones', async () => {
+  const sim = await loadSim();
+  for (const [kind, share] of [[sim.KINDS.grass, 1], [sim.KINDS.stock, 0]]) {
+    // Below validation on purpose: no automatic seeds.
+    const params = { ...await presetWith('walking', { flower_share: share }), lambda_max: 0 };
+    const speciesList = sim.createSpeciesList(params);
+    const { state, scratch } = sim.resetState({ ...params, lambda_max: 1 }, square(1000));
+    sim.appendPlant(state, speciesList, kind, 0, 0, 100);
+    for (let k = 0; k < 60 * 60 && state.count < 5; k++) {
+      state.grid.density.fill(params.water_cap);
+      sim.step(state, null, params, speciesList, scratch);
+    }
+    assert.equal(state.count, 5);
+    const { plant, kind: kinds } = state.plants;
+    assert.deepEqual([...kinds.subarray(0, 5)], Array(5).fill(kind));
+    assert.deepEqual(plant.map(({ rest }) => rest.species).filter((of) => of !== null && of !== speciesList[kind]), []);
+  }
 });

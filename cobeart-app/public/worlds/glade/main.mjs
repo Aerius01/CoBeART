@@ -3,7 +3,7 @@
 import { PARAMS, PRESETS, defaultParams, switchedParams, validateParams } from './params.mjs';
 import { engineIntervalS } from './sim/plants.mjs';
 import { resetState, resolveFoot, step } from './sim/step.mjs';
-import { SPECIES } from './species/index.mjs';
+import { SPECIES_NAMES, createSpeciesList, updatedSpeciesList } from './species/index.mjs';
 import {
   WIND_MAX_DT_S, clearMeadowField, createMeadowField, packDueRecords, stepMeadowWind, syncMeadowField,
   writePlantTable,
@@ -29,9 +29,6 @@ function showError(err) {
   box.textContent = String(/** @type {Error} */ (err)?.stack ?? err);
 }
 
-/** @param {Readonly<import('./params.mjs').GladeParams>} params @returns the chosen species, built from its values */
-const chosenSpecies = (params) => SPECIES[params.species].create(params[params.species]);
-
 /** @param {EventTarget | null} target */
 const isFormField = (target) => target instanceof Element && target.closest('input, select, textarea') !== null;
 
@@ -41,12 +38,12 @@ async function start() {
 
   /** @type {Readonly<import('./params.mjs').GladeParams>} */
   let params = defaultParams();
-  let species = chosenSpecies(params);
+  let speciesList = createSpeciesList(params);
   let sim = resetState(params, arena);
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
   const assetsBase = new URL(ASSETS_PATH, import.meta.url);
-  const assets = Object.fromEntries(await Promise.all(Object.keys(SPECIES).map(async (name) =>
-    [name, await loadSpeciesAssets(assetsBase, SPECIES[name].create(params[name]))])));
+  const assets = Object.fromEntries(await Promise.all(SPECIES_NAMES.map(async (name, kind) =>
+    [name, await loadSpeciesAssets(assetsBase, speciesList[kind])])));
   const renderer = createRenderer(canvas, arena, assets);
   const field = createMeadowField(renderer.maxTextureSize);
   new ResizeObserver(() => renderer.resize()).observe(canvas);
@@ -67,13 +64,12 @@ async function start() {
   let lastWarnMs = -Infinity;
 
   /**
-   * Makes `nextParams` the live params; the species is rebuilt when the choice or the chosen species' values change,
-   * and every living plant goes on with it.
+   * Makes `nextParams` the live params; a species is rebuilt when its values change, and its living plants go on with
+   * it.
    * @param {Readonly<import('./params.mjs').GladeParams>} nextParams
    */
   const commit = (nextParams) => {
-    const isSame = nextParams.species === params.species && nextParams[nextParams.species] === params[params.species];
-    if (!isSame) species = chosenSpecies(nextParams);
+    speciesList = updatedSpeciesList(speciesList, params, nextParams);
     params = nextParams;
   };
 
@@ -190,7 +186,7 @@ async function start() {
 
   /** @param {import('./sim/field.mjs').Foot} foot */
   const stepOnce = (foot) => {
-    step(sim.state, foot, params, species, sim.scratch);
+    step(sim.state, foot, params, speciesList, sim.scratch);
     if (sim.state.capacity > loggedCapacity) {
       loggedCapacity = sim.state.capacity;
       console.info(`glade: plant capacity grew to ${loggedCapacity}`);
@@ -224,16 +220,15 @@ async function start() {
       windTime += windStepS;
       syncMeadowField(field, sim.state.plants, sim.state.count, params.size_jitter);
       stepMeadowWind(field, params, wind, windStepS);
-      packDueRecords(field, sim.state, species, params.dt);
-      writePlantTable(field, sim.state.plants, species, engineIntervalS(params.dt), params.plant_scale);
-      renderer.render(sim.state, params, species, field, windTime, { view });
+      packDueRecords(field, sim.state, speciesList, params.dt);
+      writePlantTable(field, sim.state.plants, speciesList, engineIntervalS(params.dt), params.plant_scale);
+      renderer.render(sim.state, params, speciesList, field, windTime, { view });
 
       readoutFrames++;
       if (nowMs - readoutMs >= READOUT_INTERVAL_MS) {
         if (Number.isFinite(readoutMs)) {
-          const flowers = species.organs.flower === undefined ? null : field.flowerCount;
-          panel.readout(sim.state.count, field.leafCount, flowers, (readoutFrames * 1000) / (nowMs - readoutMs),
-            renderer.gpuMs());
+          panel.readout(sim.state.count, field.leafCount, field.flowerCount,
+            (readoutFrames * 1000) / (nowMs - readoutMs), renderer.gpuMs());
         }
         readoutMs = nowMs;
         readoutFrames = 0;
@@ -249,7 +244,7 @@ async function start() {
   window.__glade = {
     get params() { return params; },
     get state() { return sim.state; },
-    get species() { return species; },
+    get speciesList() { return speciesList; },
     get view() { return view; },
     get wind() { return wind; },
     get field() { return field; },

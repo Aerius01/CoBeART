@@ -222,7 +222,7 @@ function checkBlades(engine, plant, species, bed, what) {
   const { BLADE_STRIDE } = engine;
   const elongationAge = species.organs.stem.elongation_age;
   const now = standsOf(plant.symbols, plant.clock, elongationAge);
-  const map = engine.createLightMap({ x: [-500, 500], y: [-500, 500] }, species.extinction);
+  const map = engine.createLightMap({ x: [-500, 500], y: [-500, 500] }, bed.map.extinction);
   const blade = new Int32Array(BLADE_STRIDE);
   let onStems = 0;
   for (const organ of [...plant.leaves, ...plant.flowers]) {

@@ -27,9 +27,8 @@ const MAX_SLIDER_SPAN = 1e6;
  * @typedef {object} Panel
  * @property {(visible: boolean) => void} show
  * @property {() => boolean} visible
- * @property {(plants: number, leaves: number, flowers: number | null, fps: number, gpuMs: number | null) => void
- *   } readout writes the readout; null `flowers` (a species without) and a null `gpuMs` (no timer extension, or nothing
- *   measured yet) leave their part out
+ * @property {(plants: number, leaves: number, flowers: number, fps: number, gpuMs: number | null) => void} readout
+ *   writes the readout; a null `gpuMs` (no timer extension, or nothing measured yet) leaves its part out
  * @property {(presetName: import('./params.mjs').PresetName) => void} reload re-reads every control from the committed params and shows the
  *   preset name, discarding unapplied candidate values and any shown error
  */
@@ -199,9 +198,9 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
     },
     visible() { return shown; },
     readout(plants, leaves, flowers, fps, gpuMs) {
-      const blooms = flowers === null ? '' : ` · ${flowers} flowers`;
       const gpu = gpuMs === null ? '' : ` · ${gpuMs.toFixed(1)} ms GPU`;
-      readout.textContent = `${plants} plants · ${leaves} leaves${blooms} · ${fps.toFixed(0)} fps${gpu}`;
+      readout.textContent = `${plants} plants · ${leaves} leaves · ${flowers} flowers · ` +
+        `${fps.toFixed(0)} fps${gpu}`;
     },
     reload(presetName) {
       Object.assign(candidate, getParams());

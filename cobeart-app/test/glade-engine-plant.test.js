@@ -16,9 +16,9 @@ const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 const APEX = { kind: 'A', rank: 2 };
 const BUD = { kind: 'B', rank: -2, azimuth: 0 };
 
-/** A plant of `species` on its own bed. */
-function sow(engine, species, seed = 1) {
-  return { plant: engine.createPlant(species, seed), bed: createBed(engine, species) };
+/** A plant of `species` on its own bed, made with the `options` of createBed. */
+function sow(engine, species, seed = 1, options = {}) {
+  return { plant: engine.createPlant(species, seed), bed: createBed(engine, species, options) };
 }
 
 /** A full-grown blade of a neighbour up to 250 mm from (x, y), outside the arena too. */
@@ -177,8 +177,8 @@ test('after every step of whole lives shoots, leaves and index are what the stri
 test('a fully lit leaf at rest earns, uses and costs what the species says', async () => {
   const engine = await loadEngine();
   // Leaves alone on their shoot and no place to build at, so nothing else happens.
-  const species = fixedSpecies([MAIN, L()], { extinction: 0 });
-  const { plant, bed } = sow(engine, species);
+  const species = fixedSpecies([MAIN, L()]);
+  const { plant, bed } = sow(engine, species, 1, { extinction: 0 });
   run(engine, plant, species, bed, 1);
   const energy = plant.energy;
   const result = feed(engine, plant, species, bed);
@@ -226,8 +226,8 @@ test('a leaf that misses water makes no energy, also where photosynthesis costs 
 test('a leaf whose energy does not fit the store leaves the room to a smaller one', async () => {
   const engine = await loadEngine();
   // The big leaf is the younger one and is served first.
-  const species = fixedSpecies([MAIN, L(0.2), L()], { seedWater: 0.1, extinction: 0 });
-  const { plant, bed } = sow(engine, species);
+  const species = fixedSpecies([MAIN, L(0.2), L()], { seedWater: 0.1 });
+  const { plant, bed } = sow(engine, species, 1, { extinction: 0 });
   run(engine, plant, species, bed, 2);
   const { energyMade: both, energyUsed: upkeep } = feed(engine, plant, species, bed);
   plant.energy = species.energy.store_max + upkeep - both / 2;
@@ -614,9 +614,9 @@ test('the room in the store counts the upkeep that leaves it in the same step', 
 
 test('after a change of size a growing leaf is judged by its full-grown light at the new size', async () => {
   const engine = await loadEngine();
-  const species = fixedSpecies([MAIN, L()], { seedWater: 0.1, seedEnergy: 15, extinction: 0 });
+  const species = fixedSpecies([MAIN, L()], { seedWater: 0.1, seedEnergy: 15 });
   const { flows } = species.organs.leaf;
-  const { plant, bed } = sow(engine, species);
+  const { plant, bed } = sow(engine, species, 1, { extinction: 0 });
   bed.place.mmPerModelMetre = 250;
   run(engine, plant, species, bed, 3 * DT);
   assert.ok(plant.clock < 3, 'the leaf still grows');
@@ -1322,8 +1322,8 @@ test('a plant whose leaves wilt or fade does not rest, however well it is suppli
 
 test('a plant does not rest before its blades are grown in the light map', async () => {
   const engine = await loadEngine();
-  const species = fixedSpecies([MAIN, L()], { seedWater: 0.1, seedEnergy: 20, extinction: 0 });
-  const [one, twin] = [sow(engine, species), sow(engine, species)];
+  const species = fixedSpecies([MAIN, L()], { seedWater: 0.1, seedEnergy: 20 });
+  const [one, twin] = [0, 1].map(() => sow(engine, species, 1, { extinction: 0 }));
   let rested = 0;
   for (let k = 0; k < 30; k++) {
     one.plant.energy = species.energy.store_max;

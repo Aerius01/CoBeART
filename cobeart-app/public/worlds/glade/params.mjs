@@ -22,10 +22,10 @@ export const ROLES = Object.freeze([
  * }} ParamSpec
  * @typedef {'left_hand' | 'right_hand' | 'head' | 'chest_front' | 'chest_back' | 'left_foot' | 'right_foot' | 'stick'} Role
  * @typedef {{
- *   species: import('./species/index.mjs').SpeciesName, foot_role: Role, h: number, R: number, water_input: number,
+ *   flower_share: number, foot_role: Role, h: number, R: number, water_input: number,
  *   foot_timeout_ms: number, water_cap: number,
  *   ground_half_life_s: number, D: number, D_spill: number, water_spawn_min: number, lambda_max: number,
- *   min_spacing_mm: number, plant_scale: number, size_jitter: number, wind_speed_mps: number,
+ *   min_spacing_mm: number, plant_scale: number, size_jitter: number, extinction: number, wind_speed_mps: number,
  *   wind_direction_deg: number, gust_mps: number, dt: number, max_steps_per_frame: number, seed: number,
  *   grass: Readonly<import('./species/grass.mjs').GrassValues>,
  *   stock: Readonly<import('./species/stock.mjs').StockValues>
@@ -39,10 +39,10 @@ export const MAX_CELL_SUBSTEPS = 2_000_000;
 /** @type {(spec: ParamSpec) => Readonly<ParamSpec>} */
 const param = (spec) => Object.freeze(spec);
 
-/** One entry per parameter in the BRIEF.md table, in table order, after the species (the panel lists them so). */
+/** One entry per parameter in the BRIEF.md table, the flowers' share first (the panel lists them so). */
 export const PARAMS = Object.freeze([
-  param({ key: 'species', type: 'enum', default: 'grass', min: null, max: null, step: null, unit: '',
-    kind: 'structural', options: SPECIES_NAMES, description: 'species of the whole meadow' }),
+  param({ key: 'flower_share', type: 'number', default: 0.3, min: 0, max: 1, step: 0.01, unit: 'fraction',
+    kind: 'live', description: 'share of the flowers among the automatic seeds; the rest is grass' }),
   param({ key: 'foot_role', type: 'enum', default: 'right_hand', min: null, max: null, step: null, unit: '',
     kind: 'live', options: ROLES,
     description: 'tracked body that carries the water field (left_foot for live testing)' }),
@@ -73,6 +73,8 @@ export const PARAMS = Object.freeze([
     kind: 'live', description: 'plant size, 1 is real size' }),
   param({ key: 'size_jitter', type: 'number', default: 0.2, min: 0, max: 0.9, step: 0.01, unit: 'fraction',
     kind: 'live', description: 'per-plant size variation, size * (1 ± size_jitter)' }),
+  param({ key: 'extinction', type: 'number', default: 1, min: 0, max: 3, step: 0.05, unit: '',
+    kind: 'live', description: 'how strongly leaves and flowers shade what is below them' }),
   param({ key: 'wind_speed_mps', type: 'number', default: 2, min: 0, max: 20, step: 0.1, unit: 'm/s',
     kind: 'live', description: 'wind speed' }),
   param({ key: 'wind_direction_deg', type: 'number', default: 30, min: 0, max: 360, step: 1, unit: 'deg',
@@ -188,7 +190,7 @@ function nearbyDivisors(h, spanX, spanY) {
 
 /**
  * Throws GladeParamError unless `p` holds exactly the PARAMS keys and the values of every species, each valid and all
- * cross rules satisfied, whichever species is chosen. A value a species rejects throws its SpeciesError.
+ * cross rules satisfied. A value a species rejects throws its SpeciesError.
  * @param {Record<string, unknown>} p
  * @param {Arena} arena
  */

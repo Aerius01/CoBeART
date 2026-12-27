@@ -17,9 +17,9 @@ const rootOf = (engine, plant) => engine.openProjects(plant).find((project) => p
 
 /** A plant of one leaf that can grow nothing but roots, with no water stored: scarce enough to make a root pay. */
 function rootedPlant(engine, values = {}) {
-  const defaults = { uptake: 0.055, rootUpkeep: 0.02, extinction: 0, seedWater: 0 };
+  const defaults = { uptake: 0.055, rootUpkeep: 0.02, seedWater: 0 };
   const species = fixedSpecies([MAIN, L()], { ...defaults, ...values });
-  return { species, plant: engine.createPlant(species, 1), bed: createBed(engine, species) };
+  return { species, plant: engine.createPlant(species, 1), bed: createBed(engine, species, { extinction: 0 }) };
 }
 
 /** A step that pays the leaf's water, on ground that could give the units `supply` and one more `supplyOneMore`. */
@@ -271,7 +271,7 @@ test('a drink asks for the uptake of all units', async () => {
   // The plant's turn, owed 40 steps.
   state.tick = 39;
   state.plants.owed[0] = 39 / 240;
-  sim.feed(state, { ...t.params, dt: 1 / 240 }, species, t.scratch);
+  sim.feed(state, { ...t.params, dt: 1 / 240 }, [species], t.scratch);
   close(before - sim.totalWater(state.grid), 4 * species.roots.uptake / 6, 'drunk', 1e-9);
 });
 
@@ -295,7 +295,7 @@ test('cells stay with their plants through removal and growth of the pool, and f
   const still = { ...t.params, dt: 1 / 240 };
   /** One engine interval, so that every plant has its turn. */
   const run = (of = species) => {
-    for (let k = 0; k < sim.engineInterval(still.dt); k++) sim.feed(state, still, of, t.scratch);
+    for (let k = 0; k < sim.engineInterval(still.dt); k++) sim.feed(state, still, [of], t.scratch);
   };
   state.plants.plant.forEach((_, i) => root(state, i, 1 + i % 4));
   run();
@@ -344,7 +344,7 @@ async function changingRun() {
     const species = all[Math.floor(k / 30) % all.length];
     const foot = k < 20 * 60 ? { x: 500, y: 500, z: 100 } : null;
     const rooted = state.plants.plant.filter((plant) => !plant.dead && plant.root !== null && plant.units > 1);
-    books.check(sim.step(state, foot, foot ? params : dry, species, scratch), `step ${k}`);
+    books.check(sim.step(state, foot, foot ? params : dry, [species], scratch), `step ${k}`);
     seen.openAtDeath += rooted.filter((plant) => plant.dead).length;
     assert.ok(state.grid.density.every((d) => d >= 0), `a cell below zero at step ${k}`);
     for (let i = 0; i < state.count; i++) {
@@ -381,7 +381,7 @@ async function scarceSize(density, pinned) {
       pool.foundUnits[0] = pool.plant[0].units;
       pool.foundReach[0] = species.roots.reach_mm;
     }
-    sim.feed(state, params, species, scratch);
+    sim.feed(state, params, [species], scratch);
   }
   return { size: sim.livingSize(state.plants.plant[0]), units: state.plants.plant[0].units };
 }

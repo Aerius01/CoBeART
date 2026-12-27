@@ -19,11 +19,12 @@ const bloomAt = (aside, size = 1) => [{ kind: '[' }, shootSymbol(1, [0, -aside, 
   { ...flowerSymbol(() => 0, 1, size), rank: 1 }, { kind: ']' }];
 
 /** A plant of one leaf with the places X of `count`, which make what `offer` says, by default nothing. */
-function sownWith(engine, { count = 1, offer = () => null, values = {}, flower = {}, reproduction = {} } = {}) {
+function sownWith(engine,
+  { count = 1, offer = () => null, values = {}, flower = {}, reproduction = {}, extinction = 1 } = {}) {
   const species = addFlower(
     fixedSpecies([MAIN, L(), ...Array(count).fill(X)], { seedWater: 0.1, ...values }), flower, reproduction);
   species.rules.X = offer;
-  return { species, plant: engine.createPlant(species, 1), bed: createBed(engine, species) };
+  return { species, plant: engine.createPlant(species, 1), bed: createBed(engine, species, { extinction }) };
 }
 /** Puts a flower that cost what it does now at the first place of the plant. */
 function putFlower(engine, { species, plant }, aside = 0.3, size = 1) {
@@ -96,7 +97,7 @@ test('a flower with nothing above has all its light, one under a canopy what tha
       const shade = bed.map.shade.slice();
       close(lit(), 1, `size ${size} after ${seconds} s more: open`, 0.01);
       engine.addCanopy(bed.map, 2);
-      close(lit(), Math.exp(-2 * species.extinction), 'under a canopy of 2', 0.01);
+      close(lit(), Math.exp(-2 * bed.map.extinction), 'under a canopy of 2', 0.01);
       engine.addCanopy(bed.map, -2);
       assert.deepEqual(bed.map.shade, shade, 'the map is as it was');
     }
@@ -460,7 +461,7 @@ test('a started seed keeps what was paid while no flower is open', async () => {
 test('a resting plant decides when the light of its flower or of a flower it could build changes', async () => {
   const engine = await loadEngine();
   for (const stands of [true, false]) {
-    const sown = sownWith(engine, { values: { income: 1.5, extinction: 0.5, seedEnergy: 15 },
+    const sown = sownWith(engine, { values: { income: 1.5, seedEnergy: 15 }, extinction: 0.5,
       offer: () => (stands ? null : { action: 'flower', produce: () => bloomAt(0.3).slice(0, 4) }),
       flower: stands ? {} : { flows: { water: 0.5, upkeep: 0.15 } } });
     const { species, plant, bed } = sown;
@@ -506,18 +507,18 @@ test('flowering plants of a glade send seeds out blindly, and the books close wi
     sim.diffuse(state.grid, params, scratch.field);
     sim.spill(state.grid, params, scratch.field);
     const waterDecayed = sim.decay(state.grid, params);
-    const fed = sim.feed(state, params, species, scratch.plants);
+    const fed = sim.feed(state, params, [species], scratch.plants);
     const ripe = state.plants.plant.filter((plant) => sim.hasRipeSeed(plant));
     const holdings = ripe.reduce((sum, plant) => sum + sim.plantEnergy(plant), 0);
     const count = state.count;
-    const { sown: rooted, energyLost: lost } = sim.sow(state, params, species, scratch.seeds);
+    const { sown: rooted, energyLost: lost } = sim.sow(state, params, [species], scratch.seeds);
     const children = state.plants.plant.slice(count);
     const kept = [...ripe, ...children].reduce((sum, plant) => sum + sim.plantEnergy(plant), 0);
     close(lost, (ripe.length - rooted) * sim.seedCostOf(species), `step ${k}: each whole`, 1e-9);
     close(holdings - kept, lost, `step ${k}: energy of the lost seeds`, 1e-9);
     sown += rooted;
     blind += ripe.length - rooted;
-    sim.spawn(state, params, species, scratch.seeds);
+    sim.spawn(state, params, [species], scratch.seeds);
     const automatic = state.plants.plant.slice(count + rooted);
     const energySeeded = automatic.reduce((sum, plant) => sum + sim.plantEnergy(plant), 0);
     const energyLost = fed.energyLost + lost;
@@ -536,7 +537,7 @@ test('the step of the glade counts the lost seeds in its books', async () => {
   let released = 0;
   for (let k = 1; k <= 20 * 60; k++) {
     const seeds = new Map(state.plants.plant.map((plant) => [plant, plant.seed]));
-    const stats = sim.step(state, { x: 0, y: 0, z: 100 }, params, species, scratch);
+    const stats = sim.step(state, { x: 0, y: 0, z: 100 }, params, [species], scratch);
     books.check(stats, `step ${k}`);
     for (const [plant, seed] of seeds) if (seed !== null && plant.seed === null && !plant.dead) released++;
   }

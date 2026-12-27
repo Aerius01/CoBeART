@@ -15,12 +15,15 @@ import { reachOf, uptakeOf } from '../engine/roots.mjs';
 import { hasRipeSeed, paidForSeed, releaseSeed, seedWaitsFor } from '../engine/seeds.mjs';
 import { flowerOf } from '../engine/species.mjs';
 import { isAlive, isLivingShoot } from '../engine/string.mjs';
+import { defaultParams } from '../params.mjs';
 import { PLANT_STEPS_PER_S } from '../sim/plants.mjs';
 import { SPECIES } from '../species/index.mjs';
 
 /** Plant time between two engine steps, s. */
 export const STEP_S = 1 / PLANT_STEPS_PER_S;
 const TIME_TOLERANCE = 1e-9;
+/** How strongly leaves shade, as the glade starts. */
+const EXTINCTION = defaultParams().extinction;
 /** A plant's own light map, wide enough for its leaves: the plants of the row do not shade each other. */
 const GROUND = { x: [-500, 500], y: [-500, 500], z: [0, 2500] };
 /** Upright and at the size of the model, as the page draws it. */
@@ -92,7 +95,7 @@ export function speciesNamed(name) {
 
 /** @returns {RowPlant} */
 function sow(species, seed, start, offset, shade) {
-  const map = createLightMap(GROUND, species.extinction);
+  const map = createLightMap(GROUND, EXTINCTION);
   addCanopy(map, shade);
   return {
     plant: createPlant(species, seed >>> 0), map, own: createOwnIndex(map), seed: seed >>> 0, start, offset, steps: 0,
@@ -144,7 +147,6 @@ export function setShade(row, index) {
  */
 function stepEntry(entry, species, supply) {
   const { plant, map, own } = entry;
-  map.extinction = species.extinction;
   const water = supply * demand(plant, species, STEP_S);
   const around = {
     map, own, place: PLACE, water, supply: supply * uptakeOf(species, plant.units),
@@ -358,7 +360,7 @@ export function readout(row, species, index) {
       seedWaitsFor(plant, species),
     seedsReleased: entry.seedsReleased,
     shade: row.shade,
-    shadeLight: Math.exp(-species.extinction * row.shade),
+    shadeLight: Math.exp(-EXTINCTION * row.shade),
     age: plant.time,
     organDeaths: entry.organDeaths,
     organDrops: entry.organDrops,

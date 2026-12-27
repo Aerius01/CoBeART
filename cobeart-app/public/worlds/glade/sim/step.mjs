@@ -55,18 +55,18 @@ export function createStepScratch(state) {
  * @param {import('./state.mjs').GladeState} state
  * @param {import('./field.mjs').Foot} foot
  * @param {import('../params.mjs').GladeParams} params
- * @param {import('../engine/species.mjs').Species} species built from the values of `params.species`
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList every species, in the order of SPECIES_NAMES
  * @param {StepScratch} scratch
  * @returns {StepStats}
  */
-export function step(state, foot, params, species, scratch) {
+export function step(state, foot, params, speciesList, scratch) {
   const waterDeposited = deposit(state.grid, foot, params, scratch.field);
   diffuse(state.grid, params, scratch.field);
   spill(state.grid, params, scratch.field);
   const waterDecayed = decay(state.grid, params);
-  const books = feed(state, params, species, scratch.plants);
-  const { sown, energyLost } = sow(state, params, species, scratch.seeds);
-  const automatic = spawn(state, params, species, scratch.seeds);
+  const books = feed(state, params, speciesList, scratch.plants);
+  const { sown, energyLost } = sow(state, params, speciesList, scratch.seeds);
+  const automatic = spawn(state, params, speciesList, scratch.seeds);
   let energySeeded = 0;
   for (let i = state.count - automatic; i < state.count; i++) energySeeded += plantEnergy(state.plants.plant[i]);
   return {

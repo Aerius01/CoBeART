@@ -71,14 +71,14 @@ test('every value reaches the species and its offers', async () => {
   const m = await load();
   const values = {
     root_uptake: 0.4, root_upkeep: 0.1, root_reach_mm: 90, root_cost_power: 2, leaf_water: 0.02, photo_share: 0.25, water_reserve: 0.3, seed_water: 0.03, wilt_water_s: 2,
-    leaf_income: 3, leaf_upkeep: 0.2, energy_cap: 12, seed_store: 1, wilt_energy_s: 9, extinction: 0.7,
+    leaf_income: 3, leaf_upkeep: 0.2, energy_cap: 12, seed_store: 1, wilt_energy_s: 9,
     rate_base: 0.3, rate_hunger: 0.2, horizon_s: 2, water_value_min: 0.05, energy_value_min: 0.4, water_scarcity: 1.5,
     energy_scarcity: 0.6, recover_share: 0.45, candidates: 5, seed_worth: 2, seed_range_mm: 700, phyllochron_s: 0.5, fade_s: 3, shoot_lean_deg: 40,
     leaf_rise_mm: 10, crown_spacing_mm: 9,
   };
   for (const [key, def] of Object.entries(m.grassDefaults())) assert.notEqual(values[key], def, key);
   const species = m.createGrass(values);
-  assert.deepEqual([species.phyllochron_s, species.shoot_lean_deg, species.extinction], [0.5, 40, 0.7]);
+  assert.deepEqual([species.phyllochron_s, species.shoot_lean_deg], [0.5, 40]);
   assert.deepEqual(species.water, { reserve_max: 0.3, wilt_s: 2 });
   assert.deepEqual(species.roots, { uptake: 0.4, upkeep: 0.1, reach_mm: 90, cost_power: 2 });
   assert.deepEqual(species.energy, { store_max: 12, wilt_s: 9 });

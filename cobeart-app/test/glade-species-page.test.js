@@ -13,6 +13,7 @@ const load = async () => ({
   ...await import('../public/worlds/glade/engine/string.mjs'),
   ...await import('../public/worlds/glade/engine/light.mjs'),
   ...await import('../public/worlds/glade/render/organ/part-groups.mjs'),
+  ...await import('../public/worlds/glade/params.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
   ...await import('../public/worlds/glade/dev/plant-row.mjs'),
   ...await import('../public/worlds/glade/dev/plant-view.mjs'),
@@ -200,7 +201,8 @@ test('shade from above: none changes nothing, and it is taken away exactly', asy
   shaded.m.setShade(shaded.row, 1.3);
   shaded.m.setShade(shaded.row, 4.1);
   const r = shaded.m.readout(shaded.row, shaded.species, 1);
-  assert.deepEqual([r.shade, r.shadeLight], [4.1, Math.exp(-shaded.species.extinction * 4.1)]);
+  const { extinction } = shaded.m.defaultParams();
+  assert.deepEqual([r.shade, r.shadeLight], [4.1, Math.exp(-extinction * 4.1)]);
   shaded.m.setShade(shaded.row, 0);
   assert.deepEqual(snapshot(shaded.row), snapshot(plain.row));
   assert.throws(() => shaded.m.setShade(shaded.row, -1), /shade is -1/);
@@ -213,7 +215,7 @@ test('a plant sown under shade gets it too, and dead plants leave only the shade
   const first = row.plants[0];
   for (let i = 0; i < 200 && !first.plant.gone; i++) run(0.5, 0);
   assert.ok(first.plant.gone);
-  const canopy = m.createLightMap({ x: [-500, 500], y: [-500, 500] }, species.extinction);
+  const canopy = m.createLightMap({ x: [-500, 500], y: [-500, 500] }, m.defaultParams().extinction);
   m.addCanopy(canopy, 0.5);
   assert.deepEqual(first.map.shade, canopy.shade);
   run(1, 1, true);
@@ -238,19 +240,6 @@ test('a heavily shaded watered plant stops growing', async () => {
   const size = shaded.m.livingSize(plant);
   const openSize = open.m.livingSize(open.row.plants[0].plant);
   assert.ok(!plant.dead && size < openSize / 4, `${size} against ${openSize}`);
-});
-
-test('the light of a row follows the extinction of the living species', async () => {
-  const { m, species, row, run } = await setUp(1);
-  run(5);
-  m.setShade(row, 4);
-  run(m.STEP_S, 1, false, m.STEP_S);
-  const shaded = m.readout(row, species, 0).madePerS;
-  const clear = m.createGrass({ ...m.grassDefaults(), extinction: 0 });
-  m.advanceRow(row, clear, m.STEP_S, { supply: 1, autoRestart: false });
-  const made = m.readout(row, clear, 0).madePerS;
-  // The canopy of 4 let exp(-4) through.
-  assert.ok(made > 20 * shaded && made > 1, `${made} after ${shaded}`);
 });
 
 test('a plant of the row values water by the share it is given', async () => {

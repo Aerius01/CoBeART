@@ -7,6 +7,7 @@
 const loadSim = async () => ({
   ...await import('../../public/worlds/glade/params.mjs'),
   ...await import('../../public/worlds/glade/species/grass.mjs'),
+  ...await import('../../public/worlds/glade/species/index.mjs'),
   ...await import('../../public/worlds/glade/engine/plant.mjs'),
   ...await import('../../public/worlds/glade/engine/needs.mjs'),
   ...await import('../../public/worlds/glade/engine/seeds.mjs'),
@@ -19,7 +20,7 @@ const loadSim = async () => ({
 });
 
 /**
- * Appends a plant at (x, y) mm as spawning would, without charging the ground (writes `state`).
+ * Appends a plant of the first kind at (x, y) mm as spawning would, without charging the ground (writes `state`).
  * @param {Awaited<ReturnType<typeof loadSim>>} sim
  * @param {object} state simulation state
  * @param {object} species
@@ -29,29 +30,30 @@ const loadSim = async () => ({
  * @returns {number} the new plant's slot
  */
 const addPlant = (sim, state, species, x, y, { seed = state.nextId } = {}) =>
-  sim.appendPlant(state, species, x, y, seed);
+  sim.appendPlant(state, [species], 0, x, y, seed);
 
-/** The preset's params with `overrides`. */
-const presetWith = async (preset, overrides) => ({ ...(await loadSim()).PRESETS[preset], ...overrides });
+/** The preset's params for grass alone, with `overrides`. */
+const presetWith = async (preset, overrides) =>
+  ({ ...(await loadSim()).PRESETS[preset], flower_share: 0, ...overrides });
 
 /**
- * Runs the loop for `seconds`, with the foot given per time, calling `each(state, t, stats, species)` after every step.
+ * Runs the loop for `seconds`, with the foot given per time, calling `each(state, t, stats)` after every step.
  * @param {object} params simulation parameters
  * @param {Arena} arena
  * @param {number} seconds
  * @param {(t: number) => Foot} footAt
- * @param {(state: object, t: number, stats: object, species: object) => void} [each]
+ * @param {(state: object, t: number, stats: object) => void} [each]
  * @returns {Promise<object>} the state
  */
 const run = async (params, arena, seconds, footAt, each = () => {}) => {
   const sim = await loadSim();
-  const species = sim.createGrass(params.grass);
+  const speciesList = sim.createSpeciesList(params);
   const { state, scratch } = sim.resetState(params, arena);
   const n = Math.round(seconds / params.dt);
   for (let k = 1; k <= n; k++) {
     const t = k * params.dt;
-    const stats = sim.step(state, footAt(t), params, species, scratch);
-    each(state, t, stats, species);
+    const stats = sim.step(state, footAt(t), params, speciesList, scratch);
+    each(state, t, stats);
   }
   return state;
 };

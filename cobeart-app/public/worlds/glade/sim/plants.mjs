@@ -250,13 +250,13 @@ function drink(state, i, species, dt, bil) {
  * order, so on scarce ground the earlier turn gets the water.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
- * @param {import('../engine/species.mjs').Species} species
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList indexed by the `kind` of a plant
  * @param {PlantScratch} scratch
  * @returns {PlantBooks}
  */
-function stepDue(state, params, species, { own, bil }) {
+function stepDue(state, params, speciesList, { own, bil }) {
   const { light: map } = state;
-  const { plant, owed } = state.plants;
+  const { plant, kind, owed } = state.plants;
   const { dt } = params;
   const n = engineInterval(dt);
   const books = { waterUsed: 0, waterLost: 0, energyMade: 0, energyUsed: 0, energyLost: 0 };
@@ -266,6 +266,7 @@ function stepDue(state, params, species, { own, bil }) {
   for (let i = 0; i < state.count; i++) {
     owed[i] += dt;
     if (!isDue(state, i, n)) continue;
+    const species = speciesList[kind[i]];
     // The supply is read before the drink, because what is left right after a whole interval's drink understates the
     // ground.
     supplyOf(state, i, species, around);
@@ -313,14 +314,14 @@ function removeGone(state) {
  * `engineInterval(dt)` steps, staggered by `id`), then the removal of gone plants. Advances `state.tick`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
- * @param {import('../engine/species.mjs').Species} species
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList indexed by the `kind` of a plant
  * @param {PlantScratch} scratch
  * @returns {PlantBooks}
  */
-export function feed(state, params, species, scratch) {
+export function feed(state, params, speciesList, scratch) {
   state.tick++;
-  state.light.extinction = species.extinction;
-  const books = stepDue(state, params, species, scratch);
+  state.light.extinction = params.extinction;
+  const books = stepDue(state, params, speciesList, scratch);
   removeGone(state);
   return books;
 }

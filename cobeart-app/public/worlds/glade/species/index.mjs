@@ -23,3 +23,28 @@ export const SPECIES = Object.freeze({
 
 /** The names in a fixed order, by which a plant's `kind` counts. @type {readonly SpeciesName[]} */
 export const SPECIES_NAMES = Object.freeze(/** @type {SpeciesName[]} */ (Object.keys(SPECIES)));
+
+/** The `kind` of the plants of each species. @type {Readonly<Record<SpeciesName, number>>} */
+export const KINDS = Object.freeze(/** @type {Record<SpeciesName, number>} */ (
+  Object.fromEntries(SPECIES_NAMES.map((name, kind) => [name, kind]))));
+
+/** @typedef {Readonly<Record<SpeciesName, Readonly<Record<string, number>>>>} SpeciesValues such as the params */
+
+/**
+ * Every species built from its values, in the order of SPECIES_NAMES: the species list of the simulation and the
+ * renderer.
+ * @param {SpeciesValues} values
+ * @returns {readonly import('../engine/species.mjs').Species[]}
+ */
+export const createSpeciesList = (values) => SPECIES_NAMES.map((name) => SPECIES[name].create(values[name]));
+
+/**
+ * The species list for `next`, with a new object only for a species whose values are another object than in `values`:
+ * a plant that rests decides anew when its species is replaced.
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList built from `values`
+ * @param {SpeciesValues} values
+ * @param {SpeciesValues} next
+ * @returns {readonly import('../engine/species.mjs').Species[]}
+ */
+export const updatedSpeciesList = (speciesList, values, next) => SPECIES_NAMES.map((name, kind) =>
+  (next[name] === values[name] ? speciesList[kind] : SPECIES[name].create(next[name])));

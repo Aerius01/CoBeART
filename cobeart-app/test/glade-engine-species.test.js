@@ -20,7 +20,7 @@ function changed(path, value) {
 const FAULTS = [
   ['name', '', 'name'], ['name', REMOVE, 'name'], ['phyllochron_s', 0, 'phyllochron_s'],
   ['phyllochron_s', '1', 'phyllochron_s'], ['shoot_lean_deg', 91, 'shoot_lean_deg'], ['colour', 'green', 'colour'],
-  ['extinction', -1, 'extinction'], ['water', REMOVE, 'water'], ['water', 1, 'water'],
+  ['extinction', 1, 'extinction'], ['water', REMOVE, 'water'], ['water', 1, 'water'],
   ['roots.uptake', -1, 'roots.uptake'], ['water.reserve_max', NaN, 'water.reserve_max'],
   ['water.wilt_s', 0, 'water.wilt_s'], ['water.stock', 1, 'water.stock'],
   ['energy.store_max', REMOVE, 'energy.store_max'], ['energy.wilt_s', 0, 'energy.wilt_s'],

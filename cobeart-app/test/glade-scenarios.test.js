@@ -84,7 +84,7 @@ async function liftedGlade(preset, lift, seconds) {
   const at = {};
   let tenth = null;
   for (let k = 1; k <= seconds * second; k++) {
-    books.check(sim.step(state, k <= lift * second ? still() : null, params, species, scratch), `step ${k}`);
+    books.check(sim.step(state, k <= lift * second ? still() : null, params, [species], scratch), `step ${k}`);
     if (k % second !== 0) continue;
     const t = k / second;
     at[t] = { count: state.count, radius: gladeRadius(state), area: totalArea(sim, state) };
@@ -124,7 +124,7 @@ test('walking, foot still for 20 s: about 700 plants out to 1.3 m, a tenth of th
 });
 
 /**
- * One plant sown on ground that is kept wet, with no automatic seeds. `each(state, params, species, seeds)` follows
+ * One plant sown on ground that is kept wet, with no automatic seeds. `each(state, params, speciesList, seeds)` follows
  * every feed. Returns over `seeds` the mean living area of the plants within 500 mm at the end, how many there are in
  * all, and the most root units of the first.
  */
@@ -138,11 +138,11 @@ async function sownAlone(preset, seconds, { grass = {}, seeds = 3, arena = PATCH
   let units = 0;
   for (let seed = 1; seed <= seeds; seed++) {
     const { state, scratch } = sim.resetState({ ...params, seed }, arena);
-    sim.appendPlant(state, species, 20, 30, 1000 + seed);
+    sim.appendPlant(state, [species], 0, 20, 30, 1000 + seed);
     for (let k = 0; k < Math.round(seconds / params.dt); k++) {
       state.grid.density.fill(params.water_cap);
-      sim.feed(state, params, species, scratch.plants);
-      each(state, params, species, scratch.seeds);
+      sim.feed(state, params, [species], scratch.plants);
+      each(state, params, [species], scratch.seeds);
     }
     size += meanSize(sim, state, 500) / seeds;
     count += state.count / seeds;
@@ -202,7 +202,7 @@ test('crowded plants reach about 11.5 full-size leaves, stop and hold a ripe see
     let threeQuarters = 0;
     for (let k = 1; k <= steps; k++) {
       state.grid.density.fill(params.water_cap);
-      sim.step(state, null, params, species, scratch);
+      sim.step(state, null, params, [species], scratch);
       if (k === Math.round(0.75 * steps)) threeQuarters = meanSize(sim, state, 500);
     }
     const last = meanSize(sim, state, 500);

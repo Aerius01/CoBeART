@@ -30,14 +30,14 @@ test('foot_role options match the contract role enum', async () => {
   assert.deepEqual(PARAMS.find((s) => s.key === 'foot_role').options, ROLES);
 });
 
-test('PARAMS covers the brief table without the species values; only species and h are structural', async () => {
+test('PARAMS covers the brief table without the species values; only h is structural', async () => {
   const { PARAMS } = await loadParams();
   assert.deepEqual(PARAMS.map((s) => s.key), [
-    'species', 'foot_role', 'h', 'R', 'water_input', 'foot_timeout_ms', 'ground_half_life_s', 'water_cap', 'D',
-    'D_spill', 'water_spawn_min', 'lambda_max', 'min_spacing_mm', 'plant_scale', 'size_jitter', 'wind_speed_mps',
-    'wind_direction_deg', 'gust_mps', 'dt', 'max_steps_per_frame', 'seed',
+    'flower_share', 'foot_role', 'h', 'R', 'water_input', 'foot_timeout_ms', 'ground_half_life_s', 'water_cap', 'D',
+    'D_spill', 'water_spawn_min', 'lambda_max', 'min_spacing_mm', 'plant_scale', 'size_jitter', 'extinction',
+    'wind_speed_mps', 'wind_direction_deg', 'gust_mps', 'dt', 'max_steps_per_frame', 'seed',
   ]);
-  assert.deepEqual(PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key), ['species', 'h']);
+  assert.deepEqual(PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key), ['h']);
   for (const spec of PARAMS) {
     assert.ok(['number', 'int', 'enum'].includes(spec.type), spec.key);
     assert.ok(spec.description.length > 0, spec.key);
@@ -88,12 +88,14 @@ test('each numeric bound validates alone, or fails only on its documented cross 
   }
 });
 
-test('spacing, size and wind hold the brief values; spacing beyond h is valid', async () => {
+test('spacing, size, extinction, flower share and wind hold the brief values; spacing beyond h is valid', async () => {
   const { PARAMS, validateParams } = await loadParams();
   for (const [key, def, min, max, step] of [
     ['min_spacing_mm', 75, 0, 400, 1],
     ['plant_scale', 1, 0.1, 5, 0.01],
     ['size_jitter', 0.2, 0, 0.9, 0.01],
+    ['extinction', 1, 0, 3, 0.05],
+    ['flower_share', 0.3, 0, 1, 0.01],
     ['wind_speed_mps', 2, 0, 20, 0.1],
     ['wind_direction_deg', 30, 0, 360, 1],
     ['gust_mps', 4, 0, 30, 0.1],
@@ -113,6 +115,8 @@ test('type and range violations name the parameter', async () => {
     ['water_cap', '400', 'water_cap = "400"'],
     ['foot_role', 'left_knee', 'left_foot'],
     ['max_steps_per_frame', 0, '[1, 16]'],
+    ['flower_share', 1.1, '[0, 1]'],
+    ['extinction', -0.1, '[0, 3]'],
   ]) {
     const p = await withDefaults({ [key]: value });
     await assertParamError(() => validateParams(p, ARENA), key, part);
@@ -207,12 +211,12 @@ test('switchedParams carries foot_role, seed, wind and every structural value fr
   assert.equal(current.water_input, 333);
 });
 
-test('seeding: 31 grass values, one seed worth and range, and fewer automatic seeds in standing', async () => {
+test('seeding: 30 grass values, one seed worth and range, and fewer automatic seeds in standing', async () => {
   const { PRESETS } = await loadParams();
   for (const [name, rate] of [['walking', 400], ['standing', 15]]) {
     const { lambda_max: lambda, grass } = PRESETS[name];
     assert.deepEqual([lambda, grass.seed_worth, grass.seed_range_mm], [rate, 3.6, 1200], name);
-    assert.equal(Object.keys(grass).length, 31, name);
+    assert.equal(Object.keys(grass).length, 30, name);
   }
 });
 
@@ -238,16 +242,6 @@ test('a faulty grass value passes the species error through; missing grass is na
   await assertParamError(() => validateParams(without, ARENA), 'grass', 'missing');
 });
 
-test('species is a structural choice among the species, grass at the start', async () => {
-  const { PARAMS, PRESETS, defaultParams, validateParams } = await loadParams();
-  const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
-  const spec = PARAMS[0];
-  assert.deepEqual([spec.key, spec.type, spec.kind, spec.default], ['species', 'enum', 'structural', 'grass']);
-  assert.deepEqual(spec.options, Object.keys(SPECIES));
-  assert.deepEqual([defaultParams().species, PRESETS.standing.species], ['grass', 'grass']);
-  await assertParamError(() => validateParams({ ...defaultParams(), species: 'rose' }, ARENA), 'species', 'stock');
-});
-
 test('each preset holds the stock defaults with its rates', async () => {
   const { PRESETS } = await loadParams();
   const { STOCK_RATES, stockDefaults } = await import('../public/worlds/glade/species/stock.mjs');
@@ -256,12 +250,12 @@ test('each preset holds the stock defaults with its rates', async () => {
   }
 });
 
-test('the values of every species are checked, whichever is chosen', async () => {
+test('the values of every species are checked, whatever the share of flowers', async () => {
   const { defaultParams, validateParams } = await loadParams();
   const { SpeciesError } = await import('../public/worlds/glade/engine/species.mjs');
   const p = defaultParams();
-  for (const [species, other] of [['grass', 'stock'], ['stock', 'grass']]) {
-    const bad = (values) => ({ ...p, species, [other]: { ...p[other], ...values } });
+  for (const [share, other] of [[0, 'stock'], [1, 'grass']]) {
+    const bad = (values) => ({ ...p, flower_share: share, [other]: { ...p[other], ...values } });
     await assertParamError(() => validateParams(bad({ seed_water: 0.2 }), ARENA), `${other}.seed_water`,
       'water_spawn_min');
     assert.throws(() => validateParams(bad({ r: 1 }), ARENA),
@@ -272,11 +266,28 @@ test('the values of every species are checked, whichever is chosen', async () =>
   }
 });
 
-test('a preset switch keeps the species and brings its values of the new preset', async () => {
+test('the flower share is 0.3 in both presets, and each keeps its own through a switch', async () => {
   const { PRESETS, switchedParams } = await loadParams();
-  const current = Object.freeze({ ...PRESETS.walking, species: 'stock' });
-  const result = switchedParams(PRESETS.standing, current);
-  assert.equal(result.species, 'stock');
+  assert.deepEqual([PRESETS.walking.flower_share, PRESETS.standing.flower_share], [0.3, 0.3]);
+  const current = Object.freeze({ ...PRESETS.walking, flower_share: 0.9 });
+  const result = switchedParams(Object.freeze({ ...PRESETS.standing, flower_share: 0.6 }), current);
+  assert.equal(result.flower_share, 0.6);
   assert.equal(result.stock, PRESETS.standing.stock);
-  assert.equal(result.grass, PRESETS.standing.grass);
+});
+
+test('a change of values makes only the species anew that they belong to', async () => {
+  const { PRESETS } = await loadParams();
+  const { SPECIES_NAMES, createSpeciesList, updatedSpeciesList } =
+    await import('../public/worlds/glade/species/index.mjs');
+  const params = PRESETS.walking;
+  const before = createSpeciesList(params);
+  assert.deepEqual(before.map(({ name }) => name), SPECIES_NAMES);
+  SPECIES_NAMES.forEach((name, kind) => {
+    const next = { ...params, [name]: { ...params[name], root_uptake: 0.2 } };
+    const after = updatedSpeciesList(before, params, next);
+    after.forEach((species, k) => assert.equal(species === before[k], k !== kind, `${name}: species ${k}`));
+    assert.equal(after[kind].roots.uptake, 0.2);
+  });
+  const same = updatedSpeciesList(before, params, { ...params, flower_share: 0.7 });
+  same.forEach((species, k) => assert.equal(species, before[k]));
 });

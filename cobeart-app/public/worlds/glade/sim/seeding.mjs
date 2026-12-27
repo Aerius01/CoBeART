@@ -3,6 +3,7 @@
 import { createPlant } from '../engine/plant.mjs';
 import { hasRipeSeed, leastPaid, paidForSeed, releaseSeed } from '../engine/seeds.mjs';
 import { reproduces } from '../engine/species.mjs';
+import { KINDS } from '../species/index.mjs';
 import { dueGroup, engineInterval } from './plants.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
 import { cellArea, cellOf, ensureCapacity } from './state.mjs';
@@ -134,17 +135,22 @@ function tooClose(state, scratch, cell, px, py, spacing) {
 }
 
 /**
- * Appends a seedling of the species at (x, y) mm, growing the pool if it is full, which replaces the pool's arrays.
- * Takes nothing from the ground.
+ * Appends a seedling of a species at (x, y) mm, growing the pool if it is full, which replaces the pool's arrays. Takes
+ * nothing from the ground.
  * @param {import('./state.mjs').GladeState} state
- * @param {import('../engine/species.mjs').Species} species
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList indexed by the `kind` of a plant
+ * @param {number} kind index of its species
  * @param {number} x mm
  * @param {number} y mm
  * @param {number} seed uint32
  * @param {number | null} [paid] energy its parent paid for it, as for createPlant
  * @returns {number} the new plant's slot
  */
-export function appendPlant(state, species, x, y, seed, paid = null) {
+export function appendPlant(state, speciesList, kind, x, y, seed, paid = null) {
+  const species = speciesList[kind];
+  if (species === undefined) {
+    throw new RangeError(`appendPlant: kind is ${kind}; give an index into the ${speciesList.length} species`);
+  }
   const i = state.count;
   ensureCapacity(state, i + 1);
   const pool = state.plants;
@@ -153,6 +159,7 @@ export function appendPlant(state, species, x, y, seed, paid = null) {
   pool.y[i] = y;
   pool.id[i] = state.nextId;
   pool.seed[i] = seed;
+  pool.kind[i] = kind;
   const { rotation, sizeUnit } = plantPlacement(seed);
   pool.rotation[i] = rotation;
   pool.sizeUnit[i] = sizeUnit;
@@ -179,42 +186,42 @@ function hasRoom(state, params, species, scratch, cell, px, py) {
  * Roots a seed where hasRoom found room: the cell pays its water, and its plant is appended with nextId and a seed
  * drawn from the state's stream. `paid` as for createPlant.
  */
-function takeRoot(state, species, cell, px, py, paid) {
-  state.grid.density[cell] -= species.seedling.water / cellArea(state.grid);
-  appendPlant(state, species, px, py, nextU32(state.rng, state.rng), paid);
+function takeRoot(state, speciesList, kind, cell, px, py, paid) {
+  state.grid.density[cell] -= speciesList[kind].seedling.water / cellArea(state.grid);
+  appendPlant(state, speciesList, kind, px, py, nextU32(state.rng, state.rng), paid);
 }
 
 /**
  * The plants' own seeds (GM15, GM33): each plant that took its engine step in this simulation step and holds a ripe
  * seed tries one place, uniform over the disc of `seeds.range_mm` around it, in slot order. The two draws of a try come
  * from the state's stream. A seed that lands in the arena and finds room leaves its parent, whose payment the seedling
- * holds in full (GM32). At any other try the seed stays and nothing is lost, unless the species has `reproduction`: its
- * plants send their seeds out blindly, and such a seed is lost with its energy (GF10). A seed whose energy no longer
- * pays for a seedling, as the species has become dearer since its first payment, is lost the same way without a try.
+ * holds in full (GM32), and grows into a plant of its parent's species. At any other try the seed stays and nothing is
+ * lost, unless the species has `reproduction`: its plants send their seeds out blindly, and such a seed is lost with
+ * its energy (GF10). A seed whose energy no longer pays for a seedling, as the species has become dearer since its
+ * first payment, is lost the same way without a try.
  * Follows `feed`. Writes `state` and `scratch`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
- * @param {import('../engine/species.mjs').Species} species
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList indexed by the `kind` of a plant
  * @param {SeedScratch} scratch
  * @returns {{ sown: number, energyLost: number }} plants sown, and the energy of the lost seeds, which belongs in the
  *   books of the step
  */
-export function sow(state, params, species, scratch) {
+export function sow(state, params, speciesList, scratch) {
   checkScratch(state, scratch);
   let energyLost = 0;
-  if (species.seeds.worth === 0) return { sown: 0, energyLost };
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0 } = grid;
-  const isBlind = reproduces(species);
-  const least = leastPaid(species);
   const n = engineInterval(params.dt);
   const due = dueGroup(state.tick, n);
   const parents = state.count;
   for (let i = 0; i < parents; i++) {
     if (state.plants.id[i] % n !== due) continue;
     const parent = state.plants.plant[i];
-    if (!hasRipeSeed(parent)) continue;
-    if (paidForSeed(parent) < least) {
+    const kind = state.plants.kind[i];
+    const species = speciesList[kind];
+    if (species.seeds.worth === 0 || !hasRipeSeed(parent)) continue;
+    if (paidForSeed(parent) < leastPaid(species)) {
       energyLost += releaseSeed(parent);
       continue;
     }
@@ -227,8 +234,8 @@ export function sow(state, params, species, scratch) {
     const isInside = px >= x0 && py >= y0 && px < x0 + nx * h && py < y0 + ny * h;
     const cell = isInside ? cellOf(grid, px, py) : -1;
     if (isInside && hasRoom(state, params, species, scratch, cell, px, py)) {
-      takeRoot(state, species, cell, px, py, releaseSeed(parent));
-    } else if (isBlind) {
+      takeRoot(state, speciesList, kind, cell, px, py, releaseSeed(parent));
+    } else if (reproduces(species)) {
       energyLost += releaseSeed(parent);
     }
   }
@@ -236,22 +243,35 @@ export function sow(state, params, species, scratch) {
 }
 
 /**
+ * The species of an automatic seed (GF2, GF52): the flowers' at a chance of `share`, else the grass. Draws from `rng`
+ * only if both are possible.
+ * @param {number} share 0 to 1
+ * @param {Uint32Array} rng the state's stream
+ * @returns {number} its kind
+ */
+function drawKind(share, rng) {
+  if (share <= 0) return KINDS.grass;
+  return share >= 1 || nextFloat(rng, rng) < share ? KINDS.stock : KINDS.grass;
+}
+
+/**
  * Automatic seeds (BRIEF.md section 4, G17), which have no parent: cells in index order; a cell above water_spawn_min
  * draws one float against p = 1 - exp(-lambda * h² * dt), with lambda ramping linearly to lambda_max at water_cap. A
- * hit draws a uniform position in the cell and takes root if there is room. Writes `state` and `scratch`.
+ * hit draws a uniform position in the cell, then its species by `flower_share`, and takes root if there is room. Writes
+ * `state` and `scratch`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
- * @param {import('../engine/species.mjs').Species} species
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList indexed by the `kind` of a plant
  * @param {SeedScratch} scratch
  * @returns {number} plants spawned
  */
-export function spawn(state, params, species, scratch) {
+export function spawn(state, params, speciesList, scratch) {
   checkScratch(state, scratch);
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0, density } = grid;
   const cells = nx * ny;
   const area = cellArea(grid);
-  const { water_spawn_min: spawnMin, water_cap: cap, lambda_max: lambdaMax, dt } = params;
+  const { water_spawn_min: spawnMin, water_cap: cap, lambda_max: lambdaMax, flower_share: share, dt } = params;
   const chance = (lambda) => 1 - Math.exp(-lambda * area * dt);
   const highest = chance(lambdaMax);
   const before = state.count;
@@ -267,7 +287,10 @@ export function spawn(state, params, species, scratch) {
     const py = Math.fround(y0 + (iy + nextFloat(rng, rng)) * h);
     // Float32 rounding can push a position onto the next cell's edge; the stored value must stay in this cell.
     if (cellOf(grid, px, py) !== c) continue;
-    if (hasRoom(state, params, species, scratch, c, px, py)) takeRoot(state, species, c, px, py, null);
+    const kind = drawKind(share, rng);
+    if (hasRoom(state, params, speciesList[kind], scratch, c, px, py)) {
+      takeRoot(state, speciesList, kind, c, px, py, null);
+    }
   }
   return state.count - before;
 }

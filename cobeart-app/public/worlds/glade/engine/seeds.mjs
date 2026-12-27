@@ -23,6 +23,12 @@ export function bodyWorth(species) {
 
 /**
  * @param {Species} species
+ * @returns {number} the least energy a seedling takes from its parent: that of its first leaf and root unit
+ */
+export const leastPaid = (species) => species.seedling.leaf_area + FIRST_UNIT_WORTH;
+
+/**
+ * @param {Species} species
  * @returns {number} energy a seed costs: all that a seedling holds
  */
 export const seedCostOf = (species) => species.seedling.energy + bodyWorth(species);

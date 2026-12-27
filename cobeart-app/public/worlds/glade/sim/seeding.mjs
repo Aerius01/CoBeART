@@ -1,8 +1,7 @@
 // Glade seeds: the plants' own and the automatic ones, where they find room, and how a plant enters the pool
 // (BRIEF.md section 4). Operators change the state they are handed in place.
 import { createPlant } from '../engine/plant.mjs';
-import { FIRST_UNIT_WORTH } from '../engine/roots.mjs';
-import { hasRipeSeed, paidForSeed, releaseSeed } from '../engine/seeds.mjs';
+import { hasRipeSeed, leastPaid, paidForSeed, releaseSeed } from '../engine/seeds.mjs';
 import { reproduces } from '../engine/species.mjs';
 import { dueGroup, engineInterval } from './plants.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
@@ -207,8 +206,7 @@ export function sow(state, params, species, scratch) {
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0 } = grid;
   const isBlind = reproduces(species);
-  // The least createPlant takes from a parent.
-  const leastPaid = species.seedling.leaf_area + FIRST_UNIT_WORTH;
+  const least = leastPaid(species);
   const n = engineInterval(params.dt);
   const due = dueGroup(state.tick, n);
   const parents = state.count;
@@ -216,7 +214,7 @@ export function sow(state, params, species, scratch) {
     if (state.plants.id[i] % n !== due) continue;
     const parent = state.plants.plant[i];
     if (!hasRipeSeed(parent)) continue;
-    if (paidForSeed(parent) < leastPaid) {
+    if (paidForSeed(parent) < least) {
       energyLost += releaseSeed(parent);
       continue;
     }

@@ -22,7 +22,7 @@ import { refreshHealth, snapshotPose } from './pose.mjs';
 import { invest, openProjects, paySeed, valueProjects } from './projects.mjs';
 import { createRestMemo, remember, rest, rests } from './rest.mjs';
 import { FIRST_UNIT_WORTH, growRoot } from './roots.mjs';
-import { bodyWorth, openFlowerSize } from './seeds.mjs';
+import { bodyWorth, leastPaid, openFlowerSize } from './seeds.mjs';
 import { releaseSlot, takeSlot } from './slots.mjs';
 import {
   missedEnergy, missedWater, payUpkeep, payWater, photosynthesize, spendByWorth,
@@ -218,8 +218,8 @@ function show(plant) {
  * @returns {Plant}
  */
 export function createPlant(species, seed, paid = null) {
-  const { water, leaf_area: leafArea, stem_size: stemSize } = species.seedling;
-  const least = leafArea + FIRST_UNIT_WORTH;
+  const { water, stem_size: stemSize } = species.seedling;
+  const least = leastPaid(species);
   if (paid !== null && !(paid >= least)) {
     throw new Error(`createPlant: paid is ${paid}; a seedling of ${species.name} needs at least ${least}`);
   }

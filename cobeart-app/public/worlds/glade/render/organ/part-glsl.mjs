@@ -3,7 +3,7 @@
 
 import { BIRTH_TOLERANCE, CALYX_DEPTH, UNFOLDS } from './part-layout.mjs';
 
-const glslFloat = (/** @type {number} */ x) => x.toFixed(6);
+export const glslFloat = (/** @type {number} */ x) => x.toFixed(6);
 
 /** The uniforms of GLSL_PART_RECORD, without `u_`. */
 export const PART_RECORD_UNIFORMS = Object.freeze(['fadeRate']);

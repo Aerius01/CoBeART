@@ -132,7 +132,8 @@ export function stalkEnd(base, { azimuth, splay, stalk_m: length }, out) {
 
 /**
  * How wide a flower is shown at every twentieth of its opening, over its open width (GF53): the radius of each stage of
- * the bake (dev/organ/flower_mesh.py), with the bud swelling to its size at first.
+ * the bake (dev/organ/flower_mesh.py), with the bud swelling to its size at first (BUD_SWELLS of
+ * render/organ/part-layout.mjs).
  */
 const OPENING_WIDTHS = Object.freeze([0, 0.031, 0.08, 0.093, 0.101, 0.109, 0.113, 0.12, 0.128, 0.13, 0.149, 0.21, 0.299,
   0.409, 0.546, 0.714, 0.845, 0.913, 0.954, 0.987, 1]);

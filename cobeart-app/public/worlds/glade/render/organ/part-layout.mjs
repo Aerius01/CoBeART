@@ -57,6 +57,9 @@ export const CALYX_DEPTH = 0.8;
 /** Share of the opening up to which the bud is closed, that of the bake. Meanwhile the drawn stalk lengthens. */
 export const UNFOLDS = 0.45;
 
+/** Share of the opening in which the newborn bud swells to its size. */
+export const BUD_SWELLS = 0.12;
+
 /**
  * Flower, five vec4s; slots 0 to 7 and 12 to 15 as above.
  * - 8, 9: axis x, y: the way the flower faces and its stalk points;

@@ -363,6 +363,7 @@ test('a resting plant uses the water and upkeep of its flowers, and decides when
 test('an opening flower is as wide in the light map as the bake shows it, and shades by that disc', async () => {
   const engine = await loadEngine();
   const { decodeBlock, parseVat } = await import('../public/worlds/glade/render/vat.mjs');
+  const { BUD_SWELLS } = await import('../public/worlds/glade/render/organ/part-layout.mjs');
   const bytes = readFileSync(path.join(__dirname, '../public/worlds/glade/assets/organs/stock_flower.vat.glb'));
   const vat = parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
   const positions = decodeBlock(vat.blocks.get('position'));
@@ -373,8 +374,7 @@ test('an opening flower is as wide in the light map as the bake shows it, and sh
     const at = Array.from({ length: vat.vertexCount }, (_, v) => 3 * (stage * vat.vertexCount + v));
     const radius = Math.max(...at.map((o) => Math.hypot(positions[o], positions[o + 1])));
     const opened = stage / stages;
-    // BUD_SWELLS of render/organ/flower-shader.mjs: the newborn bud swells to its size.
-    close(engine.openingWidth(opened), radius * smoothstep(opened / 0.12), `width at ${opened}`, 2e-3);
+    close(engine.openingWidth(opened), radius * smoothstep(opened / BUD_SWELLS), `width at ${opened}`, 2e-3);
   }
   close(engine.openingWidth(0.475), (engine.openingWidth(0.45) + engine.openingWidth(0.5)) / 2, 'between stages');
   assert.equal(engine.openingWidth(7), 1);

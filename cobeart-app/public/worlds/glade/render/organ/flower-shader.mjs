@@ -8,7 +8,8 @@ import {
   GLSL_ANGLE_CONSTANTS, GLSL_IGN, GLSL_LIFT, GLSL_PLANT_CELL, GLSL_ROTATE_ABOUT, GLSL_SMOOTHSTEP, GLSL_TIPPED,
   GLSL_VAT_FETCH, GLSL_WIND, GLSL_WIND_UNIFORMS,
 } from '../glsl.mjs';
-import { GLSL_FLOWER_STAND, GLSL_PART_RECORD } from './part-glsl.mjs';
+import { GLSL_FLOWER_STAND, GLSL_PART_RECORD, glslFloat } from './part-glsl.mjs';
+import { BUD_SWELLS } from './part-layout.mjs';
 
 /** Attribute locations shared by the shader and the renderer. */
 export const FLOWER_LOCATIONS = Object.freeze({
@@ -76,7 +77,7 @@ ${GLSL_PLANT_CELL}
 ${GLSL_PART_RECORD}
 ${GLSL_FLOWER_STAND}
 // The share of the opening in which the newborn bud swells to its size.
-const float BUD_SWELLS = 0.12;
+const float BUD_SWELLS = ${glslFloat(BUD_SWELLS)};
 // By how much a bud that dies closed gets thinner and shorter.
 const vec2 BUD_SHRIVELS = vec2(0.45, 0.25);
 

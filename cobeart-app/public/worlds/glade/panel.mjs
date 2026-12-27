@@ -6,7 +6,7 @@
 // flowers, frame rate, GPU time) shows and hides with the panel.
 import GUI from './vendor/lil-gui.esm.min.js';
 import { PARAMS, validateParams } from './params.mjs';
-import { SPECIES } from './species/index.mjs';
+import { SPECIES, SPECIES_NAMES } from './species/index.mjs';
 
 /** Number ranges wider than this get a plain number box instead of a slider (e.g. `seed`). */
 const MAX_SLIDER_SPAN = 1e6;
@@ -48,9 +48,8 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
   // Controls write into these copies on every drag tick; the committed params are frozen.
   /** @type {Record<string, unknown>} */
   const candidate = { ...getParams() };
-  const speciesNames = /** @type {import('./species/index.mjs').SpeciesName[]} */ (Object.keys(SPECIES));
   const speciesCandidates = /** @type {Record<import('./species/index.mjs').SpeciesName, Record<string, number>>} */ (
-    Object.fromEntries(speciesNames.map((name) => [name, { ...getParams()[name] }])));
+    Object.fromEntries(SPECIES_NAMES.map((name) => [name, { ...getParams()[name] }])));
 
   /** @param {unknown} err */
   const showError = (err) => {
@@ -175,7 +174,7 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
     connect(controller, paramField(spec.key), !structural);
   }
 
-  for (const name of speciesNames) {
+  for (const name of SPECIES_NAMES) {
     const speciesFolder = gui.addFolder(name);
     for (const [group, specs] of Object.entries(Object.groupBy(SPECIES[name].values, (spec) => spec.group))) {
       const folder = speciesFolder.addFolder(group).close();
@@ -204,7 +203,7 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
     },
     reload(presetName) {
       Object.assign(candidate, getParams());
-      for (const name of speciesNames) Object.assign(speciesCandidates[name], getParams()[name]);
+      for (const name of SPECIES_NAMES) Object.assign(speciesCandidates[name], getParams()[name]);
       committedPreset = presetName;
       presetState.preset = presetName;
       for (const controller of gui.controllersRecursive()) controller.updateDisplay();

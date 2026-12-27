@@ -1,4 +1,4 @@
-// Grass wind: the wind field (global direction and speed plus travelling noise gusts) and one damped spring per
+// Plant wind: the wind field (global direction and speed plus travelling noise gusts) and one damped spring per
 // plant for whole-plant lean. Pure module: no DOM, no WebGL. Positions in arena mm, wind in m/s, lean in radians.
 
 /**

@@ -74,7 +74,7 @@ async function start() {
   };
 
   /**
-   * Commits `nextParams` with a fresh glade; owed time and the capacity baseline restart with it, and the grass field
+   * Commits `nextParams` with a fresh glade; owed time and the capacity baseline restart with it, and the meadow field
    * is emptied (plant ids restart).
    * @param {Readonly<import('./params.mjs').GladeParams>} nextParams
    */

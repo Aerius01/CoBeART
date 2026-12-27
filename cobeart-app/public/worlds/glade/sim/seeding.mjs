@@ -1,7 +1,7 @@
 // Glade seeds: the plants' own and the automatic ones, where they find room, and how a plant enters the pool
 // (BRIEF.md section 4). Operators change the state they are handed in place.
 import { createPlant } from '../engine/plant.mjs';
-import { hasRipeSeed, leastPaid, paidForSeed, releaseSeed } from '../engine/seeds.mjs';
+import { hasRipeSeed, leastPaid, releaseSeed } from '../engine/seeds.mjs';
 import { KINDS } from '../species/index.mjs';
 import { dueGroup, engineInterval } from './plants.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
@@ -219,8 +219,9 @@ export function sow(state, params, speciesList, scratch) {
     const kind = state.plants.kind[i];
     const species = speciesList[kind];
     if (species.seeds.worth === 0 || !hasRipeSeed(parent)) continue;
-    if (paidForSeed(parent) < leastPaid(species)) {
-      energyLost += releaseSeed(parent);
+    const paid = releaseSeed(parent);
+    if (paid < leastPaid(species)) {
+      energyLost += paid;
       continue;
     }
     // The root makes the places uniform over the area.
@@ -232,9 +233,9 @@ export function sow(state, params, speciesList, scratch) {
     const isInside = px >= x0 && py >= y0 && px < x0 + nx * h && py < y0 + ny * h;
     const cell = isInside ? cellOf(grid, px, py) : -1;
     if (isInside && hasRoom(state, params, species, scratch, cell, px, py)) {
-      takeRoot(state, speciesList, kind, cell, px, py, releaseSeed(parent));
+      takeRoot(state, speciesList, kind, cell, px, py, paid);
     } else {
-      energyLost += releaseSeed(parent);
+      energyLost += paid;
     }
   }
   return { sown: state.count - parents, energyLost };

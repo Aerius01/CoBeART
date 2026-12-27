@@ -1,4 +1,4 @@
-"""Stand-in leaf textures: per variant a healthy and a withered 128 x 1024 RGBA8 PNG.
+"""Stand-in textures of the grass leaf: per variant a healthy and a withered 128 x 1024 RGBA8 PNG.
 
 Row 0 is v = 0 (the sheath base); the sheath is the rows above v_collar, the blade the rest. Alpha is plain (not
 premultiplied) and colour continues under transparent pixels. Only tips, tears and frays are cut out: the leaf's
@@ -76,8 +76,10 @@ def cut_torn(u: Floats, t: Floats, rng: np.random.Generator) -> Mask:
 VARIANTS: tuple[tuple[str, Cut], ...] = (("pointed", cut_pointed), ("split_tip", cut_split),
                                          ("frayed", cut_frayed), ("torn", cut_torn))
 
+STAGES = ("healthy", "withered")
 
-def _noise(rng: np.random.Generator, p: TextureParams, cells: tuple[int, int]) -> Floats:
+
+def noise(rng: np.random.Generator, p: TextureParams, cells: tuple[int, int]) -> Floats:
     """Smooth value noise in [-1, 1], cells = (rows, columns)."""
     grid = rng.uniform(-1.0, 1.0, (cells[0] + 1, cells[1] + 1))
     y = np.linspace(0.0, cells[0] - 1e-9, p.height)
@@ -99,11 +101,21 @@ def _colour(withered: bool, p: TextureParams, rng: np.random.Generator) -> Float
     rgb = np.broadcast_to(sheath * (1 - blade_mix) + blade * blade_mix, (p.height, p.width, 3)).copy()
     midrib = np.exp(-(((u - 0.5) / 0.025) ** 2))[None, :, None]
     veins = np.cos(2.0 * np.pi * 14.0 * u)[None, :, None]
-    mottle = _noise(rng, p, (64, 8))[:, :, None]
+    mottle = noise(rng, p, (64, 8))[:, :, None]
     rgb *= 1.0 + 0.18 * midrib + 0.05 * veins + (0.12 if withered else 0.06) * mottle
-    blotch = np.clip((_noise(rng, p, (40, 6)) - (0.25 if withered else 0.55)) * 3.0, 0.0, 1.0)[:, :, None]
+    blotch = np.clip((noise(rng, p, (40, 6)) - (0.25 if withered else 0.55)) * 3.0, 0.0, 1.0)[:, :, None]
     spot = np.array((0.34, 0.24, 0.12) if withered else (0.36, 0.46, 0.12))
     return np.clip(rgb + (spot - rgb) * 0.6 * blotch, 0.0, 1.0)
+
+
+def write_manifest(out_dir: Path, size: tuple[int, int], v_collar: float, variants: Sequence[str],
+                   stages: Sequence[str]) -> Path:
+    """variants.json of a leaf's textures, whose files are <variant>_<stage>.png; `stages` run from health 1 to 0,
+    evenly spaced."""
+    path = out_dir / "variants.json"
+    path.write_text(json.dumps({"size": list(size), "v_collar": v_collar, "variants": list(variants),
+                                "stages": list(stages)}) + "\n", encoding="utf-8")
+    return path
 
 
 def _alpha(cut: Cut, withered: bool, p: TextureParams, seed: tuple[int, ...]) -> Floats:
@@ -150,13 +162,11 @@ def write_textures(out_dir: Path, p: TextureParams = TextureParams()) -> tuple[P
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     for index, (name, _) in enumerate(VARIANTS):
-        for state, withered in (("healthy", False), ("withered", True)):
+        for state, withered in zip(STAGES, (False, True)):
             path = out_dir / f"{name}_{state}.png"
             path.write_bytes(encode_png(leaf_texture(index, withered, p)))
             written.append(path)
-    manifest = out_dir / "variants.json"
-    manifest.write_text(json.dumps({"size": [p.width, p.height], "v_collar": V_COLLAR,
-                                    "variants": [name for name, _ in VARIANTS]}) + "\n", encoding="utf-8")
+    manifest = write_manifest(out_dir, (p.width, p.height), V_COLLAR, [name for name, _ in VARIANTS], STAGES)
     return (*written, manifest)
 
 

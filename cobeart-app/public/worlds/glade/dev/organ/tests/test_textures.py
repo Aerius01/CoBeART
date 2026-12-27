@@ -2,34 +2,14 @@
 from __future__ import annotations
 
 import json
-import struct
-import zlib
 from pathlib import Path
 
 import numpy as np
 import pytest
-from numpy.typing import NDArray
 
-from organ_support import TEXTURE_DIR
+from organ_support import TEXTURE_DIR, decode_png
 
 import textures as tx
-
-
-def decode_png(path: Path) -> NDArray[np.uint8]:
-    """An RGBA8 PNG with filter type 0 on every row (what textures.py writes)."""
-    data = path.read_bytes()
-    assert data[:8] == b"\x89PNG\r\n\x1a\n"
-    width, height, depth, colour = struct.unpack(">IIBB", data[16:26])
-    assert (depth, colour) == (8, 6), "8 bit RGBA"
-    at, idat = 8, b""
-    while at < len(data):
-        length = struct.unpack(">I", data[at:at + 4])[0]
-        if data[at + 4:at + 8] == b"IDAT":
-            idat += data[at + 8:at + 8 + length]
-        at += length + 12
-    rows = np.frombuffer(zlib.decompress(idat), dtype=np.uint8).reshape(height, 1 + width * 4)
-    assert not rows[:, 0].any()
-    return rows[:, 1:].reshape(height, width, 4)
 
 
 @pytest.fixture(scope="module")
@@ -40,6 +20,7 @@ def manifest() -> dict[str, object]:
 def test_manifest(manifest: dict[str, object]) -> None:
     assert manifest["size"] == [128, 1024]
     assert manifest["v_collar"] == pytest.approx(0.08 / 0.28)
+    assert manifest["stages"] == ["healthy", "withered"]
     variants = manifest["variants"]
     assert len(variants) >= 4 and {"split_tip", "frayed"} <= set(variants)
 
@@ -47,7 +28,7 @@ def test_manifest(manifest: dict[str, object]) -> None:
 def test_every_variant_has_both_images_with_cut_outs(manifest: dict[str, object]) -> None:
     collar = int(manifest["v_collar"] * 1024)
     for name in manifest["variants"]:
-        for state in ("healthy", "withered"):
+        for state in manifest["stages"]:
             image = decode_png(TEXTURE_DIR / f"{name}_{state}.png")
             assert image.shape == (1024, 128, 4)
             alpha = image[:, :, 3]

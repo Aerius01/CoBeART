@@ -1,4 +1,4 @@
-"""The mesh of one grass leaf: cross-section rows, quads and vertex normals. Pure Python, stdlib only.
+"""The mesh of one leaf: cross-section rows, quads and vertex normals. Pure Python, stdlib only.
 
 Each leaf is one continuous surface: its sheath wraps the shoot axis from the shoot base up to the collar, and its
 blade continues the wrap above the collar, leaves the collar along the shoot axis, turns to its angle and arches in its
@@ -9,7 +9,7 @@ Units are metres and radians, Z up.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from decline import cross, rotate, smoothstep, to_tiller_frame, unit
@@ -115,6 +115,9 @@ def leaf_width(w: float, s: float, p: GeometryParams) -> float:
     return max(w * min(1.0, p.outline_base + s * p.outline_rise) * (1.0 - s) ** p.outline_taper, p.min_width_m)
 
 
+Outline = Callable[[float, float, GeometryParams], float]  # (blade width, s, constants) -> width at fraction s
+
+
 def unroll_blend(s: float, unroll: float, p: GeometryParams) -> float:
     """How open the blade is at fraction s: 0 rolled, 1 the mature reference profile.
 
@@ -185,12 +188,13 @@ def wrap_angle(radius: float, blade_width: float, p: GeometryParams) -> float:
 
 
 def leaf_rows(leaf: Leaf, tiller: Tiller, collar_radius: float, p: GeometryParams,
-              emergence_m: float | None = None) -> LeafRows:
+              emergence_m: float | None = None, outline: Outline = leaf_width) -> LeafRows:
     """The continuous surface of one leaf from its values, its shoot and its collar wrap radius.
 
     Reads leaf.attach (the collar on the shoot axis), sheath_length_m, azimuth_rad, angle_from_axis_rad,
     blade_length_m, blade_width_m, unroll and arch_rad, and tiller.base and tiller.direction. emergence_m is the height
-    along the shoot axis at which the blade leaves the enclosing sheaths (default the own collar). Every row is an arc
+    along the shoot axis at which the blade leaves the enclosing sheaths (default the own collar). outline is the
+    width profile of the blade (default the grass's). Every row is an arc
     through the midrib that curls toward the shoot axis, of at most wrap_angle (a split sheath where the wrap would be
     wider than the blade allows):
     - sheath row k (height fraction k / sheath_rows of the own sheath) is the wrap of radius collar_radius *
@@ -226,7 +230,7 @@ def leaf_rows(leaf: Leaf, tiller: Tiller, collar_radius: float, p: GeometryParam
         d = midrib_direction(axis, side, leaf.angle_from_axis_rad, leaf.arch_rad, s, p)
         blend = collar_open_blend(s, leaf.unroll, p)
         theta = lerp(wrap, curl_angle(s, p), blend)
-        blade_width = leaf_width(width, s, p)
+        blade_width = outline(width, s, p)
         # The radius eases late, so the opening margins first slide around the stem instead of flaring out, but the
         # arc never gets wider than the straight blend from the wrap's width to the blade's.
         radius = lerp(collar_radius, blade_width / curl_angle(s, p), blend * blend)

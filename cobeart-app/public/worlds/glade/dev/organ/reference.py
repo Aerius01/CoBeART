@@ -47,9 +47,10 @@ def reference_record(age: float, curves: lc.CurveParams = lc.CurveParams()) -> l
 SHOOT = lm.Tiller(base=(0.0, 0.0, 0.0), direction=(0.0, 0.0, 1.0))
 
 
-def reference_leaf(age: float, p: lm.GeometryParams, curves: lc.CurveParams = lc.CurveParams()) -> ReferenceLeaf:
+def reference_leaf(age: float, p: lm.GeometryParams, curves: lc.CurveParams = lc.CurveParams(),
+                   outline: lm.Outline = lm.leaf_width) -> ReferenceLeaf:
     leaf = reference_record(age, curves)
-    rows = lm.leaf_rows(leaf, SHOOT, lm.sheath_radius(age, curves.elongation_age, p), p)
+    rows = lm.leaf_rows(leaf, SHOOT, lm.sheath_radius(age, curves.elongation_age, p), p, outline=outline)
     positions = tuple(q for row in (*rows.sheath, *rows.blade) for q in row)
     return ReferenceLeaf(positions=positions, shape=lc.leaf_shape(age, curves),
                          direction=dir_from(0.0, leaf.angle_from_axis_rad),

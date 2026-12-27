@@ -26,8 +26,14 @@ const SHOWN = ['first', 'count', 'firstStem', 'stemCount', 'firstFlower', 'flowe
 const GRASS = 0;
 const STOCK = 1;
 
-/** Every species with the values of `params`, by kind. */
-const listOf = ({ SPECIES, SPECIES_NAMES }, params) => SPECIES_NAMES.map((name) => SPECIES[name].create(params[name]));
+/** The values of every species at their defaults, by name. */
+const defaultsOf = ({ SPECIES, SPECIES_NAMES }) =>
+  Object.fromEntries(SPECIES_NAMES.map((name) => [name, SPECIES[name].defaults()]));
+
+test('GRASS and STOCK are the kinds of the species', async () => {
+  const { KINDS } = await load();
+  assert.deepEqual(KINDS, { grass: GRASS, stock: STOCK });
+});
 
 /** Appends a plant at (x, y) mm, without charging the ground (writes `state`). */
 const append = (sim, state, speciesList, kind, x, y, seed = state.nextId) =>
@@ -412,7 +418,7 @@ test('through a random run of frames the leaves are always those of a full rewri
     const pick = (list) => list[Math.floor(random() * list.length)];
     const arena = { x: [0, 1500], y: [0, 1500], z: [0, 2500] };
     let params = { ...sim.PRESETS.walking, flower_share: 0, plant_scale: 2 };
-    let speciesList = listOf(api, params);
+    let speciesList = api.createSpeciesList(params);
     let { state, scratch } = sim.resetState(params, arena);
     const field = api.createMeadowField(MAX_TEXTURE);
     const seen = { removed: 0, reused: 0, quiet: 0, resets: 0, intervals: 0, species: 0, born: 0, partial: 0 };
@@ -429,8 +435,9 @@ test('through a random run of frames the leaves are always those of a full rewri
         params = { ...params, dt: params.dt === 1 / 60 ? 1 / 30 : 1 / 60 };
         seen.intervals++;
       } else if (event === 'species') {
+        const before = params;
         params = { ...params, grass: { ...params.grass, leaf_rise_mm: params.grass.leaf_rise_mm === 6 ? 12 : 6 } };
-        speciesList = [sim.createGrass(params.grass), speciesList[STOCK]];
+        speciesList = api.updatedSpeciesList(speciesList, before, params);
         seen.species++;
       }
       changed ||= event !== null;
@@ -495,12 +502,12 @@ test('in a standing glade the records that resting plants keep are those of a fu
     // Grass with seeds seldom rests, and resting plants are what this test is about.
     const quiet = (from) => ({ ...from, flower_share: 0, grass: { ...from.grass, seed_worth: 0 } });
     let params = quiet(sim.PRESETS.standing);
-    let speciesList = listOf(api, params);
+    let speciesList = api.createSpeciesList(params);
     let { state, scratch } = sim.resetState(params, arena);
     const field = api.createMeadowField(MAX_TEXTURE);
     const switchTo = (preset) => {
       params = quiet(sim.switchedParams(sim.PRESETS[preset], params));
-      speciesList = listOf(api, params);
+      speciesList = api.createSpeciesList(params);
     };
     const events = {
       2100: () => switchTo('walking'),
@@ -508,7 +515,7 @@ test('in a standing glade the records that resting plants keep are those of a fu
       2700: () => {
         params = { ...params, grass: { ...params.grass, leaf_rise_mm: 1.2 * params.grass.leaf_rise_mm } };
       },
-      2701: () => { speciesList = listOf(api, params); },
+      2701: () => { speciesList = api.createSpeciesList(params); },
       // Another dt with the same turns, then with others.
       3000: () => { params = { ...params, dt: 1 / 58 }; },
       3200: () => { params = { ...params, dt: 1 / 40 }; },
@@ -572,7 +579,7 @@ const grown = async (n) => {
   const api = await load();
   const sim = await loadSim();
   const params = sim.defaultParams();
-  const speciesList = listOf(api, params);
+  const speciesList = api.createSpeciesList(params);
   const { state, scratch } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
   for (let k = 0; k < n; k++) append(sim, state, speciesList, GRASS, 50 * k + 25, 25);
   state.grid.density.fill(1e6);
@@ -709,7 +716,7 @@ test('the leaf records grow by doubling and the height bound covers every leaf o
   const sim = await loadSim();
   const params = sim.defaultParams();
   // Long climbing sheaths, so that each term of the bound is well above its rounding step.
-  const speciesList = listOf(api, { ...params, grass: { ...params.grass, leaf_rise_mm: 20 } });
+  const speciesList = api.createSpeciesList({ ...params, grass: { ...params.grass, leaf_rise_mm: 20 } });
   const species = speciesList[GRASS];
   const { state, scratch } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
   const interval = sim.engineIntervalS(params.dt);
@@ -743,7 +750,7 @@ test('the leaf records grow by doubling and the height bound covers every leaf o
 test('the height bound counts a raised base and a blade held up by an older, longer sheath', async () => {
   const api = await load();
   const sim = await loadSim();
-  const speciesList = listOf(api, sim.defaultParams());
+  const speciesList = api.createSpeciesList(sim.defaultParams());
   const leaf = (birth, scale, sheath_m) => ({
     birth, scale, sheath_m, fadeStart: Infinity, dropped: api.NOT_DROPPED, prevHealth: 1, health: 1, azimuth: 0,
     phase: 0, variant: 0, angle_offset: 0,
@@ -819,9 +826,8 @@ test('a glade of flowers keeps the records of plants that rest or only age, as a
     const api = await load();
     const sim = await loadSim();
     const random = api.mulberry32(3);
-    const defaults = Object.fromEntries(api.SPECIES_NAMES.map((name) => [name, api.SPECIES[name].defaults()]));
-    const params = { ...sim.PRESETS.standing, ...defaults, flower_share: 1 };
-    const speciesList = listOf(api, params);
+    const params = { ...sim.PRESETS.standing, ...defaultsOf(api), flower_share: 1 };
+    const speciesList = api.createSpeciesList(params);
     const { state, scratch } = sim.resetState(params, { x: [0, 1000], y: [0, 1000], z: [0, 2500] });
     const field = api.createMeadowField(MAX_TEXTURE);
     const packInto = (target) => {
@@ -895,7 +901,7 @@ test('a glade of flowers keeps the records of plants that rest or only age, as a
 const lonePlant = async (seconds) => {
   const api = await load();
   const sim = await loadSim();
-  const speciesList = api.SPECIES_NAMES.map((name) => api.SPECIES[name].create(api.SPECIES[name].defaults()));
+  const speciesList = api.createSpeciesList(defaultsOf(api));
   const species = speciesList[STOCK];
   const params = sim.PRESETS.standing;
   const { state, scratch } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
@@ -993,7 +999,7 @@ test('the height bound covers stems and flowers', async () => {
   const sim = await loadSim();
   const params = sim.PRESETS.standing;
   const stock = { ...api.SPECIES.stock.defaults(), stem_mm: 100, flower_mm: 100 };
-  const speciesList = listOf(api, { ...params, stock });
+  const speciesList = api.createSpeciesList({ ...params, stock });
   const species = speciesList[STOCK];
   const { state, scratch } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
   append(sim, state, speciesList, STOCK, 250, 250);
@@ -1147,7 +1153,7 @@ test('in a mix the records of each species are those packed from nothing, in gro
 test('new values of one species write its records anew and leave those of the other', async () => {
   const api = await load();
   const sim = await loadSim();
-  const [grass, stock] = api.SPECIES_NAMES.map((name) => api.SPECIES[name].create(api.SPECIES[name].defaults()));
+  const [grass, stock] = api.createSpeciesList(defaultsOf(api));
   const mixed = await handMixed(api, sim, [grass, stock]);
   const { state, params } = mixed;
   for (let k = 0; k < 24; k++) mixed.add(k % 2, 40 * k + 20, 500, Infinity);

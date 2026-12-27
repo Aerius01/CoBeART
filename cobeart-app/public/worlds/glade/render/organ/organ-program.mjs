@@ -146,12 +146,12 @@ export function createVertexArrays(gl, bindMesh, bindRecords) {
 
 /**
  * The draws of an organ whose instances are the records under `key`, one per group.
- * @param {RecordData} records
+ * @param {RecordData} recordData
  * @param {import('./part-groups.mjs').RecordKey} key
  * @param {ReturnType<typeof createVertexArrays>} vertexArrays
  * @returns {{bind: () => void, count: number}[]}
  */
-export const groupDraws = (records, key, vertexArrays) => records.groups().map((group, g) =>
+export const groupDraws = (recordData, key, vertexArrays) => recordData.groups().map((group, g) =>
   ({ count: group[key].count, bind: () => vertexArrays.bind(group, g) }));
 
 /**

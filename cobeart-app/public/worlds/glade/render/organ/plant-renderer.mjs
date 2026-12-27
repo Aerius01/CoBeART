@@ -38,13 +38,13 @@ import { createStemRenderer } from './stem-renderer.mjs';
  * @returns {PlantRenderer}
  */
 export function createPlantRenderer(gl, { leaf, flower, bendHeight, hasStems }, data) {
-  const records = createRecordData(gl);
-  const leaves = createLeafRenderer(gl, leaf, data, records, { lifted: hasStems });
-  const flowers = flower && createFlowerRenderer(gl, flower, data, records);
-  const stems = hasStems ? createStemRenderer(gl, data, records) : null;
+  const recordData = createRecordData(gl);
+  const leaves = createLeafRenderer(gl, leaf, data, recordData, { lifted: hasStems });
+  const flowers = flower && createFlowerRenderer(gl, flower, data, recordData);
+  const stems = hasStems ? createStemRenderer(gl, data, recordData) : null;
   const organUniforms = (species, uniforms) => ({ ...uniforms, bendHeight, shape: partShape(species) });
   return {
-    setGroups: records.setGroups,
+    setGroups: recordData.setGroups,
     drawSolid(species, uniforms) {
       const d = organUniforms(species, uniforms);
       leaves.draw(d);
@@ -63,7 +63,7 @@ export function createPlantRenderer(gl, { leaf, flower, bendHeight, hasStems }, 
       leaves.dispose();
       flowers?.dispose();
       stems?.dispose();
-      records.dispose();
+      recordData.dispose();
     },
   };
 }

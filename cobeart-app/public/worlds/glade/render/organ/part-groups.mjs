@@ -49,6 +49,13 @@ export function emptyGroup(group) {
 }
 
 /**
+ * Whether any of the groups has something to draw.
+ * @param {readonly PartGroup[]} groups
+ */
+export const hasRecords = (groups) =>
+  groups.some(({ leafCount: leaves, stemCount, flowerCount }) => leaves + stemCount + flowerCount > 0);
+
+/**
  * Makes room in `group` for `count` more records of the kind `key`, by doubling.
  * @param {PartGroup} group changed in place
  * @param {RecordKey} key

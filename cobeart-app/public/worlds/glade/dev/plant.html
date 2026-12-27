@@ -56,7 +56,7 @@ import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../
 import { createGroup } from '../render/organ/part-groups.mjs';
 import { FLOWER_RECORD_FLOATS, LIFT_FLOATS, STEM_RECORD_FLOATS } from '../render/organ/part-layout.mjs';
 import { createPlantData } from '../render/organ/plant-data.mjs';
-import { createPlantRenderer } from '../render/organ/plant-renderer.mjs';
+import { createPlantRenderer, drawPlants } from '../render/organ/plant-renderer.mjs';
 import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
 import {
   PAGE_SPECIES, PLACE, advanceRow, createRow, poseRow, projectCells, readout, seedText, setShade, speciesNamed,
@@ -168,12 +168,13 @@ async function start() {
     for (let i = 0; i < field.count; i++) writePlacement(table.data, i * PLANT_FLOATS, field, i, PLACE.mmPerModelMetre);
     poseRow(row, species, group, table.data);
     data.setPlants(table);
-    data.setGroups([group]);
+    const renderer = renderers[entry.name];
+    renderer.setGroups([group]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    renderers[entry.name].draw(species, drawUniforms());
+    drawPlants([{ renderer, species }], drawUniforms());
   };
 
   const price = (name, p) => `${name.padEnd(15)}${p ? `${p.value.toFixed(2)}, interest ${p.interest.toFixed(3)}/s` :

@@ -46,7 +46,7 @@ import { createGroup } from '../render/organ/part-groups.mjs';
 import {
   FLOWER_RECORD_FLOATS, STEM_RECORD_FLOATS, partShape, readFlower, readLeafBase, readStem,
 } from '../render/organ/part-layout.mjs';
-import { createPlantData } from '../render/organ/plant-data.mjs';
+import { createPlantData, createRecordData } from '../render/organ/plant-data.mjs';
 import { createPlantRenderer } from '../render/organ/plant-renderer.mjs';
 import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
 import { PLANT_WIND, windUniforms } from '../render/wind.mjs';
@@ -145,19 +145,21 @@ const median = (sorted) => {
 function captureLeaves(gl, assets, leaves, bendHeight,
   table = createPlantTable(1, gl.getParameter(gl.MAX_TEXTURE_SIZE))) {
   const data = createPlantData(gl);
-  const renderer = createLeafRenderer(gl, assets, data, { lifted: false });
+  const recordData = createRecordData(gl);
+  const renderer = createLeafRenderer(gl, assets, data, recordData, { lifted: false });
   try {
     data.setPlants(table);
     const records = new Float32Array(leaves.length * LEAF_FLOATS);
     const limits = { plantCount: 1, variantCount: renderer.variantCount };
     leaves.forEach((leaf, i) => writeLeaf(records, i, leaf, 0, 0, limits));
-    data.setGroups([{ ...createGroup(), records, leafCount: leaves.length, version: 1 }]);
+    recordData.setGroups([{ ...createGroup(), records, leafCount: leaves.length, version: 1 }]);
     return renderer.capture({
       viewProj: new Float32Array(16), time: 0, bendHeight, shape: partShape(createGrass(grassDefaults())),
       ...windUniforms(PLANT_WIND),
     });
   } finally {
     renderer.dispose();
+    recordData.dispose();
     data.dispose();
   }
 }
@@ -309,7 +311,7 @@ function checkParts(gl, assets, species) {
           group.flowers[o + 3] = clock - shape.openingAge / 3 - 0.45 * shape.wiltAge;
           group.flowers.set([0.6, 0.5], o + 12);
         }
-        data.setGroups([group]);
+        renderer.setGroups([group]);
         const still = capture(false);
         const windy = capture(true);
         /** Where stem pieces and stalks end, in still air (m) and in the wind (arena mm). */

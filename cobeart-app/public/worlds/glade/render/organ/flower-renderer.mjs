@@ -34,10 +34,11 @@ import { FLOWER_RECORD_FLOATS } from './part-layout.mjs';
 /**
  * @param {WebGL2RenderingContext} gl
  * @param {import('./flower-assets.mjs').FlowerAssets} assets its bake checked with checkFlowerVat
- * @param {import('./plant-data.mjs').PlantData} data what it draws
+ * @param {import('./plant-data.mjs').PlantData} data the plants
+ * @param {import('./plant-data.mjs').RecordData} recordData what it draws of them
  * @returns {FlowerRenderer}
  */
-export function createFlowerRenderer(gl, { vat, petal }, data) {
+export function createFlowerRenderer(gl, { vat, petal }, data, recordData) {
   const { openingStages } = flowerParams(vat);
   const { vertexCount } = vat;
   const stageCount = vat.stageTimes.length;
@@ -80,7 +81,7 @@ export function createFlowerRenderer(gl, { vat, petal }, data) {
     vertexAttribute(gl, mesh.uv, FLOWER_LOCATIONS.uv, 'float', 2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
   }, ({ flowers }) => instanceAttributes(gl, flowers.buffer, FLOWER_LOCATIONS.record0, FLOWER_RECORD_FLOATS));
-  const draws = () => groupDraws(data, 'flowers', vertexArrays);
+  const draws = () => groupDraws(recordData, 'flowers', vertexArrays);
 
   return {
     vertexCount,

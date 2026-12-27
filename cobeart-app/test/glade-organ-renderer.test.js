@@ -47,7 +47,7 @@ async function assetsOf(species) {
 async function createRecorded(calls) {
   const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
   const { createPlantData } = await import('../public/worlds/glade/render/organ/plant-data.mjs');
-  const { createPlantRenderer } = await import('../public/worlds/glade/render/organ/plant-renderer.mjs');
+  const { createPlantRenderer, drawPlants } = await import('../public/worlds/glade/render/organ/plant-renderer.mjs');
   const { createGroup } = await import('../public/worlds/glade/render/organ/part-groups.mjs');
   const gl = fakeGl(calls);
   const data = createPlantData(gl);
@@ -64,27 +64,30 @@ async function createRecorded(calls) {
     stems: new Float32Array(16 * 9), flowers: new Float32Array(20 * 9), leafCount, liftCount, stemCount,
     flowerCount, version,
   });
-  /** The calls of drawing `groups` as plants of the species `name`. */
-  const draw = (name, groups) => {
-    data.setGroups(groups);
+  /** The calls of drawing the plants of every species named in `groups`, in this order. */
+  const drawAll = (groups) => {
+    for (const [name, own] of Object.entries(groups)) plants[name].setGroups(own);
     calls.length = 0;
-    plants[name].draw(species[name], { flip: [1, 1] });
+    drawPlants(Object.keys(groups).map((name) => ({ renderer: plants[name], species: species[name] })),
+      { flip: [1, 1] });
     return calls.slice();
   };
-  return { data, groupOf, draw };
+  /** The calls of drawing `groups` as plants of the species `name`. */
+  const draw = (name, groups) => drawAll({ [name]: groups });
+  return { plants, groupOf, draw, drawAll };
 }
 
 const callsOf = (calls, wanted) => calls.filter(([name]) => name === wanted).map(([, ...args]) => args);
 
 test('the texture has a layer per variant and stage, and too many of them are refused', async () => {
   const { createLeafRenderer } = await import('../public/worlds/glade/render/organ/leaf-renderer.mjs');
-  const { createPlantData } = await import('../public/worlds/glade/render/organ/plant-data.mjs');
+  const { createPlantData, createRecordData } = await import('../public/worlds/glade/render/organ/plant-data.mjs');
   const vat = await bakeOf('grass_leaf');
   const { variants } = JSON.parse(readOrgan('grass_leaf/variants.json').toString());
   const create = (calls, stages, limits) => {
     const gl = fakeGl(calls, limits);
     createLeafRenderer(gl, { vat, textures: { variants, stages, size: [1, 1], images: [] } }, createPlantData(gl),
-      { lifted: false });
+      createRecordData(gl), { lifted: false });
   };
   const stages = ['healthy', 'yellow', 'withered'];
   const calls = [];
@@ -119,6 +122,19 @@ test('every organ is drawn once per group that has it, the blended stems after a
   // What follows in the frame finds blending and culling off.
   assert.ok(order.lastIndexOf('disable BLEND') > order.lastIndexOf('drawElementsInstanced TRIANGLES'));
   assert.ok(order.lastIndexOf('disable CULL_FACE') > order.lastIndexOf('drawElementsInstanced TRIANGLES'));
+});
+
+test('each species draws its own records, whatever the other has, and the stems of all come last', async () => {
+  const { drawAll, groupOf } = await createRecorded([]);
+  const instances = (calls) => callsOf(calls, 'drawElementsInstanced').map((args) => args[4]);
+  const stock = [groupOf(3, 3, 5, 4, 1)];
+  const grass = [groupOf(6, 0, 0, 0, 1), groupOf(7, 0, 0, 0, 1)];
+  assert.deepEqual(instances(drawAll({ grass, stock })), [6, 7, 3, 4, 5, 4]);
+  const calls = drawAll({ stock, grass });
+  assert.deepEqual(instances(calls), [3, 4, 6, 7, 5, 4]);
+  const blended = calls.findIndex(([name, cap]) => name === 'enable' && cap === 'BLEND');
+  assert.equal(instances(calls.slice(0, blended)).length, 4);
+  assert.deepEqual(instances(drawAll({ stock })), [3, 4, 5, 4]);
 });
 
 test('leaves without lifts read none, and leaves on stems need one each', async () => {
@@ -158,10 +174,10 @@ test('the plant table is uploaded whole when its size is new, then only the text
 
 test('a group uploads the records it has, once per version, and one that is empty or gone draws nothing', async () => {
   const calls = [];
-  const { data, draw, groupOf } = await createRecorded(calls);
+  const { plants: { stock }, draw, groupOf } = await createRecorded(calls);
   const uploads = (groups) => {
     calls.length = 0;
-    data.setGroups(groups);
+    stock.setGroups(groups);
     return callsOf(calls, 'bufferData').map((args) => args[4]);
   };
   const drawn = (groups) => callsOf(draw('stock', groups), 'drawElementsInstanced').map((args) => args[4]);
@@ -174,7 +190,8 @@ test('a group uploads the records it has, once per version, and one that is empt
   assert.deepEqual(drawn([empty]), []);
   assert.deepEqual(uploads([{ ...full, version: 3 }]), [2 * 28, 2 * 4, 3 * 16, 4 * 20]);
   assert.deepEqual(drawn([]), []);
-  assert.throws(() => data.setGroups([{ ...full, stemCount: 10, version: 4 }]), /stemCount 10 of group 0 does not fit/);
+  assert.throws(() => stock.setGroups([{ ...full, stemCount: 10, version: 4 }]),
+    /stemCount 10 of group 0 does not fit/);
 });
 
 test('every species has a look whose files exist and whose variants are those its leaves pick from', async () => {

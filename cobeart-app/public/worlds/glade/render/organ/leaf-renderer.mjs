@@ -51,11 +51,12 @@ const UNIFORMS = Object.freeze([
 /**
  * @param {WebGL2RenderingContext} gl
  * @param {import('./leaf-assets.mjs').LeafAssets} assets its bake checked with checkLeafVat
- * @param {import('./plant-data.mjs').PlantData} data what it draws
+ * @param {import('./plant-data.mjs').PlantData} data the plants
+ * @param {import('./plant-data.mjs').RecordData} recordData what it draws of them
  * @param {{lifted: boolean}} options whether its leaves grow on stem pieces and so have lifts
  * @returns {LeafRenderer}
  */
-export function createLeafRenderer(gl, { vat, textures }, data, { lifted }) {
+export function createLeafRenderer(gl, { vat, textures }, data, recordData, { lifted }) {
   const params = leafParams(vat);
   const lookup = stageLookup(vat.stageTimes);
   const stageCount = vat.stageTimes.length;
@@ -125,13 +126,13 @@ export function createLeafRenderer(gl, { vat, textures }, data, { lifted }) {
     if (lifted) instanceAttributes(gl, lifts.buffer, LEAF_LOCATIONS.lift, LIFT_FLOATS);
   });
   const draws = () => {
-    data.groups().forEach(({ records, lifts }, g) => {
+    recordData.groups().forEach(({ records, lifts }, g) => {
       if (lifted && lifts.count !== records.count) {
         throw new Error(`leaf renderer: group ${g} has ${lifts.count} lifts for ${records.count} leaves; write one ` +
           'per leaf of a species with stems (poseStepParts)');
       }
     });
-    return groupDraws(data, 'records', vertexArrays);
+    return groupDraws(recordData, 'records', vertexArrays);
   };
 
   return {

@@ -4,8 +4,9 @@
 import { COLUMN_MM, groundLight } from '../engine/light.mjs';
 import { createDataTexture, createGpuTimer, linkProgram } from './gl.mjs';
 import { PLANT_WIND, windUniforms } from './wind.mjs';
+import { hasRecords } from './organ/part-groups.mjs';
 import { createPlantData } from './organ/plant-data.mjs';
-import { createPlantRenderer } from './organ/plant-renderer.mjs';
+import { createPlantRenderer, drawPlants } from './organ/plant-renderer.mjs';
 import { LIGHT_FRAGMENT_SHADER, SCREEN_VERTEX_SHADER, WATER_FRAGMENT_SHADER } from './shaders.mjs';
 import { topDownMatrix } from './view.mjs';
 
@@ -31,9 +32,9 @@ export class GladeWebGL2Error extends Error {
 /**
  * @typedef {object} GladeRenderer
  * @property {(state: import('../sim/state.mjs').GladeState, params: import('../params.mjs').GladeParams,
- *   species: import('../engine/species.mjs').Species, field: import('./field.mjs').MeadowField, time: number,
- *   options?: RenderOptions) => void} render draws one frame of plants of `species`; `field` holds the packed plant
- *   table and records, `time` (s) drives the sway
+ *   speciesList: readonly import('../engine/species.mjs').Species[], field: import('./field.mjs').MeadowField,
+ *   time: number, options?: RenderOptions) => void} render draws one frame of the plants of all species; `field` holds
+ *   the packed plant table and records, `time` (s) drives the sway
  * @property {number} maxTextureSize what createMeadowField needs
  * @property {() => number | null} gpuMs newest GPU time of drawing the plants, null until one is measured, while they
  *   are not drawn or without the timer extension
@@ -124,7 +125,7 @@ export function createRenderer(canvas, arena, assets) {
   }
 
   const data = createPlantData(gl);
-  // All species from the start, so that a change of species does not stall a frame.
+  // All species from the start, so that the first plant of one does not stall a frame.
   const plants = Object.fromEntries(Object.entries(assets).map(([name, own]) =>
     [name, createPlantRenderer(gl, own, data)]));
   const gpuTimer = createGpuTimer(gl);
@@ -226,7 +227,7 @@ export function createRenderer(canvas, arena, assets) {
   }
 
   /** @type {GladeRenderer['render']} */
-  function render(state, params, species, field, time, { view = 'none' } = {}) {
+  function render(state, params, speciesList, field, time, { view = 'none' } = {}) {
     assertLive();
     assertGrid(state.grid);
     assertLightMap(state.light);
@@ -248,9 +249,13 @@ export function createRenderer(canvas, arena, assets) {
     }
     uniforms.time = time;
     data.setPlants(field.table);
-    data.setGroups(field.groups);
+    const drawn = speciesList.flatMap((species, kind) => {
+      const { groups } = field.records[kind];
+      return hasRecords(groups) ? [{ renderer: plants[species.name], species, groups }] : [];
+    });
+    for (const { renderer, groups } of drawn) renderer.setGroups(groups);
     gpuTimer?.begin();
-    plants[species.name].draw(species, uniforms);
+    drawPlants(drawn, uniforms);
     gpuTimer?.end();
     gpuMs = gpuTimer?.poll() ?? gpuMs;
   }

@@ -35,7 +35,7 @@ import {
 } from '../render/organ/leaf-layout.mjs';
 import { createGroup } from '../render/organ/part-groups.mjs';
 import { createPlantData } from '../render/organ/plant-data.mjs';
-import { createPlantRenderer } from '../render/organ/plant-renderer.mjs';
+import { createPlantRenderer, drawPlants } from '../render/organ/plant-renderer.mjs';
 import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
 import { createGrass, grassDefaults } from '../species/grass.mjs';
 import { obliqueMatrix, topDownMatrix } from '../render/view.mjs';
@@ -179,7 +179,7 @@ async function start() {
   if (!gl) throw new Error('WebGL2 is not available in this browser');
   const { vat, textures } = assets.leaf;
   const data = createPlantData(gl);
-  const plants = createPlantRenderer(gl, assets, data);
+  const renderer = createPlantRenderer(gl, assets, data);
   const timer = createGpuTimer(gl);
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   // How high the clump's leaves reach at size 1: base, sheath, enclosed length and blade of the longest reference leaf.
@@ -299,8 +299,8 @@ async function start() {
     data.setPlants(table);
     group.leafCount = index;
     group.version++;
-    data.setGroups([group]);
-    drawTimed(() => plants.draw(species, uniforms));
+    renderer.setGroups([group]);
+    drawTimed(() => drawPlants([{ renderer, species }], uniforms));
     return writeMs;
   };
   const leavesDrawn = () => field.count * clump.length;

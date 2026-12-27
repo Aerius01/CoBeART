@@ -1,9 +1,10 @@
 // Draws the plants of one species: its leaves, flowers and stems, each by its own renderer, from the same plants and
-// records and with the same wind, so that they stay together.
+// records and with the same wind, so that they stay together. drawPlants draws those of several species.
 
 import { createFlowerRenderer } from './flower-renderer.mjs';
 import { createLeafRenderer } from './leaf-renderer.mjs';
 import { partShape } from './part-layout.mjs';
+import { createRecordData } from './plant-data.mjs';
 import { createStemRenderer } from './stem-renderer.mjs';
 
 /** @typedef {Omit<import('../gl.mjs').ViewWindUniforms, 'bendHeight'>} PlantUniforms a draw's view, time and wind */
@@ -18,9 +19,12 @@ import { createStemRenderer } from './stem-renderer.mjs';
 
 /**
  * @typedef {object} PlantRenderer
- * @property {(species: import('../../engine/species.mjs').Species, uniforms: PlantUniforms) => void} draw draws all
- *   groups of its data into the bound framebuffer (no clear), whose size is the viewport's. The depth test is on
- *   afterwards, blending and culling are off
+ * @property {import('./plant-data.mjs').RecordData['setGroups']} setGroups the records of the plants of this species,
+ *   which are all that it draws
+ * @property {(species: import('../../engine/species.mjs').Species, uniforms: PlantUniforms) => void} drawSolid draws
+ *   the leaves and flowers
+ * @property {(species: import('../../engine/species.mjs').Species, uniforms: PlantUniforms) => void} drawStems draws
+ *   the stems, blended over what is there
  * @property {(species: import('../../engine/species.mjs').Species, uniforms: PlantUniforms) => PlantCapture} capture
  *   what the vertex shaders make of the records, by transform feedback
  * @property {{leaf: number, flower: number, stem: number}} vertexCounts per organ
@@ -30,21 +34,23 @@ import { createStemRenderer } from './stem-renderer.mjs';
 /**
  * @param {WebGL2RenderingContext} gl
  * @param {import('./species-look.mjs').SpeciesAssets} assets of the species
- * @param {import('./plant-data.mjs').PlantData} data what it draws; it may be shared with those of other species
+ * @param {import('./plant-data.mjs').PlantData} data the plant table, which it may share with those of other species
  * @returns {PlantRenderer}
  */
 export function createPlantRenderer(gl, { leaf, flower, bendHeight, hasStems }, data) {
-  const leaves = createLeafRenderer(gl, leaf, data, { lifted: hasStems });
-  const flowers = flower && createFlowerRenderer(gl, flower, data);
-  const stems = hasStems ? createStemRenderer(gl, data) : null;
+  const records = createRecordData(gl);
+  const leaves = createLeafRenderer(gl, leaf, data, records, { lifted: hasStems });
+  const flowers = flower && createFlowerRenderer(gl, flower, data, records);
+  const stems = hasStems ? createStemRenderer(gl, data, records) : null;
   const organUniforms = (species, uniforms) => ({ ...uniforms, bendHeight, shape: partShape(species) });
   return {
-    draw(species, uniforms) {
+    setGroups: records.setGroups,
+    drawSolid(species, uniforms) {
       const d = organUniforms(species, uniforms);
       leaves.draw(d);
       flowers?.draw(d);
-      stems?.draw(d);
     },
+    drawStems: (species, uniforms) => stems?.draw(organUniforms(species, uniforms)),
     capture(species, uniforms) {
       const d = organUniforms(species, uniforms);
       return {
@@ -57,6 +63,19 @@ export function createPlantRenderer(gl, { leaf, flower, bendHeight, hasStems }, 
       leaves.dispose();
       flowers?.dispose();
       stems?.dispose();
+      records.dispose();
     },
   };
+}
+
+/**
+ * Draws the plants of several species into the bound framebuffer (no clear), whose size is the viewport's. The stems of
+ * all come last, as they are blended over what is drawn before. The depth test is on afterwards, blending and culling
+ * are off.
+ * @param {readonly {renderer: PlantRenderer, species: import('../../engine/species.mjs').Species}[]} drawn
+ * @param {PlantUniforms} uniforms
+ */
+export function drawPlants(drawn, uniforms) {
+  for (const { renderer, species } of drawn) renderer.drawSolid(species, uniforms);
+  for (const { renderer, species } of drawn) renderer.drawStems(species, uniforms);
 }

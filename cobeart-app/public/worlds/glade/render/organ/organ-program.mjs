@@ -8,6 +8,7 @@ import {
 import { PLANT_UNIT } from './plant-data.mjs';
 
 /** @typedef {import('./plant-data.mjs').PlantData} PlantData */
+/** @typedef {import('./plant-data.mjs').RecordData} RecordData */
 /** @typedef {import('./plant-data.mjs').GroupBuffers} GroupBuffers */
 
 /**
@@ -145,12 +146,12 @@ export function createVertexArrays(gl, bindMesh, bindRecords) {
 
 /**
  * The draws of an organ whose instances are the records under `key`, one per group.
- * @param {PlantData} data
+ * @param {RecordData} records
  * @param {import('./part-groups.mjs').RecordKey} key
  * @param {ReturnType<typeof createVertexArrays>} vertexArrays
  * @returns {{bind: () => void, count: number}[]}
  */
-export const groupDraws = (data, key, vertexArrays) => data.groups().map((group, g) =>
+export const groupDraws = (records, key, vertexArrays) => records.groups().map((group, g) =>
   ({ count: group[key].count, bind: () => vertexArrays.bind(group, g) }));
 
 /**

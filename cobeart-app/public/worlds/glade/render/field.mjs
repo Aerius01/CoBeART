@@ -55,6 +55,18 @@ const MM_PER_M = 1000;
  */
 
 /**
+ * The records of the plants of one species.
+ * @typedef {object} SpeciesRecords
+ * @property {import('./organ/part-layout.mjs').PartGroup[]} groups group g holds those of the plants with
+ *   `id % groups.length === g`, which take their engine steps together. Its `version` is that of the field when it was
+ *   written last
+ * @property {Record<import('./organ/part-groups.mjs').RecordKey, Float32Array>} spare the next group is written into
+ *   these, whose place its old records then take
+ * @property {import('../engine/species.mjs').Species | null} species with which they were packed; null before the first
+ *   time
+ */
+
+/**
  * The live plants in the pool's order (ascending id), as stepPlants' PlantField plus what stays constant for a
  * plant's life, and what the renderers of leaves, stem pieces and flowers draw.
  * @typedef {import('./wind.mjs').PlantField & {
@@ -66,11 +78,9 @@ const MM_PER_M = 1000;
  *   shown: ShownPlants,
  *   freeRows: number[],
  *   table: import('./organ/leaf-layout.mjs').PlantTable,
- *   groups: import('./organ/part-layout.mjs').PartGroup[],
- *   spare: Record<import('./organ/part-groups.mjs').RecordKey, Float32Array>,
+ *   records: SpeciesRecords[],
  *   version: number,
  *   packedTick: number,
- *   packedSpecies: import('../engine/species.mjs').Species | null,
  *   leafCount: number,
  *   stemCount: number,
  *   flowerCount: number,
@@ -82,14 +92,12 @@ const MM_PER_M = 1000;
  * }} MeadowField
  *   `row` is the plant's row in `table`, the same for its whole life, as its leaf records point to it: pool slots shift
  *   when older plants go. `table` has `capacity` rows; of its `used` ones, `freeRows` are those without a plant. Its
- *   rows keep the tint they got at the plant's birth. Group g holds the leaves, stem pieces and flowers of the plants
- *   with `id % groups.length === g`, which take their engine steps together, as they were packed at tick `packedTick`
- *   with `packedSpecies` (null before the first time); `version` is the highest a group has had. The next group is
- *   written into `spare`, whose place its old records then take. `leafCount`, `stemCount` and `flowerCount` count the
- *   records of all groups, those about to be born included; `heightMm` bounds how far from the floor any of them
- *   reaches; `windGain` in [0, 1] is the share of the parameters' wind speed and gusts that currently blows.
- *   `sizeJitter` is that of the last sync, NaN before the first. `settled` says that no wind blows and every plant is
- *   upright and still; new plants are born so
+ *   rows keep the tint they got at the plant's birth. `records` holds the leaves, stem pieces and flowers by the
+ *   `kind` of their plant, as they were packed at tick `packedTick`; `version` is the highest a group has had.
+ *   `leafCount`, `stemCount` and `flowerCount` count the records of all species, those about to be born included;
+ *   `heightMm` bounds how far from the floor any of them reaches; `windGain` in [0, 1] is the share of the parameters'
+ *   wind speed and gusts that currently blows. `sizeJitter` is that of the last sync, NaN before the first. `settled`
+ *   says that no wind blows and every plant is upright and still; new plants are born so
  */
 
 const FLOATS = /** @type {const} */ ([
@@ -135,11 +143,9 @@ export function createMeadowField(maxTextureSize) {
     capacity: INITIAL_CAPACITY,
     maxTextureSize,
     freeRows: [],
-    groups: [],
-    spare: createRecords(),
+    records: [],
     version: 0,
     packedTick: 0,
-    packedSpecies: null,
     leafCount: 0,
     stemCount: 0,
     flowerCount: 0,
@@ -166,7 +172,7 @@ export function clearMeadowField(field) {
   field.flowerCount = 0;
   field.freeRows.length = 0;
   field.table.used = 0;
-  field.packedSpecies = null;
+  for (const own of field.records) own.species = null;
 }
 
 /**
@@ -272,16 +278,14 @@ export function stepMeadowWind(field, params, on, dt) {
 }
 
 /**
- * Which groups may have stepped since the last packing; all of them if none of the records fits the state any more.
- * @param {MeadowField} field
+ * Which groups may have stepped since the last packing.
+ * @param {number} packedTick
  * @param {number} tick
- * @param {boolean} stale
- * @returns {number[]}
+ * @param {number} interval an engineInterval
+ * @returns {Set<number>}
  */
-function dueGroups({ groups: { length: interval }, packedTick }, tick, stale) {
-  const steps = stale ? interval : Math.min(interval, tick - packedTick);
-  return Array.from({ length: steps }, (_, k) => dueGroup(tick - k, interval));
-}
+const dueGroups = (packedTick, tick, interval) =>
+  new Set(Array.from({ length: Math.min(interval, tick - packedTick) }, (_, k) => dueGroup(tick - k, interval)));
 
 /** How far above its base the records `first` to `end` reach, in model metres. */
 function highestTop(records, first, end, reference) {
@@ -404,31 +408,48 @@ function swapRecords(group, spare) {
 }
 
 /**
- * Writes group `g` into the spare arrays, which take the place of its own. Plants that only rested since their records
- * were posed keep them, unless all are `stale`; so do, with older births, those of a species with parts that
- * onlyAged.
+ * Empties group `g` for writing it anew: its records go to the spare arrays, whose place it takes.
+ * @param {SpeciesRecords} own changed in place
+ * @param {number} g
+ * @param {number} version
+ */
+function startGroup({ groups, spare }, g, version) {
+  swapRecords(groups[g], spare);
+  emptyGroup(groups[g]);
+  groups[g].version = version;
+}
+
+/**
+ * Writes group `g` of every species that `isWritten` names. Plants that only rested since their records were posed keep
+ * them, unless those of their species are stale; so do, with older births, those of a species with parts that onlyAged.
  * @param {MeadowField} field
  * @param {number} g
- * @param {readonly import('../engine/plant.mjs').Plant[]} plants by slot
- * @param {import('../engine/species.mjs').Species} species
- * @param {boolean} stale
+ * @param {Pick<import('../sim/state.mjs').PlantPool, 'plant' | 'kind'>} plants
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList
+ * @param {readonly boolean[]} isWritten by kind
+ * @param {readonly boolean[]} isStale by kind, whether none of its former records fits the state any more
  */
-function packGroup(field, g, plants, species, stale) {
-  const { count, id, row, shown, groups, spare } = field;
-  const group = groups[g];
-  const withParts = hasParts(species);
+function packGroup(field, g, { plant: plants, kind }, speciesList, isWritten, isStale) {
+  const { count, id, row, shown, records, version } = field;
+  const interval = records[0].groups.length;
   // From here on `spare` holds the former records.
-  swapRecords(group, spare);
-  emptyGroup(group);
-  group.version = field.version;
+  records.forEach((own, k) => {
+    if (isWritten[k]) startGroup(own, g, version);
+  });
   for (let i = 0; i < count; i++) {
-    if (id[i] % groups.length !== g) continue;
+    if (id[i] % interval !== g) continue;
+    const k = kind[i];
+    if (!isWritten[k]) continue;
     const plant = plants[i];
     if (plant.lastDt === 0) continue;
+    const species = speciesList[k];
+    const { groups, spare } = records[k];
+    const group = groups[g];
+    const withParts = hasParts(species);
     const r = row[i];
-    if (!stale && shown.shownClock[r] === plant.shownClock) {
+    if (!isStale[k] && shown.shownClock[r] === plant.shownClock) {
       appendKept(shown, group, r, spare, species, withParts);
-    } else if (withParts && !stale && onlyAged(shown, r, plant)) {
+    } else if (withParts && !isStale[k] && onlyAged(shown, r, plant)) {
       appendAged(shown, group, r, spare, plant, species);
     } else {
       appendPosed(shown, group, r, plant, species, withParts);
@@ -443,32 +464,51 @@ function packGroup(field, g, plants, species, stale) {
   }
 }
 
-/** The records of a kind in all groups, by where a group counts them. */
-const totalOf = ({ groups }, counted) => groups.reduce((sum, group) => sum + group[counted], 0);
+/** The records of a kind of organ in all groups, by where a group counts them. */
+const totalOf = ({ records }, counted) =>
+  records.reduce((total, { groups }) => groups.reduce((sum, group) => sum + group[counted], total), 0);
+
+/**
+ * Gives every species its records in `interval` groups.
+ * @param {MeadowField} field changed in place
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList
+ * @param {number} interval an engineInterval
+ * @returns {boolean[]} by kind, whether none of its records fits the state any more: after clearMeadowField, with a new
+ *   species or with other groups
+ */
+function renewRecords({ records }, speciesList, interval) {
+  return speciesList.map((species, k) => {
+    records[k] ??= { groups: [], spare: createRecords(), species: null };
+    const own = records[k];
+    const isStale = own.species !== species || own.groups.length !== interval;
+    if (own.groups.length !== interval) own.groups = Array.from({ length: interval }, createGroup);
+    own.species = species;
+    return isStale;
+  });
+}
 
 /**
  * Brings the records of the leaves, stem pieces and flowers of the plants that may have stepped since the last call up
- * to date (GM36). In between, the shader moves them from one engine step to the next by the plants' clocks, which
- * writePlantTable writes. A plant that is gone went in its own step, so its group is written anew. A plant without a
- * step has no size yet and no records. `field` must have been synced with the state. Mutates `field`.
+ * to date (GM36), and those of every plant of a species that was made anew. In between, the shader moves them from one
+ * engine step to the next by the plants' clocks, which writePlantTable writes. A plant that is gone went in its own
+ * step, so its group is written anew. A plant without a step has no size yet and no records. `field` must have been
+ * synced with the state. Mutates `field`.
  * @param {MeadowField} field
  * @param {Pick<import('../sim/state.mjs').GladeState, 'plants' | 'tick'>} state
- * @param {import('../engine/species.mjs').Species} species
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList all species, by `kind`
  * @param {number} dt s, a simulation step
  */
-export function packDueRecords(field, { plants: { plant }, tick }, species, dt) {
+export function packDueRecords(field, { plants, tick }, speciesList, dt) {
   const interval = engineInterval(dt);
-  // After clearMeadowField, with a new species or with other groups no record fits the state.
-  const stale = field.packedSpecies !== species || field.groups.length !== interval;
-  if (field.groups.length !== interval) {
-    field.groups = Array.from({ length: interval }, createGroup);
-  }
-  const due = dueGroups(field, tick, stale);
+  const isStale = renewRecords(field, speciesList, interval);
+  const due = dueGroups(field.packedTick, tick, interval);
   field.packedTick = tick;
-  field.packedSpecies = species;
-  if (due.length === 0) return;
+  if (due.size === 0 && !isStale.includes(true)) return;
   field.version++;
-  for (const g of due) packGroup(field, g, plant, species, stale);
+  for (let g = 0; g < interval; g++) {
+    const isWritten = isStale.map((stale) => stale || due.has(g));
+    if (isWritten.includes(true)) packGroup(field, g, plants, speciesList, isWritten, isStale);
+  }
   field.leafCount = totalOf(field, 'leafCount');
   field.stemCount = totalOf(field, 'stemCount');
   field.flowerCount = totalOf(field, 'flowerCount');
@@ -480,21 +520,21 @@ export function packDueRecords(field, { plants: { plant }, tick }, species, dt) 
  * which has no limit of its own (GE40). `field` must have been synced with `plants`. Mutates `field`.
  * @param {MeadowField} field
  * @param {import('../sim/state.mjs').PlantPool} plants
- * @param {import('../engine/species.mjs').Species} species
+ * @param {readonly import('../engine/species.mjs').Species[]} speciesList all species, by `kind`
  * @param {number} intervalS s between two engine steps of a plant
  * @param {number} plantScale `plant_scale`, 1 is real size
  */
-export function writePlantTable(field, { owed }, species, intervalS, plantScale) {
+export function writePlantTable(field, { owed, kind }, speciesList, intervalS, plantScale) {
   const { count, table: { data }, row, scale, shown: { top, sinceShown, lastClock, lastDt } } = field;
-  const { fade_s: fadeSeconds } = species.organs.leaf;
+  const fadeSeconds = speciesList.map(({ organs }) => organs.leaf.fade_s);
   const mmPerModelMetre = MM_PER_M * plantScale;
   let height = 0;
   for (let i = 0; i < count; i++) {
     const r = row[i];
     const o = r * PLANT_FLOATS;
     writePlacement(data, o, field, i, mmPerModelMetre);
-    writePoseClock(sinceShown[r], lastClock[r], lastDt[r] / fadeSeconds, Math.min(1, owed[i] / intervalS), data,
-      o + PLANT_CLOCK);
+    writePoseClock(sinceShown[r], lastClock[r], lastDt[r] / fadeSeconds[kind[i]], Math.min(1, owed[i] / intervalS),
+      data, o + PLANT_CLOCK);
     height = Math.max(height, top[r] * mmPerModelMetre * scale[i]);
   }
   field.heightMm = Math.max(1, Math.ceil(height / HEIGHT_STEP_MM)) * HEIGHT_STEP_MM;

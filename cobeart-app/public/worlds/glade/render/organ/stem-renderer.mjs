@@ -31,10 +31,11 @@ import {
 
 /**
  * @param {WebGL2RenderingContext} gl
- * @param {import('./plant-data.mjs').PlantData} data what it draws
+ * @param {import('./plant-data.mjs').PlantData} data the plants
+ * @param {import('./plant-data.mjs').RecordData} recordData what it draws of them
  * @returns {StemRenderer}
  */
-export function createStemRenderer(gl, data) {
+export function createStemRenderer(gl, data, recordData) {
   const indices = createStaticBuffer(gl, gl.ELEMENT_ARRAY_BUFFER, STEM_INDICES);
 
   /**
@@ -62,7 +63,7 @@ export function createStemRenderer(gl, data) {
     });
     const vertexArrays = createVertexArrays(gl, () => gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices),
       (group) => instanceAttributes(gl, group[kind].buffer, STEM_LOCATION, floats));
-    const draws = () => groupDraws(data, kind, vertexArrays);
+    const draws = () => groupDraws(recordData, kind, vertexArrays);
     return {
       draw(/** @type {OrganUniforms} */ d) {
         program.use(d);

@@ -15,7 +15,7 @@
  */
 
 /** Wind values that are not parameters, tuned by eye. */
-export const GRASS_WIND = Object.freeze({
+export const PLANT_WIND = Object.freeze({
   gust_scale_mm: 1500,
   gust_travel_mps: 3,
   max_lean_deg: 60,
@@ -33,7 +33,7 @@ export const GRASS_WIND = Object.freeze({
 
 /**
  * The wind draw uniforms of gl.mjs's ViewWindUniforms, angles in radians.
- * @param {Pick<typeof GRASS_WIND, 'speed_ref_mps' | 'leaf_bend_deg' | 'leaf_sway_hz' | 'flutter_deg' | 'flutter_hz' |
+ * @param {Pick<typeof PLANT_WIND, 'speed_ref_mps' | 'leaf_bend_deg' | 'leaf_sway_hz' | 'flutter_deg' | 'flutter_hz' |
  *   'flip_start_mps' | 'flip_end_mps' | 'dry_wind_response'>} w
  * @returns {Pick<import('./gl.mjs').ViewWindUniforms,
  *   'speedRef' | 'leafBend' | 'leafSwayHz' | 'flutter' | 'flutterHz' | 'flip' | 'dryWindResponse'>}

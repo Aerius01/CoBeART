@@ -397,11 +397,11 @@ test('a plant that dies of want of energy on wet ground loses the water it drank
 
 test('the light map places a plant where, turned as and as large as the renderer draws it', async () => {
   const { sim, state, params, species } = await setup({ plant_scale: 1.3, size_jitter: 0.3 });
-  const { createGrassField, writePlantTable, syncGrassField } = await import('../public/worlds/glade/render/field.mjs');
+  const { createMeadowField, writePlantTable, syncMeadowField } = await import('../public/worlds/glade/render/field.mjs');
   const { PLANT_FLOATS } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
   for (let k = 0; k < 5; k++) sim.appendPlant(state, species, 90 * k + 30, 80 * k + 40, 500 + k);
-  const field = createGrassField(4096);
-  syncGrassField(field, state.plants, state.count, params.size_jitter);
+  const field = createMeadowField(4096);
+  syncMeadowField(field, state.plants, state.count, params.size_jitter);
   writePlantTable(field, state.plants, species, sim.engineIntervalS(params.dt), params.plant_scale);
   for (let i = 0; i < state.count; i++) {
     const [x, y, rotation, mm] = field.table.data.subarray(i * PLANT_FLOATS);

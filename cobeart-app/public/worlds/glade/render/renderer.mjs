@@ -3,7 +3,7 @@
 // floor.
 import { COLUMN_MM, groundLight } from '../engine/light.mjs';
 import { createDataTexture, createGpuTimer, linkProgram } from './gl.mjs';
-import { GRASS_WIND, windUniforms } from './wind.mjs';
+import { PLANT_WIND, windUniforms } from './wind.mjs';
 import { createPlantData } from './organ/plant-data.mjs';
 import { createPlantRenderer } from './organ/plant-renderer.mjs';
 import { LIGHT_FRAGMENT_SHADER, SCREEN_VERTEX_SHADER, WATER_FRAGMENT_SHADER } from './shaders.mjs';
@@ -31,10 +31,10 @@ export class GladeWebGL2Error extends Error {
 /**
  * @typedef {object} GladeRenderer
  * @property {(state: import('../sim/state.mjs').GladeState, params: import('../params.mjs').GladeParams,
- *   species: import('../engine/species.mjs').Species, field: import('./field.mjs').GrassField, time: number,
+ *   species: import('../engine/species.mjs').Species, field: import('./field.mjs').MeadowField, time: number,
  *   options?: RenderOptions) => void} render draws one frame of plants of `species`; `field` holds the packed plant
  *   table and records, `time` (s) drives the sway
- * @property {number} maxTextureSize what createGrassField needs
+ * @property {number} maxTextureSize what createMeadowField needs
  * @property {() => number | null} gpuMs newest GPU time of drawing the plants, null until one is measured, while they
  *   are not drawn or without the timer extension
  * @property {() => void} resize matches the drawing buffer to client size x devicePixelRatio
@@ -132,7 +132,7 @@ export function createRenderer(canvas, arena, assets) {
   const uniforms = {
     viewProj: new Float32Array(16),
     time: 0,
-    ...windUniforms(GRASS_WIND),
+    ...windUniforms(PLANT_WIND),
   };
   let zMaxMm = 0;
   /** @type {number | null} */

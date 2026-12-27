@@ -51,7 +51,7 @@
 // setSupply(x), setShade(index), set(key, value), restart(seed), state(), parts(), capture()} drives it from a script;
 // advance runs the animation loop's steps without real time.
 import GUI from '../vendor/lil-gui.esm.min.js';
-import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
+import { PLANT_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
 import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../render/organ/leaf-layout.mjs';
 import { createGroup } from '../render/organ/part-groups.mjs';
 import { FLOWER_RECORD_FLOATS, LIFT_FLOATS, STEM_RECORD_FLOATS } from '../render/organ/part-layout.mjs';
@@ -130,7 +130,7 @@ async function start() {
     wind: false, speed_mps: 2, direction_deg: 30, gust_mps: 4,
     view: 'oblique', zoom: 1, turn_deg: 0, elevation_deg: OBLIQUE_ELEVATION_DEG, pan_x: 0, pan_y: 0,
   };
-  const windParams = { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
+  const windParams = { ...PLANT_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
 
   /** @type {import('./plant-row.mjs').Row} */
   let row;

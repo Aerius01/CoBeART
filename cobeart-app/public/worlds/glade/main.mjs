@@ -5,7 +5,7 @@ import { engineIntervalS } from './sim/plants.mjs';
 import { resetState, resolveFoot, step } from './sim/step.mjs';
 import { SPECIES } from './species/index.mjs';
 import {
-  WIND_MAX_DT_S, clearGrassField, createGrassField, packDueLeaves, stepGrassWind, syncGrassField,
+  WIND_MAX_DT_S, clearMeadowField, createMeadowField, packDueRecords, stepMeadowWind, syncMeadowField,
   writePlantTable,
 } from './render/field.mjs';
 import { loadSpeciesAssets } from './render/organ/species-look.mjs';
@@ -48,7 +48,7 @@ async function start() {
   const assets = Object.fromEntries(await Promise.all(Object.keys(SPECIES).map(async (name) =>
     [name, await loadSpeciesAssets(assetsBase, SPECIES[name].create(params[name]))])));
   const renderer = createRenderer(canvas, arena, assets);
-  const field = createGrassField(renderer.maxTextureSize);
+  const field = createMeadowField(renderer.maxTextureSize);
   new ResizeObserver(() => renderer.resize()).observe(canvas);
   console.info(`glade: seed ${params.seed}`);
 
@@ -87,7 +87,7 @@ async function start() {
     const next = resetState(nextParams, arena);
     commit(nextParams);
     sim = next;
-    clearGrassField(field);
+    clearMeadowField(field);
     owedS = 0;
     loggedCapacity = sim.state.capacity;
     console.info(`glade: reset, seed ${params.seed}`);
@@ -222,9 +222,9 @@ async function start() {
       }
       const windStepS = Math.min(frameS, WIND_MAX_DT_S);
       windTime += windStepS;
-      syncGrassField(field, sim.state.plants, sim.state.count, params.size_jitter);
-      stepGrassWind(field, params, wind, windStepS);
-      packDueLeaves(field, sim.state, species, params.dt);
+      syncMeadowField(field, sim.state.plants, sim.state.count, params.size_jitter);
+      stepMeadowWind(field, params, wind, windStepS);
+      packDueRecords(field, sim.state, species, params.dt);
       writePlantTable(field, sim.state.plants, species, engineIntervalS(params.dt), params.plant_scale);
       renderer.render(sim.state, params, species, field, windTime, { view });
 

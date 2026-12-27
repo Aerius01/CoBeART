@@ -25,6 +25,7 @@ export const INITIAL_CAPACITY = 4096;
  * @property {Float32Array} y position in mm
  * @property {Uint32Array} id birth order, ascending through the pool
  * @property {Uint32Array} seed per-plant randomness
+ * @property {Uint8Array} kind its species, as the index of the name in SPECIES_NAMES of species/index.mjs
  * @property {Float32Array} rotation heading of the plant about the vertical, rad in [0, 2 pi), from its seed
  * @property {Float32Array} sizeUnit size draw in [-1, 1), from the seed; `size_jitter` scales it into a size
  * @property {import('../engine/plant.mjs').Plant[]} plant the engine plant of each slot; its length is `count`
@@ -58,7 +59,7 @@ export const INITIAL_CAPACITY = 4096;
 
 /** The typed arrays of the pool; the PLAIN_KEYS are plain arrays beside them. */
 export const TYPED_KEYS = Object.freeze(/** @type {const} */ (
-  ['x', 'y', 'id', 'seed', 'rotation', 'sizeUnit', 'owed', 'near', 'foundUnits', 'foundReach']));
+  ['x', 'y', 'id', 'seed', 'kind', 'rotation', 'sizeUnit', 'owed', 'near', 'foundUnits', 'foundReach']));
 export const PLAIN_KEYS = Object.freeze(/** @type {const} */ (['plant', 'cells']));
 
 /** @param {number} capacity @returns {PlantPool} */
@@ -68,6 +69,7 @@ function allocatePool(capacity) {
     y: new Float32Array(capacity),
     id: new Uint32Array(capacity),
     seed: new Uint32Array(capacity),
+    kind: new Uint8Array(capacity),
     rotation: new Float32Array(capacity),
     sizeUnit: new Float32Array(capacity),
     plant: [],

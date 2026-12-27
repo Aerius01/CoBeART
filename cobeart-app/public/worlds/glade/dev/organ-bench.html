@@ -28,7 +28,7 @@
 // table, also in window.__organBenchResult; a step during which the page was hidden is run again.
 // window.__organBench = {params, hold(t), release()} freezes the wind at time t for screenshots.
 import GUI from '../vendor/lil-gui.esm.min.js';
-import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
+import { PLANT_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
 import { createGpuTimer } from '../render/gl.mjs';
 import {
   LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writeLeaf, writePlacement,
@@ -202,7 +202,7 @@ async function start() {
     size_jitter: 0.25,
     samples: DEFAULT_SAMPLES,
   };
-  const windParams = { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
+  const windParams = { ...PLANT_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
 
   /** @type {import('../render/wind.mjs').PlantField} */
   let field;

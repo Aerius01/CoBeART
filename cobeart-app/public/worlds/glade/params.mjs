@@ -2,7 +2,7 @@
 // Pure module: no DOM, window or WebGL, so node --test can import it.
 // sim/field.mjs must import only types from this module, or the two form an ES module cycle.
 import { K_MAX, substeps } from './sim/field.mjs';
-import { SPECIES } from './species/index.mjs';
+import { SPECIES, SPECIES_NAMES } from './species/index.mjs';
 
 /**
  * Contract roles, a literal copy of contract/frame.schema.json $defs/role (the browser cannot read the contract).
@@ -38,9 +38,6 @@ export const MAX_CELL_SUBSTEPS = 2_000_000;
 
 /** @type {(spec: ParamSpec) => Readonly<ParamSpec>} */
 const param = (spec) => Object.freeze(spec);
-
-const SPECIES_NAMES = /** @type {readonly import('./species/index.mjs').SpeciesName[]} */ (
-  Object.freeze(Object.keys(SPECIES)));
 
 /** One entry per parameter in the BRIEF.md table, in table order, after the species (the panel lists them so). */
 export const PARAMS = Object.freeze([

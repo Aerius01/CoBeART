@@ -20,3 +20,6 @@ export const SPECIES = Object.freeze({
   grass: Object.freeze({ values: GRASS_VALUES, defaults: grassDefaults, rates: GRASS_RATES, create: createGrass }),
   stock: Object.freeze({ values: STOCK_VALUES, defaults: stockDefaults, rates: STOCK_RATES, create: createStock }),
 });
+
+/** The names in a fixed order, by which a plant's `kind` counts. @type {readonly SpeciesName[]} */
+export const SPECIES_NAMES = Object.freeze(/** @type {SpeciesName[]} */ (Object.keys(SPECIES)));

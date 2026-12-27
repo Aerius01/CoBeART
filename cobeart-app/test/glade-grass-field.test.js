@@ -9,6 +9,7 @@ const load = async () => ({
   ...(await import('../public/worlds/glade/render/field.mjs')),
   ...(await import('../public/worlds/glade/render/wind.mjs')),
   ...(await import('../public/worlds/glade/render/organ/leaf-layout.mjs')),
+  ...(await import('../public/worlds/glade/render/organ/part-layout.mjs')),
   ...(await import('../public/worlds/glade/engine/pose.mjs')),
   ...(await import('../public/worlds/glade/engine/species.mjs')),
 });
@@ -17,7 +18,8 @@ const MAX_TEXTURE = 4096;
 const WIND = { wind_speed_mps: 5, wind_direction_deg: 30, gust_mps: 4 };
 const KEPT = ['rotation', 'scale', 'freq', 'leanX', 'leanY', 'velX', 'velY'];
 /** What the field keeps of a plant's records, by its table row. */
-const SHOWN = ['first', 'count', 'shownClock', 'top', 'sinceShown', 'lastClock', 'lastDt'];
+const SHOWN = ['first', 'count', 'firstStem', 'stemCount', 'firstFlower', 'flowerCount', 'grownAt', 'calm', 'time',
+  'shownClock', 'top', 'sinceShown', 'lastClock', 'lastDt'];
 
 /** What syncGrassField reads of a pool, one plant per id; position, seed, rotation and size follow the id. */
 const pool = (ids) => ({
@@ -120,6 +122,23 @@ test('rotation and size come from the pool, sway frequency from the seed, and si
   syncGrassField(a, plants, rows.length, 0.5);
   assert.equal(a.scale[5], Math.fround(1 + 0.5 * plants.sizeUnit[5]));
 });
+
+test('a plant keeps the tint of its seed in its table row, also where the table grows or a dead plant had the row',
+  async () => {
+    const { PLANT_FLOATS, PLANT_TINT, createGrassField, plantTint, syncGrassField } = await load();
+    const field = createGrassField(MAX_TEXTURE);
+    const check = (ids) => {
+      const plants = pool(ids);
+      syncGrassField(field, plants, ids.length, 0.2);
+      ids.forEach((id, i) => assert.equal(field.table.data[field.row[i] * PLANT_FLOATS + PLANT_TINT],
+        plantTint(plants.seed[i]), `plant ${id}`));
+    };
+    check([0, 1, 2]);
+    check([1, 2, 3]);
+    const { capacity } = field;
+    check(Array.from({ length: capacity + 10 }, (_, k) => k + 1));
+    assert.ok(field.capacity > capacity);
+  });
 
 test('growing past the capacity keeps every plant', async () => {
   const { createGrassField, syncGrassField, stepGrassWind } = await load();
@@ -598,7 +617,7 @@ test('records that are kept find room in a spare buffer smaller than their group
   const t = await grown(10);
   t.pack();
   const before = drawnLeaves(t.api, t.field);
-  t.field.spare = new Float32Array(t.api.LEAF_FLOATS);
+  t.field.spare.records = new Float32Array(t.api.LEAF_FLOATS);
   // Every group has had its turn, but no plant has decided anything.
   pack(t.api, t.sim, t.field, { ...t.state, tick: t.state.tick + 10 }, t.species, t.params.dt, 2);
   assert.deepEqual(drawnLeaves(t.api, t.field), before);
@@ -715,4 +734,221 @@ test('the height bound counts a raised base and a blade held up by an older, lon
   api.syncGrassField(field, plants, 1, 0);
   pack(api, sim, field, state, species, 1 / 60, 3);
   assertHeightBound({ api, species, field, state }, 3);
+});
+
+/** The stem pieces, flowers and leaf bases of a field at the present moment, by the id of their plant, without rows. */
+const drawnParts = (api, field, species) => {
+  const shape = api.partShape(species);
+  const drawn = new Map(Array.from({ length: field.count },
+    (_, i) => [field.row[i], { stems: [], flowers: [], leaves: [] }]));
+  const clockOf = (row) => {
+    const at = row * api.PLANT_FLOATS + api.PLANT_CLOCK;
+    return field.table.data.subarray(at, at + 3);
+  };
+  for (const group of field.groups) {
+    const { stems, stemCount, flowers, flowerCount, records, leafCount, lifts, liftCount } = group;
+    assert.equal(liftCount, leafCount);
+    for (const [kind, read, array, count, floats] of [
+      ['stems', api.readStem, stems, stemCount, api.STEM_RECORD_FLOATS],
+      ['flowers', api.readFlower, flowers, flowerCount, api.FLOWER_RECORD_FLOATS],
+    ]) {
+      for (let k = 0; k < count; k++) {
+        const row = array[k * floats + 15];
+        const part = read(array, k, clockOf(row), shape);
+        drawn.get(row)[kind].push(part && { ...part, row: 0 });
+      }
+    }
+    for (let k = 0; k < leafCount; k++) {
+      const row = records[k * api.LEAF_FLOATS + 19];
+      drawn.get(row).leaves.push(api.readLeafBase(records, lifts, k, clockOf(row), shape));
+    }
+  }
+  return new Map(Array.from({ length: field.count }, (_, i) => [field.id[i], drawn.get(field.row[i])]));
+};
+
+/** Throws unless both hold the same numbers in the same places, to the rounding of births moved in float32. */
+const assertAlike = (got, want, what) => {
+  if (typeof want === 'number') {
+    assert.ok(Math.abs(got - want) <= Math.max(2e-3, 2e-5 * Math.abs(want)), `${what} is ${got}, expected ${want}`);
+  } else if (want === null || typeof want !== 'object') {
+    assert.equal(got, want, what);
+  } else if (want instanceof Map) {
+    assert.deepEqual([...got.keys()], [...want.keys()], what);
+    for (const [key, value] of want) assertAlike(got.get(key), value, `${what}, ${key}`);
+  } else {
+    assert.deepEqual(got && Object.keys(got), Object.keys(want), what);
+    for (const key of Object.keys(want)) assertAlike(got[key], want[key], `${what}, ${key}`);
+  }
+};
+
+test('a glade of flowers keeps the records of plants that rest or only age, as a full rewrite gives them',
+  async () => {
+    const api = await load();
+    const sim = await loadSim();
+    const { createStock, stockDefaults } = await import('../public/worlds/glade/species/stock.mjs');
+    const random = api.mulberry32(3);
+    const params = sim.PRESETS.standing;
+    const species = createStock(stockDefaults());
+    const { state, scratch } = sim.resetState(params, { x: [0, 1000], y: [0, 1000], z: [0, 2500] });
+    const field = api.createGrassField(MAX_TEXTURE);
+    const packInto = (target) => {
+      api.syncGrassField(target, state.plants, state.count, params.size_jitter);
+      pack(api, sim, target, state, species, params.dt, params.plant_scale);
+    };
+    const seen = { kept: 0, aged: 0, removed: 0, stems: 0, flowers: 0 };
+    let last = new Map();
+    // In the end the foot leaves and the ground dries, so that the glade dies back.
+    for (let frame = 0; frame < 3600; frame++) {
+      if (frame === 2700) state.grid.density.fill(0);
+      // At times many turns pass between two frames.
+      const steps = frame % 100 === 99 ? 25 : random() < 0.1 ? 0 : 1 + (random() < 0.1);
+      const foot = frame < 2700 ? { x: 500, y: 500, z: 100 } : null;
+      for (let k = 0; k < steps; k++) sim.step(state, foot, params, species, scratch);
+      packInto(field);
+      const now = new Map(state.plants.plant.slice(0, state.count)
+        .map(({ clock, shownClock, nextSeq, restless }, i) =>
+          [state.plants.id[i], { clock, shownClock, nextSeq, restless }]));
+      for (const [id, before] of last) {
+        const after = now.get(id);
+        seen.removed += after === undefined;
+        seen.kept += after !== undefined && after.clock > before.clock && after.shownClock === before.shownClock;
+        seen.aged += after !== undefined && after.shownClock > before.shownClock && after.nextSeq === before.nextSeq &&
+          !after.restless && !before.restless;
+      }
+      last = now;
+      if (frame % 20 > 1) continue;
+      const whole = api.createGrassField(MAX_TEXTURE);
+      packInto(whole);
+      const [got, want] = [field, whole].map((f) => drawnParts(api, f, species));
+      assertAlike(got, want, `frame ${frame}`);
+      const [gotLeaves, wantLeaves] = [field, whole].map((f) => drawnLeaves(api, f));
+      const bare = (leaves) => leaves.map((leaf) => leaf.toSpliced(ROW, 1));
+      for (const [id, leaves] of wantLeaves) {
+        assertAlike(bare(gotLeaves.get(id)), bare(leaves), `frame ${frame}: leaves of plant ${id}`);
+      }
+      const { plant } = state.plants;
+      for (let i = 0; i < state.count; i++) {
+        if (plant[i].lastDt === 0) continue;
+        const { stems, flowers, leaves } = got.get(state.plants.id[i]);
+        assert.deepEqual([stems.length, flowers.length, leaves.length],
+          [plant[i].pieces.length, plant[i].flowers.length, plant[i].leaves.length], `frame ${frame}: plant ${i}`);
+      }
+      assert.deepEqual([field.leafCount, field.stemCount, field.flowerCount, field.heightMm],
+        [whole.leafCount, whole.stemCount, whole.flowerCount, whole.heightMm]);
+      seen.stems = Math.max(seen.stems, field.stemCount);
+      seen.flowers = Math.max(seen.flowers, field.flowerCount);
+      // The bound covers the parts, which stand far above the leaves.
+      for (let i = 0; i < state.count; i++) {
+        const mm = 1000 * params.plant_scale * field.scale[i];
+        for (const part of got.get(state.plants.id[i]).stems) {
+          if (part) assert.ok(mm * (part.base[2] + part.length * part.direction[2]) <= field.heightMm);
+        }
+      }
+    }
+    assert.ok(Object.values(seen).every((n) => n > 30), JSON.stringify(seen));
+
+    // The grass that takes over shows none of them.
+    const grass = sim.createGrass(params.grass);
+    const fresh = sim.resetState(params, { x: [0, 1000], y: [0, 1000], z: [0, 2500] }).state;
+    addPlant(sim, fresh, grass, 500, 500);
+    api.clearGrassField(field);
+    assert.deepEqual([field.stemCount, field.flowerCount], [0, 0]);
+    api.syncGrassField(field, fresh.plants, fresh.count, 0.2);
+    api.packDueLeaves(field, fresh, grass, params.dt);
+    assert.ok(field.groups.every(({ stemCount, flowerCount, liftCount }) => stemCount + flowerCount + liftCount === 0));
+  });
+
+/** One stock plant with room to grow, in a field of its own, and what steps and packs it. */
+const lonePlant = async (seconds) => {
+  const api = await load();
+  const sim = await loadSim();
+  const { createStock, stockDefaults } = await import('../public/worlds/glade/species/stock.mjs');
+  const species = createStock(stockDefaults());
+  const params = sim.PRESETS.standing;
+  const { state, scratch } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
+  addPlant(sim, state, species, 250, 250, { seed: 1 });
+  const interval = sim.engineIntervalS(params.dt);
+  const { uptake } = species.roots;
+  const plant = state.plants.plant[0];
+  const step = (share) => {
+    sim.stepPlant(plant, species, {
+      map: state.light, own: scratch.plants.own, place: sim.placeOf(state.plants, 0, params),
+      water: share * uptake * interval, supply: share * uptake, supplyOneMore: share * uptake,
+    }, interval);
+    state.tick += sim.engineInterval(params.dt);
+  };
+  for (let k = 0; k < seconds / interval; k++) step(1);
+  /** The parts and leaves of the plant halfway through its step, from `field` after packing. */
+  const show = (field) => {
+    state.plants.owed[0] = interval / 2;
+    api.syncGrassField(field, state.plants, 1, 0);
+    pack(api, sim, field, state, species, params.dt, 1);
+    const id = state.plants.id[0];
+    return [drawnParts(api, field, species).get(id), drawnLeaves(api, field).get(id)];
+  };
+  return { api, state, plant, step, show };
+};
+
+test('a plant that lost health and lives on shows it, in the step after as well and when a step was not packed',
+  async () => {
+    const { api, plant, step, show } = await lonePlant(60);
+    const packed = api.createGrassField(MAX_TEXTURE);
+    const skipping = api.createGrassField(MAX_TEXTURE);
+    const seen = { recovered: 0, skipped: 0, aged: 0 };
+    let restless = plant.restless;
+    let skippedLoss = false;
+    for (let k = 0; k < 240; k++) {
+      // Now and then a dry step without a reserve takes some health.
+      const dry = k % 24 === 0;
+      if (dry) plant.water = 0;
+      step(dry ? 0 : 1);
+      const want = show(api.createGrassField(MAX_TEXTURE));
+      assertAlike(show(packed), want, `step ${k}`);
+      if (!dry) {
+        assertAlike(show(skipping), want, `step ${k}, after steps that were not packed`);
+        seen.skipped += skippedLoss && !plant.restless;
+        skippedLoss = false;
+      } else skippedLoss ||= plant.restless;
+      const wilted = [...plant.leaves, ...plant.flowers, ...plant.pieces]
+        .some(({ health }) => health > 0 && health < 1);
+      seen.recovered += restless && !plant.restless && wilted;
+      seen.aged += !restless && !plant.restless;
+      restless = plant.restless;
+    }
+    assert.ok(Object.values(seen).every((n) => n > 0), JSON.stringify(seen));
+  });
+
+test('a plant that takes over the row of an equal one is posed anew', async () => {
+  const { api, state, step, show } = await lonePlant(60);
+  const field = api.createGrassField(MAX_TEXTURE);
+  show(field);
+  state.plants.id[0] += 10;
+  step(1);
+  assertAlike(show(field), show(api.createGrassField(MAX_TEXTURE)), 'the new plant');
+});
+
+test('the height bound covers stems and flowers', async () => {
+  const api = await load();
+  const sim = await loadSim();
+  const { createStock, stockDefaults } = await import('../public/worlds/glade/species/stock.mjs');
+  const species = createStock({ ...stockDefaults(), stem_mm: 100, flower_mm: 100 });
+  const params = sim.PRESETS.standing;
+  const { state, scratch } = sim.resetState(params, { x: [0, 500], y: [0, 500], z: [0, 2500] });
+  addPlant(sim, state, species, 250, 250);
+  const interval = sim.engineIntervalS(params.dt);
+  const { uptake } = species.roots;
+  for (let k = 0; k < 50 / interval; k++) {
+    sim.stepPlant(state.plants.plant[0], species, {
+      map: state.light, own: scratch.plants.own, place: sim.placeOf(state.plants, 0, params),
+      water: uptake * interval, supply: uptake, supplyOneMore: uptake,
+    }, interval);
+  }
+  const field = api.createGrassField(MAX_TEXTURE);
+  api.syncGrassField(field, state.plants, 1, 0);
+  pack(api, sim, field, state, species, params.dt, 1);
+  const { flowers } = drawnParts(api, field, species).get(state.plants.id[0]);
+  const top = 1000 * Math.max(...flowers.map(({ base, direction, stalk, radius }) =>
+    base[2] + stalk * direction[2] + radius));
+  assert.ok(top > 250, `the highest flower reaches ${top} mm`);
+  assert.ok(field.heightMm >= top && field.heightMm <= top + 200, `bound ${field.heightMm} mm, highest ${top} mm`);
 });

@@ -6,7 +6,8 @@
 // Reading the leaf objects of thousands of plants costs far more than the arithmetic, so poseLeaves reads the packed
 // copy `plant.pose` of this module. Flowers have no record here: they only count in the lean of their shoot, as leaves
 // do that stand before its first stem piece.
-// Where the leaves on stem pieces stand it takes from the objects (liftLeaves), of plants that have pieces.
+// Where the leaves on stem pieces stand it takes from the objects (liftLeaves), of plants that have pieces. How they
+// move while these lengthen has a record of its own, by poseStepParts of pose-parts.mjs.
 
 import { smoothstep } from './blade.mjs';
 import { livesByWorth } from './plant-index.mjs';
@@ -292,8 +293,8 @@ function encloserBetween(k, one, other) {
 /** Sine of a shoot's lean from upright at a mean health; the lean stops at horizontal. */
 const outwardAt = (splay, lean, health) => Math.sin(Math.min(HALF_PI, splay + lean * (1 - health)));
 
-/** The share a leaf has faded at `time`, not capped. */
-const fadeAt = (fadeStart, time, fadeSeconds) =>
+/** The share an organ has faded at `time`, not capped: below 0 before it begins. */
+export const fadeAt = (fadeStart, time, fadeSeconds) =>
   (fadeStart === Infinity ? NOT_FADING : (time - fadeStart) / fadeSeconds);
 
 /** Writes at `o` the sheath, birth and fade of the shoot's leaf `k`, or zeros for -1. */
@@ -340,16 +341,16 @@ function encloseMoving(plant, first, leafCount, fadeSeconds, out, o) {
 }
 
 /**
- * Corrects the records of the leaves that stand on stem pieces, which the pose knows nothing of: the base and axis
- * they have at the end of the step. The axis is that of the piece, which does not lean; a leaf before its shoot's first
- * piece keeps the axis of the shoot.
+ * Corrects the records of the leaves that stand on stem pieces, which the pose knows nothing of: the axis, and the base
+ * at the zero of the pose clock, the end of the step. The axis is that of the piece, which does not lean; a leaf before
+ * its shoot's first piece keeps the axis of the shoot.
  */
-function liftLeaves({ shoots, clock }, { elongation_age: elongationAge }, out, index) {
+function liftLeaves({ shoots, shownClock }, { elongation_age: elongationAge }, out, index) {
   let o = index * LEAF_FLOATS;
   for (const { symbol, leaves } of shoots) {
     for (const { below } of leaves) {
       if (below !== null) {
-        const { base, azimuth, splay } = standOn(symbol, below, clock, elongationAge, stand);
+        const { base, azimuth, splay } = standOn(symbol, below, shownClock, elongationAge, stand);
         out[o] = base[0];
         out[o + 1] = base[1];
         out[o + 2] = base[2];

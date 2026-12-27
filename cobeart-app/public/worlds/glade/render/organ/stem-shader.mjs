@@ -1,11 +1,13 @@
 // Shaders of stem pieces and of the stalks of flowers: tubes of four sides that the vertex shader makes without a mesh
 // (GF48), one instance per stem record, or with STALK defined per flower record (part-layout.mjs). Seen from far a stem
 // is much thinner than a pixel, and which samples of a pixel it hit would change with every movement: it would flicker.
-// So no tube is drawn thinner than MIN_WIDTH_PX, and what it gains in width it loses in opacity, which needs blending.
+// So no tube is drawn thinner than MIN_WIDTH_PX, and what it gains in width it loses in alpha, which needs blending.
+// A record fades by dithered discard, as a flower does: the tubes are unsorted and write depth, so a blended fade would
+// let a tube that is nearly gone hide one behind it.
 // With CAPTURE defined the vertex shader also writes what it read and the placed ends for transform feedback.
 
 import {
-  GLSL_ANGLE_CONSTANTS, GLSL_LIFT, GLSL_PLANT_CELL, GLSL_ROTATE_ABOUT, GLSL_SMOOTHSTEP, GLSL_TIPPED, GLSL_WIND,
+  GLSL_ANGLE_CONSTANTS, GLSL_IGN, GLSL_LIFT, GLSL_PLANT_CELL, GLSL_ROTATE_ABOUT, GLSL_SMOOTHSTEP, GLSL_TIPPED, GLSL_WIND,
   GLSL_WIND_UNIFORMS,
 } from '../glsl.mjs';
 import { GLSL_FLOWER_STAND, GLSL_PART_RECORD } from './part-glsl.mjs';
@@ -49,7 +51,8 @@ uniform vec2 u_viewport;             // px
 ${GLSL_WIND_UNIFORMS}
 out vec3 v_normal;
 out vec3 v_colour;
-out float v_opacity;
+out float v_cover;          // the share of its drawn width that the tube fills
+flat out float v_opacity;   // of the record
 
 #ifdef CAPTURE
 out vec3 tf_base;
@@ -107,6 +110,7 @@ void main() {
   if (part.opacity <= 0.0) {
     v_normal = vec3(0.0, 0.0, 1.0);
     v_colour = vec3(0.0);
+    v_cover = 0.0;
     v_opacity = 0.0;
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
@@ -150,7 +154,8 @@ void main() {
   float angle = TAU * (float(gl_VertexID % ${SIDES}) + 0.5) / ${SIDES}.0;
   v_normal = placeNormal(rideNormal(tipped(direction, vec3(cos(angle), sin(angle), 0.0)), height));
   v_colour = mix(mix(LOW_COLOUR, HIGH_COLOUR, smoothstep(DARKENS_M.x, DARKENS_M.y, p.z)), STRAW, 1.0 - part.health);
-  v_opacity = part.opacity / widen;
+  v_cover = 1.0 / widen;
+  v_opacity = part.opacity;
   gl_Position = u_viewProj * vec4(centre + v_normal * (mm * widen / MEAN_WIDTH), 1.0);
 }
 `;
@@ -168,14 +173,17 @@ precision highp float;
 
 in vec3 v_normal;
 in vec3 v_colour;
-in float v_opacity;
+in float v_cover;
+flat in float v_opacity;
 
 uniform vec3 u_lightDir;             // toward the light, arena axes
 
 out vec4 outColor;
 
+${GLSL_IGN}
 void main() {
+  if (v_opacity < 1.0 && v_opacity <= ign(gl_FragCoord.xy)) discard;
   float facing = max(dot(normalize(v_normal), u_lightDir), 0.0);
-  outColor = vec4(v_colour * (0.5 + 0.5 * facing), v_opacity);
+  outColor = vec4(v_colour * (0.5 + 0.5 * facing), v_cover);
 }
 `;

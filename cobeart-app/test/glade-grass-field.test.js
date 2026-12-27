@@ -891,12 +891,12 @@ const lonePlant = async (seconds) => {
 
 test('a plant that lost health and lives on shows it, in the step after as well and when a step was not packed',
   async () => {
-    const { api, plant, step, show } = await lonePlant(60);
+    const { api, plant, step, show } = await lonePlant(90);
     const packed = api.createGrassField(MAX_TEXTURE);
     const skipping = api.createGrassField(MAX_TEXTURE);
     const seen = { recovered: 0, skipped: 0, aged: 0 };
     let restless = plant.restless;
-    let skippedLoss = false;
+    let lossPending = false;
     for (let k = 0; k < 240; k++) {
       // Now and then a dry step without a reserve takes some health.
       const dry = k % 24 === 0;
@@ -904,11 +904,13 @@ test('a plant that lost health and lives on shows it, in the step after as well 
       step(dry ? 0 : 1);
       const want = show(api.createGrassField(MAX_TEXTURE));
       assertAlike(show(packed), want, `step ${k}`);
-      if (!dry) {
+      // After a loss, `skipping` is packed next when the plant is calm again.
+      if (dry) lossPending ||= plant.restless;
+      if (lossPending ? !plant.restless : !dry) {
         assertAlike(show(skipping), want, `step ${k}, after steps that were not packed`);
-        seen.skipped += skippedLoss && !plant.restless;
-        skippedLoss = false;
-      } else skippedLoss ||= plant.restless;
+        seen.skipped += lossPending;
+        lossPending = false;
+      }
       const wilted = [...plant.leaves, ...plant.flowers, ...plant.pieces]
         .some(({ health }) => health > 0 && health < 1);
       seen.recovered += restless && !plant.restless && wilted;

@@ -74,7 +74,7 @@ export const GRASS_RATES = presetsOf(GRASS_VALUES, {
 });
 
 /** The renderer's reference leaf (dev/organ): the plateau sizes, and the age at which a leaf is full size. */
-const REFERENCE = Object.freeze({ sheath_m: 0.08, blade_m: BLADE_M, elongation_age: ELONGATION_AGE });
+const REFERENCE = Object.freeze({ sheath_m: 0.08, blade_m: BLADE_M, elongation_age: ELONGATION_AGE, area_factor: 1 });
 const RANK_PLATEAU = 5;
 const BLADE_RANK1_M = 0.06;
 const SHEATH_RANK1_M = 0.02;

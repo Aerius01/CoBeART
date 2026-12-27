@@ -61,7 +61,7 @@ function draftOf(drafts, position, tip, action) {
 function keepBetter(species, around, place, draft, option) {
   const { best } = draft;
   placeOption(species, around, place, option, candidate, 0);
-  option.light = addedLight(around, candidate, 0, best?.light);
+  option.light = addedLight(species, around, candidate, 0, best?.light);
   if (best !== null && option.light <= best.light) return;
   option.blade = candidate;
   candidate = best === null ? new Int32Array(BLADE_STRIDE) : best.blade;

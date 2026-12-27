@@ -4,9 +4,9 @@
 // Pure module apart from the plant it changes.
 
 import { SHARE_TOLERANCE, payProjects, presentValues, projectReturn, stemBurden, yieldWorth } from './economy.mjs';
-import { BLADE_STRIDE, caughtArea, fullLeafArea, litShare } from './light.mjs';
+import { BLADE_STRIDE, caughtArea, litShare } from './light.mjs';
 import { indexPlant } from './plant-index.mjs';
-import { addedLight, takenLight } from './plant-light.mjs';
+import { addedLight, fullAreaOf, takenLight } from './plant-light.mjs';
 import { bloomSize, flowerWorth, isBegun, needForOption } from './reproduction.mjs';
 import { ROOT_PHYLLOCHRONS, rootWorth } from './roots.mjs';
 import { hasRipeSeed, spareForSeeds } from './seeds.mjs';
@@ -155,14 +155,14 @@ function reprice(values, species, project) {
  * @param {number} energyValue what a unit of energy is worth now
  * @returns {number} worth over the price of what is left to pay; at or below 1 an upper bound
  */
-function leafReturn({ blades, values }, { organs: { leaf: { flows } } }, around, slot, worth, size, burden, left,
-  energyValue) {
+function leafReturn({ blades, values }, species, around, slot, worth, size, burden, left, energyValue) {
+  const { flows } = species.organs.leaf;
   const at = slot * BLADE_STRIDE;
   // Most projects are not worth paying even if they shaded no leaf of the plant. That is quick to see.
-  let light = caughtArea(around.map, blades, at, false) / fullLeafArea(around.place.mmPerModelMetre);
+  let light = caughtArea(around.map, blades, at, false) / fullAreaOf(species, around);
   let ratio = projectReturn(yieldWorth(worth, flows, light, size) - burden, left, energyValue);
   if (ratio > 1) {
-    light = addedLight(around, blades, at);
+    light = addedLight(species, around, blades, at);
     ratio = projectReturn(yieldWorth(worth, flows, light, size) - burden, left, energyValue);
   }
   values[slot * VALUE_STRIDE + LIGHT] = light;
@@ -193,7 +193,7 @@ function flowerReturn(plant, species, around, prices, project, worth, burden, le
   let light = 0;
   let ratio = projectReturn(flowerWorth(species, prices, worth, size, need, lit, 0) - burden, left, energyValue);
   if (ratio > 1) {
-    light = takenLight(around, blades, at);
+    light = takenLight(species, around, blades, at);
     const lost = species.organs.leaf.flows.income * light;
     ratio = projectReturn(flowerWorth(species, prices, worth, size, need, lit, lost) - burden, left, energyValue);
   }

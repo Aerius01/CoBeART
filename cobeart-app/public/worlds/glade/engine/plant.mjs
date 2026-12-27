@@ -74,6 +74,8 @@ import { updateUsual } from './usual.mjs';
  *   decision and for a species without `reproduction`
  * @property {import('./rest.mjs').RestMemo} rest changed in place
  * @property {number} mmPerModelMetre the size its blades have in the light map; 0 before the first step
+ * @property {number} areaFactor the `area_factor` of the leaves of its species by which its blades were last placed; 0
+ *   before the first step
  * @property {Species['organs'] | null} shapes by which its blades were last placed, if it has flowers or stem pieces;
  *   null before that
  * @property {Int32Array} blades BLADE_STRIDE numbers per slot: where the blade of a living leaf or flower lies in the
@@ -229,7 +231,8 @@ export function createPlant(species, seed, paid = null) {
     symbols: [], shoots: [], leaves: [], flowers: [], flowering: false, pieces: [], stemmed: false,
     index: createIndex(), water, energy, units: 1,
     rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, seedPace: 0, inflow: 0, income: 0, need: 0,
-    prices: null, usual: null, mmPerModelMetre: 0, shapes: null, blades: new Int32Array(0), values: new Float64Array(0),
+    prices: null, usual: null, mmPerModelMetre: 0, areaFactor: 0, shapes: null,
+    blades: new Int32Array(0), values: new Float64Array(0),
     freeSlots: [], rest: createRestMemo(),
     settled: false, restless: false, poseStale: true, healthStale: false, time: 0, lastDt: 0, clock: 0, lastClock: 0,
     shownClock: 0, dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),

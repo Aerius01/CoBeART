@@ -40,7 +40,18 @@ function reserveScratch(count) {
   potential = new Float64Array(2 * count);
 }
 
+/** By how much the leaves of the species are wider than those of the grass. */
+const areaFactorOf = ({ organs: { leaf: { reference } } }) => reference.area_factor;
+
 /**
+ * @param {Species} species
+ * @param {Pick<Surroundings, 'place'>} around
+ * @returns {number} mm² that a full-size leaf of the plant shows from above, the unit of light
+ */
+export const fullAreaOf = (species, { place }) => fullLeafArea(place.mmPerModelMetre, areaFactorOf(species));
+
+/**
+ * @param {Species} species
  * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around its `own` filled with the plant's blades
  * @param {Blades} blades
  * @param {number} at
@@ -48,21 +59,23 @@ function reserveScratch(count) {
  * @returns {number} light in full-size leaves that a blade not yet in the map would add to the plant: what it catches,
  *   which for a flower is not income but what is seen of it, less what it takes from the plant's own leaves
  */
-export function addedLight({ map, own, place }, blades, at, least = -Infinity) {
-  const full = fullLeafArea(place.mmPerModelMetre);
+export function addedLight(species, around, blades, at, least = -Infinity) {
+  const { map, own } = around;
+  const full = fullAreaOf(species, around);
   const caughtMm2 = caughtArea(map, blades, at, false);
   if (caughtMm2 / full <= least) return least;
   return (caughtMm2 - takenFromOwn(own, map, blades, at)) / full;
 }
 
 /**
+ * @param {Species} species
  * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around as for addedLight
  * @param {Blades} blades
  * @param {number} at
  * @returns {number} light in full-size leaves that the plant's own leaves would lose to a blade not yet in the map
  */
-export const takenLight = ({ map, own, place }, blades, at) =>
-  takenFromOwn(own, map, blades, at) / fullLeafArea(place.mmPerModelMetre);
+export const takenLight = (species, around, blades, at) =>
+  takenFromOwn(around.own, around.map, blades, at) / fullAreaOf(species, around);
 
 /**
  * Writes the blade of a leaf or flower as it will lie once it and every stem piece below it are full grown.
@@ -78,7 +91,7 @@ export const takenLight = ({ map, own, place }, blades, at) =>
 export function placeGrown(species, { map, place }, shoot, below, organ, enclosing_m, blades, at) {
   const on = below === null ? shoot : standOn(shoot, below, Infinity, stemOf(species).elongation_age, stand);
   if (organ.kind === 'F') placeFlower(map, place, on, organ, flowerOf(species), Infinity, blades, at);
-  else placeBlade(map, place, on, organ, MATURE_AGE, enclosing_m, blades, at);
+  else placeBlade(map, place, on, organ, MATURE_AGE, enclosing_m, areaFactorOf(species), blades, at);
 }
 
 /**
@@ -114,7 +127,8 @@ function updateFlower(plant, species, { map, place }, shoot, flower, elongationA
 function updateBlades(plant, species, around) {
   const { map, place } = around;
   const { flowering, stemmed, clock } = plant;
-  const moved = plant.mmPerModelMetre !== place.mmPerModelMetre ||
+  const areaFactor = areaFactorOf(species);
+  const moved = plant.mmPerModelMetre !== place.mmPerModelMetre || plant.areaFactor !== areaFactor ||
     ((flowering || stemmed) && plant.shapes !== species.organs);
   if (plant.settled && !moved) return;
   const elongationAge = elongationOf(plant, species);
@@ -129,11 +143,11 @@ function updateBlades(plant, species, around) {
       const at = slot * BLADE_STRIDE;
       enterBlade(map, blades, at, -1);
       if (plant.values[grown] === 0 || moved) {
-        placeBlade(map, place, on, leaf, MATURE_AGE, enclosing, blades, at);
+        placeBlade(map, place, on, leaf, MATURE_AGE, enclosing, areaFactor, blades, at);
         plant.values[grown] = bladeArea(blades, at);
       }
       const age = Math.min(MATURE_AGE, clock - leaf.birth);
-      placeBlade(map, place, on, leaf, age, enclosing, blades, at);
+      placeBlade(map, place, on, leaf, age, enclosing, areaFactor, blades, at);
       enterBlade(map, blades, at, 1);
       leaf.settled = age === MATURE_AGE && !isRising(below, clock, elongationAge);
       if (!leaf.settled) plant.settled = false;
@@ -152,6 +166,7 @@ function updateBlades(plant, species, around) {
     }
   }
   plant.mmPerModelMetre = place.mmPerModelMetre;
+  plant.areaFactor = areaFactor;
   if (flowering || stemmed) plant.shapes = species.organs;
 }
 
@@ -160,7 +175,7 @@ function updateBlades(plant, species, around) {
  * grown, among the other blades as they are.
  */
 function readRisen(plant, species, around) {
-  const { map, place } = around;
+  const { map } = around;
   const { blades } = plant;
   let k = 0;
   for (const { symbol: shoot, leaves } of plant.shoots) {
@@ -172,7 +187,7 @@ function readRisen(plant, species, around) {
       if (leaf.below === null || leaf.settled || bladeArea(blades, at) === 0) continue;
       placeGrown(species, around, shoot, leaf.below, leaf, leaf.enclosing_m, grownBlade, 0);
       enterBlade(map, blades, at, -1);
-      potential[entry] = caughtArea(map, grownBlade, 0, false) / fullLeafArea(place.mmPerModelMetre);
+      potential[entry] = caughtArea(map, grownBlade, 0, false) / fullAreaOf(species, around);
       enterBlade(map, blades, at, 1);
     }
   }
@@ -187,7 +202,7 @@ function readRisen(plant, species, around) {
  */
 export function lightOnceGrown(plant, species, around, leaf) {
   placeGrown(species, around, shootOf(plant, leaf).symbol, leaf.below, leaf, leaf.enclosing_m, grownBlade, 0);
-  return caughtArea(around.map, grownBlade, 0, false) / fullLeafArea(around.place.mmPerModelMetre);
+  return caughtArea(around.map, grownBlade, 0, false) / fullAreaOf(species, around);
 }
 
 /**
@@ -202,9 +217,9 @@ export function lightOnceGrown(plant, species, around, leaf) {
  * @returns {number} light in full-size leaves
  */
 export function takenOnceGrown({ blades }, species, around, shoot, organ, index) {
-  const { map, own, place } = around;
+  const { map, own } = around;
   const at = organ.slot * BLADE_STRIDE;
-  const full = fullLeafArea(place.mmPerModelMetre);
+  const full = fullAreaOf(species, around);
   if (organ.settled) return takenFromOwn(own, map, blades, at, index) / full;
   placeGrown(species, around, shoot, organ.below, organ, organ.enclosing_m ?? 0, grownBlade, 0);
   return takenOnceMoved(own, map, blades, at, grownBlade, index) / full;
@@ -238,12 +253,12 @@ export function litOnceGrown({ blades }, species, around, shoot, flower) {
  * @param {Pick<Surroundings, 'map' | 'own' | 'place'>} around
  */
 export function readLight(plant, species, around) {
-  const { map, own, place } = around;
+  const { map, own } = around;
   const { blades, values, index: { slots } } = plant;
   const count = slots.length;
   reserveScratch(count);
   fillOwn(own, map, blades, slots);
-  caughtByOwn(own, count, place.mmPerModelMetre, caught);
+  caughtByOwn(own, count, fullAreaOf(species, around), caught);
   for (let k = 0; k < count; k++) potential[k] = caught[k];
   if (plant.settled) return;
   for (let k = 0; k < count; k++) {

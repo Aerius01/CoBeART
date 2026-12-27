@@ -174,8 +174,9 @@ export const DROPPED_LAST = 3;
  * @property {import('./economy.mjs').LeafFlows} flows
  * @property {number} fade_s seconds a withered leaf takes to fade
  * @property {string[]} variants texture variant names in variants.json order
- * @property {{sheath_m: number, blade_m: number, elongation_age: number}} reference the renderer's reference leaf; a
- *   leaf is full size at the age `elongation_age` in phyllochrons
+ * @property {{sheath_m: number, blade_m: number, elongation_age: number, area_factor: number}} reference the renderer's
+ *   reference leaf; a leaf is full size at the age `elongation_age` in phyllochrons. `area_factor` is the area a blade
+ *   shows over that of a grass blade of the same length: wider leaves shade more, and catch as much for their size
  */
 
 /**
@@ -186,6 +187,7 @@ export const DROPPED_LAST = 3;
  * @property {number} fade_s seconds a withered flower takes to fade
  * @property {number} radius_m as drawn, which is also what shades
  * @property {number} opening_age in phyllochrons, at which it is fully open
+ * @property {number} colour_age in phyllochrons, at which it has its last colour; only for drawing
  */
 
 /**
@@ -306,12 +308,12 @@ const SHAPE = {
       flows: { income: positive, photoWater: atLeast0, water: atLeast0, upkeep: atLeast0 },
       fade_s: positive,
       variants: 'names',
-      reference: { sheath_m: positive, blade_m: positive, elongation_age: positive },
+      reference: { sheath_m: positive, blade_m: positive, elongation_age: positive, area_factor: positive },
     },
     // Uses water, or a plant with only flowers would ask for none and its water would have no price.
     flower: {
       cost: positive, flows: { water: positive, upkeep: atLeast0 }, fade_s: positive, radius_m: positive,
-      opening_age: positive,
+      opening_age: positive, colour_age: positive,
     },
     // Uses water for the same reason, as a plant can live by its stem pieces alone.
     stem: {

@@ -59,6 +59,7 @@ function makeSpecies(values = {}) {
     store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3, extinction = 1,
     phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3, rootUpkeep = 0, reach = 56,
     costPower = 3, seedWorth = 0, seedRange = 1200, energyFloor = 0.3, leafSize = 1,
+    areaFactor = 1,
   } = values;
   return {
     name: 'test grass', phyllochron_s: phyllochron, shoot_lean_deg: lean, extinction,
@@ -75,7 +76,7 @@ function makeSpecies(values = {}) {
       leaf: {
         flows: { income, photoWater: water * photoShare, water: water * (1 - photoShare), upkeep },
         fade_s: fade, variants: ['pointed', 'split_tip', 'frayed', 'torn'],
-        reference: { sheath_m: 0.08, blade_m: 0.2, elongation_age: 2 },
+        reference: { sheath_m: 0.08, blade_m: 0.2, elongation_age: 2, area_factor: areaFactor },
       },
     },
     axiom: () => ({
@@ -110,7 +111,7 @@ function makeSpecies(values = {}) {
 
 /** What the test species say of flowers and stem pieces. */
 const FLOWER = {
-  cost: 4, flows: { water: 0.004, upkeep: 0.15 }, fade_s: 0.7, radius_m: 0.02, opening_age: 1.5,
+  cost: 4, flows: { water: 0.004, upkeep: 0.15 }, fade_s: 0.7, radius_m: 0.02, opening_age: 1.5, colour_age: 40,
 };
 const REPRODUCTION = { wish: 0.06, steepness: 8, offset: 5, least: 0, seed_rate: 0.1, memory_s: 15 };
 /** Flowers that make next to no seeds, so that none is paid for and the need for more of them stays 1. */

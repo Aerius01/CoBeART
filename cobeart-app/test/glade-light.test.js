@@ -29,7 +29,7 @@ function randomBlade(lib, map, draw, spread = 200) {
     { base: [between(-0.02, 0.02), between(-0.02, 0.02), 0], azimuth: between(-3, 3), splay: between(0, 0.4) },
     { azimuth: between(-3, 3), angle_offset: between(-0.09, 0.09), scale: between(0.2, 1.1),
       sheath_m: between(0.02, 0.15) },
-    between(0, 6), draw() < 0.3 ? between(0, 0.2) : 0, blade, 0);
+    between(0, 6), draw() < 0.3 ? between(0, 0.2) : 0, 1, blade, 0);
   return blade;
 }
 
@@ -249,7 +249,7 @@ test('blade points lie within 10 mm of the reference placement of dev/organ, age
   let worst = 0;
   for (const { age, enclosing_m, shoot, leaf, points } of fixture.cases) {
     ages.add(age);
-    bladePoints(shoot, leaf, age, enclosing_m, out);
+    bladePoints(shoot, leaf, age, enclosing_m, 1, out);
     points.forEach(([x, y, z], i) => {
       worst = Math.max(worst, 1000 * Math.hypot(out[4 * i] - x, out[4 * i + 1] - y, out[4 * i + 2] - z));
     });
@@ -269,7 +269,7 @@ test('a blade shows the area the reference mesh of dev/organ shows from above, r
     // Beyond MAX_SPLAY a blade that leans back over its shoot is seen edge on, where the curl left out here is most
     // of what shows. Below age 1 it shows under 4 mm².
     if (shoot.splay > MAX_SPLAY || age < 1) continue;
-    bladePoints(shoot, leaf, age, enclosing_m, out);
+    bladePoints(shoot, leaf, age, enclosing_m, 1, out);
     const area = 1e6 * out.reduce((sum, value, i) => sum + (i % 4 === 3 ? value : 0), 0);
     // At age 1 the blade is still mostly rolled. That it shows far less than an open one is what counts there.
     if (age === 1) {
@@ -292,7 +292,7 @@ test('an enclosed blade is shortened, its area by the square of the free share',
   const leaf = { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.05 };
   const area = (enclosing) => {
     const out = new Float64Array(4 * BLADE_POINTS);
-    bladePoints(shoot, leaf, 4, enclosing, out);
+    bladePoints(shoot, leaf, 4, enclosing, 1, out);
     return out.filter((_, i) => i % 4 === 3).reduce((sum, a) => sum + a, 0);
   };
   near(area(0.04), area(0), 1e-12, 'a shorter sheath encloses nothing');
@@ -306,10 +306,33 @@ test('the reference area is that of a full-size mature upright leaf, scaled by t
   const blade = new Int32Array(lib.BLADE_STRIDE);
   for (const mm of [500, 1000, 1300]) {
     lib.placeBlade(map, { x: 0, y: 0, rotation: 0.3, mmPerModelMetre: mm }, { base: [0, 0, 0], azimuth: 0, splay: 0 },
-      { azimuth: 1, angle_offset: 0, scale: 1, sheath_m: 0.08 }, lib.MATURE_AGE, 0, blade, 0);
-    near(areasOf(blade).reduce((sum, a) => sum + a, 0) / 100, lib.fullLeafArea(mm), 0.02, `at ${mm}`);
+      { azimuth: 1, angle_offset: 0, scale: 1, sheath_m: 0.08 }, lib.MATURE_AGE, 0, 1, blade, 0);
+    near(areasOf(blade).reduce((sum, a) => sum + a, 0) / 100, lib.fullLeafArea(mm, 1), 0.02, `at ${mm}`);
   }
-  assert.equal(lib.fullLeafArea(1000), lib.REFERENCE_AREA_MM2);
+  assert.equal(lib.fullLeafArea(1000, 1), lib.REFERENCE_AREA_MM2);
+});
+
+test('wider leaves show more, catch more and are held against more, in the same places', async () => {
+  const lib = await load();
+  const map = lib.createLightMap(ARENA, 1);
+  const draw = lib.mulberry32(8);
+  const [narrow, wide] = [1, 2.5].map(() => new Float64Array(4 * lib.BLADE_POINTS));
+  for (let i = 0; i < 50; i++) {
+    const shoot = { base: [0, 0, 0.1 * draw()], azimuth: 6 * draw(), splay: draw() };
+    const leaf = { azimuth: 6 * draw(), angle_offset: 0.2 * draw(), scale: 0.3 + draw(), sheath_m: 0.05 };
+    const [age, enclosing] = [5 * draw(), 0.1 * draw()];
+    lib.bladePoints(shoot, leaf, age, enclosing, 1, narrow);
+    lib.bladePoints(shoot, leaf, age, enclosing, 2.5, wide);
+    wide.forEach((x, k) => near(x, (k % 4 === 3 ? 2.5 : 1) * narrow[k], 1e-15, `number ${k} of blade ${i}`));
+  }
+  // So the share of its light that an unshaded upright leaf catches is the same at any width.
+  for (const factor of [0.4, 1, 2.5, 3.3]) {
+    const blade = new Int32Array(lib.BLADE_STRIDE);
+    lib.placeBlade(map, { x: 0, y: 0, rotation: 0, mmPerModelMetre: 1000 }, { base: [0, 0, 0], azimuth: 0, splay: 0 },
+      { azimuth: 1, angle_offset: 0, scale: 1, sheath_m: 0.08 }, lib.MATURE_AGE, 0, factor, blade, 0);
+    near(lib.caughtArea(map, blade, 0, false), factor * lib.REFERENCE_AREA_MM2, 0.03, `caught at ${factor}`);
+    near(lib.caughtArea(map, blade, 0, false) / lib.fullLeafArea(1000, factor), 1, 1e-4, `share at ${factor}`);
+  }
 });
 
 /** [ix, iy] of each point's column. */
@@ -326,9 +349,9 @@ test('plant rotation and an off-centre shoot base land in the expected columns',
   const shoot = { base: [0.1, 0, 0], azimuth: 0, splay: 0 };
   const leaf = { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 };
   const points = new Float64Array(4 * lib.BLADE_POINTS);
-  lib.bladePoints(shoot, leaf, 3, 0, points);
+  lib.bladePoints(shoot, leaf, 3, 0, 1, points);
   const place = (rotation) => {
-    lib.placeBlade(map, { x: 510, y: -990, rotation, mmPerModelMetre: 1000 }, shoot, leaf, 3, 0, blade, 0);
+    lib.placeBlade(map, { x: 510, y: -990, rotation, mmPerModelMetre: 1000 }, shoot, leaf, 3, 0, 1, blade, 0);
     return columns(map, blade);
   };
   const column = (x, y) => [Math.floor((x + 3000) / 25), Math.floor((y + 3000) / 25)];
@@ -345,10 +368,10 @@ test('a blade across the arena edge counts in the edge column, one above the lay
   const blade = new Int32Array(lib.BLADE_STRIDE);
   const shoot = { base: [0, 0, 0], azimuth: 0, splay: 0 };
   const leaf = { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 };
-  lib.placeBlade(map, { x: 2960, y: 0, rotation: 0, mmPerModelMetre: 1000 }, shoot, leaf, 3, 0, blade, 0);
+  lib.placeBlade(map, { x: 2960, y: 0, rotation: 0, mmPerModelMetre: 1000 }, shoot, leaf, 3, 0, 1, blade, 0);
   const found = columns(map, blade).map(([ix]) => ix);
   assert.ok(found[0] < map.nx - 1 && found[3] === map.nx - 1, `${found}`);
-  lib.placeBlade(map, { x: -2990, y: -3500, rotation: Math.PI, mmPerModelMetre: 8000 }, shoot, leaf, 3, 0, blade, 0);
+  lib.placeBlade(map, { x: -2990, y: -3500, rotation: Math.PI, mmPerModelMetre: 8000 }, shoot, leaf, 3, 0, 1, blade, 0);
   assert.ok(columns(map, blade).every(([ix, iy]) => ix === 0 && iy === 0));
   assert.ok(cellsOf(blade).some((cell) => cell % LEVELS === LEVELS - 1));
 });
@@ -359,7 +382,7 @@ test('bad input is named', async () => {
   assert.throws(() => lib.createLightMap({ x: [1, 1], y: [0, 1] }, 1), /arena is x 1,1/);
   const map = lib.createLightMap(ARENA, 1);
   assert.throws(() => lib.placeBlade(map, { x: NaN, y: 0, rotation: 0, mmPerModelMetre: 1000 },
-    { base: [0, 0, 0], azimuth: 0, splay: 0 }, { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 }, 1, 0,
+    { base: [0, 0, 0], azimuth: 0, splay: 0 }, { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: 0.08 }, 1, 0, 1,
     new Int32Array(lib.BLADE_STRIDE), 0), /placeBlade: point 0/);
   assert.throws(() => lib.placeFlower(map, { x: 0, y: 0, rotation: 0, mmPerModelMetre: 1000 }, { base: [0, NaN, 0] },
     { azimuth: 0, size: 1 }, { radius_m: 0.02, opening_age: 1 }, 1, new Int32Array(lib.BLADE_STRIDE), 0),
@@ -406,7 +429,7 @@ test('a change of the map is noted in the tiles it touches and in no other, also
   const place = () => {
     const blade = new Int32Array(lib.BLADE_STRIDE);
     lib.placeBlade(map, { x: -60 + 395 * draw(), y: -60 + 270 * draw(), rotation: 7 * draw(), mmPerModelMetre: 1000 },
-      { base: [0, 0, 0], azimuth: 0, splay: 0.2 }, { azimuth: 0, angle_offset: 0, scale: 0.8, sheath_m: 0.06 }, 4, 0,
+      { base: [0, 0, 0], azimuth: 0, splay: 0.2 }, { azimuth: 0, angle_offset: 0, scale: 0.8, sheath_m: 0.06 }, 4, 0, 1,
       blade, 0);
     return blade;
   };

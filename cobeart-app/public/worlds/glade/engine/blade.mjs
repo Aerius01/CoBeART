@@ -58,9 +58,10 @@ const BENT = AT.map((s) => smoothstep(s / COLLAR_BEND));
  * @param {Pick<Leaf, 'azimuth' | 'angle_offset' | 'scale' | 'sheath_m'>} leaf
  * @param {number} age phyllochrons
  * @param {number} enclosing_m longest full-length sheath among the older leaves that enclose this one, 0 for none
+ * @param {number} areaFactor `area_factor` of the species' leaves; it changes the areas, not where the points lie
  * @param {Float64Array} out 4 numbers per point
  */
-export function bladePoints(shoot, leaf, age, enclosing_m, out) {
+export function bladePoints(shoot, leaf, age, enclosing_m, areaFactor, out) {
   const extension = smoothstep(age / ELONGATION_AGE);
   const angle = (8 + 12 * extension + 28 * smoothstep(age - 2)) * DEG;
   const arch = 0.4 + 0.5 * smoothstep(age / 3);
@@ -71,7 +72,8 @@ export function bladePoints(shoot, leaf, age, enclosing_m, out) {
   const length = BLADE_M * size;
   const enclosed = Math.min(length, Math.max(0, enclosing_m - own));
   const free = length > 0 ? 1 - enclosed / length : 0;
-  const facing = size * size * free * free * (0.2 + 0.8 * open); // a rolled blade still shades a little
+  // A rolled blade still shades a little.
+  const facing = size * size * free * free * (0.2 + 0.8 * open) * areaFactor;
 
   // The minimal rotation taking +Z onto the shoot axis (ax, ay, az).
   const outward = Math.sin(shoot.splay);
@@ -154,11 +156,11 @@ export function flowerPoints(base, flower, organ, age, out) {
   }
 }
 
-/** Projected area of a full-size mature leaf on an upright shoot at 1000 mm per model metre, mm². */
+/** Projected area of a full-size mature leaf of the grass on an upright shoot at 1000 mm per model metre, mm². */
 export const REFERENCE_AREA_MM2 = (() => {
   const out = new Float64Array(4 * BLADE_POINTS);
   bladePoints({ base: [0, 0, 0], azimuth: 0, splay: 0 }, { azimuth: 0, angle_offset: 0, scale: 1, sheath_m: SHEATH_M },
-    MATURE_AGE, 0, out);
+    MATURE_AGE, 0, 1, out);
   let area = 0;
   for (let i = 0; i < BLADE_POINTS; i++) area += out[4 * i + 3];
   return area * 1e6;

@@ -22,7 +22,8 @@ import { M_PER_MM, VARIANTS, checkValues, defaultsOf, group, presetsOf, rad, spr
  *   water_scarcity: number, energy_scarcity: number, recover_share: number, candidates: number,
  *   phyllochron_s: number, fade_s: number, shoot_lean_deg: number, leaf_mm: number, tuft_leaves: number,
  *   stem_mm: number, stem_lean_deg: number, righting: number, carry_ref: number, flower_place: number,
- *   spike_mm: number, flower_mm: number, stalk_mm: number, stalk_lean_deg: number, flower_tilt_deg: number
+ *   spike_mm: number, flower_mm: number, stalk_mm: number, stalk_lean_deg: number, flower_tilt_deg: number,
+ *   opening_age: number, colour_age: number
  * }} StockValues  one number per STOCK_VALUES entry, keyed by `key`
  */
 
@@ -55,7 +56,7 @@ export const STOCK_VALUES = Object.freeze([
     ['flower_upkeep', 0.01875, 0, 2, 0.00125, 'leaf/s', 'energy a flower uses to stay alive, its seeds not included'],
     ['stem_cost', 19.2, 1, 100, 0.1, 'leaf', 'energy to build a stem piece of full size, which only one at place ' +
       'carry_ref has; more keeps stems short'],
-    ['stem_start', 0.16, 0, 5, 0.01, 'leaf', 'extra energy to start a stem from the axil of a tuft leaf; more gives ' +
+    ['stem_start', 0.04, 0, 5, 0.01, 'leaf', 'extra energy to start a stem from the axil of a tuft leaf; more gives ' +
       'fewer stems; the piece also uses more water and upkeep'],
     ['spike_share', 0.3, 0.05, 1, 0.01, 'fraction', 'size of a short piece between flowers, as a share of that of a ' +
       'long one at its place; less gives more flowers per stem'],
@@ -66,7 +67,7 @@ export const STOCK_VALUES = Object.freeze([
     ['extinction', 1, 0, 3, 0.05, '', 'how strongly leaves and flowers shade what is below them'],
   ),
   ...group('reproduction',
-    ['wish', 0.75, 0.01, 20, 0.01, 'seeds/s', 'seeds a plant wishes for per full-size leaf of living area; more ' +
+    ['wish', 0.95, 0.01, 20, 0.01, 'seeds/s', 'seeds a plant wishes for per full-size leaf of living area; more ' +
       'gives more flowers per leaf'],
     ['need_steepness', 8, 0.5, 30, 0.5, '', 'how suddenly the need for a further flower falls once the wish is met'],
     ['need_offset', 5, 0, 20, 0.5, '', 'how much of the wish must be met before the need falls: about offset over ' +
@@ -96,7 +97,7 @@ export const STOCK_VALUES = Object.freeze([
     ['leaf_mm', 80, 20, 200, 5, 'mm', 'length of a full-grown tuft leaf; its cost and flows follow its area'],
     ['tuft_leaves', 3, 1, 12, 1, '', 'younger leaves a tuft leaf must have before a stem can grow from its axil, ' +
       'and leaves the tuft must have made before its tip can become the middle stem', true],
-    ['stem_mm', 30, 5, 100, 1, 'mm', 'mean length of a stem piece up to the first flower'],
+    ['stem_mm', 38, 5, 100, 1, 'mm', 'mean length of a stem piece up to the first flower'],
     ['stem_lean_deg', 75, 0, 90, 1, 'deg', 'mean lean from upright with which a stem leaves the tuft, at most 74 for ' +
       'a single one; the middle one starts nearly upright'],
     ['righting', 0.7, 0, 1, 0.05, 'fraction', 'part of its lean a stem keeps from one piece to the next'],
@@ -109,14 +110,16 @@ export const STOCK_VALUES = Object.freeze([
     ['stalk_mm', 18, 0, 60, 0.5, 'mm', 'length of the side stalk of a flower'],
     ['stalk_lean_deg', 55, 0, 90, 1, 'deg', 'mean angle between the stalk of a flower and its stem'],
     ['flower_tilt_deg', 16, 0, 45, 1, 'deg', 'most by which that angle differs at random from flower to flower'],
+    ['opening_age', 3, 0.5, 30, 0.5, 'phyllochrons', 'time a flower takes from the first bud to fully open'],
+    ['colour_age', 120, 1, 1000, 1, 'phyllochrons', 'age at which a flower has its last colour'],
   ),
 ]);
 
 /** The values that differ between the two presets; `standing` equals the defaults. */
 export const STOCK_RATES = presetsOf(STOCK_VALUES, {
   root_uptake: 0.5, root_upkeep: 0.08, leaf_water: 0.075, photo_share: 0, flower_water: 0.03125, stem_water: 0.032,
-  leaf_income: 7, leaf_upkeep: 0.5, flower_upkeep: 0.135, stem_upkeep: 0.32, wish: 4.5, seed_rate: 0.35,
-  rate_base: 0.85, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
+  leaf_income: 7, leaf_upkeep: 0.5, flower_upkeep: 0.135, stem_start: 0.07, stem_upkeep: 0.32, wish: 5,
+  seed_rate: 0.35, rate_base: 0.85, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
 });
 
 /** The angle between leaves that follow each other. */
@@ -131,6 +134,12 @@ const LEAF_ANGLE_RAD = 0.35;
 const LEAF_ANGLE_JITTER_RAD = 0.15;
 const LEAF_LENGTH_JITTER = 0.1;
 const TUFT_AZIMUTH_JITTER_RAD = 0.3;
+
+/**
+ * The area a leaf shows over that of a grass blade of its length, both less what their curl hides: that of the leaf
+ * dev/organ/bake_stock_leaf.py draws, 14 mm wide at 80 mm length (GF39).
+ */
+const AREA_FACTOR = 3.34;
 
 const STEM_THICKNESS_M = 0.0015;
 /** How far from the middle of its shoot a stem starts. */
@@ -149,8 +158,7 @@ const MAX_SPLAY_RAD = 1.3;
 /** The cost of a piece follows this power of its place from the ground, as it carries what stands above (GF31). */
 const CARRY_POWER = 2;
 
-/** Phyllochrons a flower takes from bud to fully open, and a stem piece to its full length. */
-const OPENING_AGE = 3;
+/** Phyllochrons a stem piece takes to its full length. */
 const STEM_ELONGATION_AGE = 2;
 
 /** @returns {StockValues} every value at its default */
@@ -343,11 +351,11 @@ export function createStock(values) {
         },
         fade_s: v.fade_s,
         variants: [...VARIANTS],
-        reference: { sheath_m: SHEATH_M, blade_m: BLADE_M, elongation_age: ELONGATION_AGE },
+        reference: { sheath_m: SHEATH_M, blade_m: BLADE_M, elongation_age: ELONGATION_AGE, area_factor: AREA_FACTOR },
       },
       flower: {
         cost: v.flower_cost, flows: { water: v.flower_water, upkeep: v.flower_upkeep }, fade_s: v.fade_s,
-        radius_m: 0.5 * v.flower_mm * M_PER_MM, opening_age: OPENING_AGE,
+        radius_m: 0.5 * v.flower_mm * M_PER_MM, opening_age: v.opening_age, colour_age: v.colour_age,
       },
       stem: {
         cost: v.stem_cost, flows: { water: v.stem_water, upkeep: v.stem_upkeep }, fade_s: v.fade_s,

@@ -81,11 +81,11 @@ function makeStemmed(values = {}, flower = {}, stem = {}, reproduction = {}) {
   return species;
 }
 
-/** makeStemmed with the random values of randomSettings and as random ones of its stems. */
+/** makeStemmed with the random values of randomSettings, as random ones of its stems, and leaves of any width. */
 function stemmedSettings(random) {
   const { values, flower, reproduction } = randomValues(random);
   const bloom = { ...flower, radius_m: around(random, 0.02), opening_age: around(random, 2) };
-  return makeStemmed(values, bloom, {
+  return makeStemmed({ ...values, areaFactor: 1 + 3 * random() }, bloom, {
     cost: around(random, STEM.cost), fade_s: around(random, 1), flows: {
       water: around(random, STEM.flows.water), upkeep: around(random, STEM.flows.upkeep),
     },
@@ -161,7 +161,8 @@ function centreOf(base, { azimuth, splay, stalk_m: length }) {
 /** Writes at 0 of `blade` where a leaf or flower lies that stands on `stand`. `sheath` is the longest around a leaf. */
 function placeOn(engine, species, bed, stand, organ, age, sheath, blade) {
   if (organ.kind === 'L') {
-    engine.placeBlade(bed.map, bed.place, stand, organ, Math.min(3, age), sheath, blade, 0);
+    const { area_factor: areaFactor } = species.organs.leaf.reference;
+    engine.placeBlade(bed.map, bed.place, stand, organ, Math.min(3, age), sheath, areaFactor, blade, 0);
     return;
   }
   // By hand: a disc of four quarters, each at its centroid.

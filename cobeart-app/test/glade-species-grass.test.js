@@ -63,6 +63,7 @@ test('the reference leaf and the variants are those of the committed assets', as
     assert.ok(Math.abs(lengths.at(-1) - full) < 1e-6, `${block} ends at ${lengths.at(-1)}, not ${full}`);
     assert.equal(vat.stageTimes[grown], reference.elongation_age, `${block} is full size at another age`);
   }
+  assert.equal(reference.area_factor, 1);
   assert.deepEqual(variants, JSON.parse(readFileSync(path.join(ORGANS, 'grass_leaf/variants.json'), 'utf8')).variants);
 });
 

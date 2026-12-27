@@ -13,8 +13,9 @@ const {
 
 const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 const X = { kind: 'X' };
-/** With its scratch, which the module replaces when it grows. */
+/** With their scratch, which the modules replace as it grows; loadEngine holds that of its call. */
 const loadSpending = () => import('../public/worlds/glade/engine/spending.mjs');
+const loadLight = () => import('../public/worlds/glade/engine/plant-light.mjs');
 const T = (size = 1) => ({ kind: 'T', length_m: 0.1, thickness_m: 0.002, azimuth: 0, splay: 0.2, size });
 const side = (order, ...symbols) =>
   [{ kind: '[' }, shootSymbol(order, [0.01, 0, 0], 1, 0.2), ...symbols, { kind: ']' }];
@@ -122,13 +123,13 @@ function worthByHand(engine, species, usual, ofWater, { kind, size }, light, lef
 }
 
 /** By hand: by living organ what it is worth per unit, a stem piece as much as the best on it or still to come. */
-function worthsByHand(engine, plant, species, bed, ofWater) {
+function worthsByHand(engine, potential, plant, species, bed, ofWater) {
   const { usual, blades, values } = plant;
   const { BLADE_STRIDE, VALUE_STRIDE } = engine;
   const worths = new Map();
   const bloom = engine.bloomSize(plant);
   plant.index.leaves.forEach((leaf, k) => {
-    worths.set(leaf, worthByHand(engine, species, usual, ofWater, leaf, engine.potential[k]));
+    worths.set(leaf, worthByHand(engine, species, usual, ofWater, leaf, potential[k]));
   });
   for (const flower of plant.index.flowers) {
     const at = flower.slot * BLADE_STRIDE;
@@ -163,6 +164,7 @@ test('in a shortage nothing goes without while something worth less per unit is 
   async () => {
     const engine = await loadEngine();
     const spending = await loadSpending();
+    const light = await loadLight();
     const random = seededRandom(8);
     const seen = { shorts: 0, partly: 0, kinds: { L: 0, F: 0, T: 0 }, pairs: 0, olderFirst: 0 };
     for (let life = 0; life < 60; life++) {
@@ -183,7 +185,7 @@ test('in a shortage nothing goes without while something worth less per unit is 
       const { leaves, flowers } = plant.index;
       const organs = [...leaves, ...flowers, ...plant.pieces];
       for (const ofWater of [true, false]) {
-        const worths = worthsByHand(engine, plant, species, bed, ofWater);
+        const worths = worthsByHand(engine, light.potential, plant, species, bed, ofWater);
         const need = (ofWater ? engine.steadyWater : engine.upkeepOf)(plant, species) * DT;
         const roots = species.roots.upkeep * plant.units * DT;
         const share = random();
@@ -290,7 +292,7 @@ test('what a plant takes from its own leaves is judged where a growing organ wil
       const at = organ.slot * BLADE_STRIDE;
       const shoot = engine.shootOf(plant, organ).symbol;
       const got = engine.takenOnceGrown(plant, species, bed, shoot, organ, Math.min(k, leaves.length));
-      const now = engine.takenLight(bed, blades, at);
+      const now = engine.takenLight(species, bed, blades, at);
       engine.placeGrown(species, bed, shoot, organ.below, organ, organ.enclosing_m ?? 0, later, 0);
       engine.enterBlade(map, blades, at, -1);
       const without = caughtByOthers(organ);
@@ -298,7 +300,7 @@ test('what a plant takes from its own leaves is judged where a growing organ wil
       const taken = without - caughtByOthers(organ);
       engine.enterBlade(map, later, 0, -1);
       engine.enterBlade(map, blades, at, 1);
-      close(got, taken / engine.fullLeafArea(place.mmPerModelMetre), `life ${life}, ${organ.kind}${organ.seq}`, 1e-6);
+      close(got, taken / engine.fullAreaOf(species, bed), `life ${life}, ${organ.kind}${organ.seq}`, 1e-6);
       checked++;
       if (!organ.settled && Math.abs(got - now) > 0.01) differs++;
     }
@@ -503,8 +505,8 @@ test('in the turn after its birth a leaf is served by the light it will catch fu
   assert.equal(born.birth, plant.clock - plant.lastClock);
   assert.equal(engine.bladeArea(plant.blades, born.slot * engine.BLADE_STRIDE), 0, 'it had a blade');
   const grown = new Int32Array(engine.BLADE_STRIDE);
-  engine.placeBlade(bed.map, bed.place, plant.shoots[0].symbol, born, engine.MATURE_AGE, born.enclosing_m, grown, 0);
-  const light = engine.caughtArea(bed.map, grown, 0, false) / engine.fullLeafArea(bed.place.mmPerModelMetre);
+  engine.placeBlade(bed.map, bed.place, plant.shoots[0].symbol, born, engine.MATURE_AGE, born.enclosing_m, 1, grown, 0);
+  const light = engine.caughtArea(bed.map, grown, 0, false) / engine.fullLeafArea(bed.place.mmPerModelMetre, 1);
   const worthOf = (leaf, lit) => worthByHand(engine, species, plant.usual, true, leaf, lit);
   const [ofOld, ofBorn] = [worthOf(old, engine.potential[0]), worthOf(born, light)];
   assert.ok(ofBorn > ofOld && ofOld > worthOf(born, 0), `${ofBorn}, ${ofOld}, ${worthOf(born, 0)} without light`);

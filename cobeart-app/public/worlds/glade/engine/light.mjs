@@ -130,11 +130,12 @@ function writePoints(caller, map, plant, organ, age, blades, at) {
  * @param {Parameters<typeof bladePoints>[1]} leaf
  * @param {number} age phyllochrons
  * @param {number} enclosing_m
+ * @param {number} areaFactor as for bladePoints
  * @param {Blades} blades
  * @param {number} at
  */
-export function placeBlade(map, plant, shoot, leaf, age, enclosing_m, blades, at) {
-  bladePoints(shoot, leaf, age, enclosing_m, scratch);
+export function placeBlade(map, plant, shoot, leaf, age, enclosing_m, areaFactor, blades, at) {
+  bladePoints(shoot, leaf, age, enclosing_m, areaFactor, scratch);
   writePoints('placeBlade', map, plant, leaf, age, blades, at);
 }
 
@@ -315,9 +316,12 @@ export function litShare(map, blades, at, inMap) {
 
 /**
  * @param {number} mmPerModelMetre
+ * @param {number} areaFactor `area_factor` of the species' leaves, by which bladePoints widens them too, so that light
+ *   stays a share of what a full-size leaf of the species can catch
  * @returns {number} mm² a full-size mature upright leaf shows from above, unshaded
  */
-export const fullLeafArea = (mmPerModelMetre) => REFERENCE_AREA_MM2 * (mmPerModelMetre / 1000) ** 2;
+export const fullLeafArea = (mmPerModelMetre, areaFactor) =>
+  REFERENCE_AREA_MM2 * (mmPerModelMetre / 1000) ** 2 * areaFactor;
 
 /**
  * @param {LightMap} map
@@ -372,12 +376,12 @@ export function fillOwn(own, map, blades, slots) {
  * Writes into `out` what each of the blades given to fillOwn catches, in fully lit full-size leaves.
  * @param {OwnIndex} own
  * @param {number} count blades given to fillOwn
- * @param {number} mmPerModelMetre
+ * @param {number} fullArea fullLeafArea of the plant, mm²
  * @param {Float64Array} out at least `count` numbers, by blade index
  */
-export function caughtByOwn(own, count, mmPerModelMetre, out) {
+export function caughtByOwn(own, count, fullArea, out) {
   // Summed in units and divided once, so that no rounding builds up per point.
-  const full = fullLeafArea(mmPerModelMetre) * UNITS_PER_MM2;
+  const full = fullArea * UNITS_PER_MM2;
   out.fill(0, 0, count);
   for (let n = 0; n < own.count; n++) out[own.owner[n]] += own.lit[n];
   for (let k = 0; k < count; k++) out[k] /= full;

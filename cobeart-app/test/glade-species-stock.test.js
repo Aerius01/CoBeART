@@ -124,6 +124,28 @@ test('the values are in range, frozen and described, and standing equals the def
   }
 });
 
+test('leaves are 14 mm wide at 80 mm length, and flowers open and change colour at the set ages', async () => {
+  const m = await load();
+  const { leaf, flower } = m.createStock({ ...m.stockDefaults(), opening_age: 5, colour_age: 60 }).organs;
+  assert.deepEqual([flower.opening_age, flower.colour_age], [5, 60]);
+  // The width each shows along the blade, mm at full size: outline and curl of dev/organ/bake_stock_leaf.py, and those
+  // of the grass in dev/organ/leaf_mesh.py.
+  const shown = (width, curl) => width * (Math.sin(curl / 2) / (curl / 2));
+  const smoothstep = (x) => {
+    const at = Math.min(1, Math.max(0, x));
+    return at * at * (3 - 2 * at);
+  };
+  const share = (s) => (s <= 0.62 ? 0.17 + 0.83 * smoothstep((s - 0.04) / 0.58) : 1 - ((s - 0.62) / 0.38) ** 2.2);
+  const ofStock = (s) => shown(35.8 * share(s), 0.35 + (1 - s));
+  const ofGrass = (s) => shown(13 * Math.min(1, 0.5 + 1.6 * s) * (1 - s) ** 0.6, 0.35 + 2.6 * (1 - s) ** 1.5);
+  const along = Array.from({ length: 1000 }, (_, i) => (i + 0.5) / 1000);
+  const ratio = mean(along.map(ofStock)) / mean(along.map(ofGrass));
+  const { area_factor: factor } = leaf.reference;
+  assert.ok(Math.abs(factor / ratio - 1) < 0.03, `${factor}, not ${ratio}`);
+  // At 80 mm length.
+  assert.ok(Math.abs(0.4 * Math.max(...along.map(ofStock)) - 14) < 0.2);
+});
+
 test('a wrong value is refused by name', async () => {
   const m = await load();
   const refuses = (over, field, message) => assert.throws(() => m.createStock({ ...m.stockDefaults(), ...over }),

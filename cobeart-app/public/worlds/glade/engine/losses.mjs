@@ -7,9 +7,9 @@
 
 import { presentValues, stemBurden, yieldWorth } from './economy.mjs';
 import { healthAfter } from './fading.mjs';
-import { BLADE_STRIDE, bladeArea, enterBlade, fullLeafArea, takenFromOwn } from './light.mjs';
+import { BLADE_STRIDE, bladeArea, enterBlade, takenFromOwn } from './light.mjs';
 import { barePieces, bears, indexOrgans, indexPlant, isLivingPlant, rewrite } from './plant-index.mjs';
-import { litOnceGrown, potential, readLight, takenOnceGrown } from './plant-light.mjs';
+import { fullAreaOf, litOnceGrown, potential, readLight, takenOnceGrown } from './plant-light.mjs';
 import { loseOwnProjects, prospectAtPrices, prospectAsValued } from './projects.mjs';
 import { bloomSize, flowerWorth, needToBloom } from './reproduction.mjs';
 import { loseRoots } from './roots.mjs';
@@ -227,10 +227,10 @@ function dropOrgan(plant, species, map, organ, removed, books) {
  * @param {StepResult} books changed in place
  */
 export function dropLeaves(plant, species, around, prices, books) {
-  const { map, own, place } = around;
+  const { map, own } = around;
   const { flows } = species.organs.leaf;
   const { blades, values, index: { leaves, slots, starts } } = plant;
-  const full = fullLeafArea(place.mmPerModelMetre);
+  const full = fullAreaOf(species, around);
   const worth = presentValues(prices, 0);
   const unseen = plant.clock - plant.lastClock;
   // What the store can still take of what comes back (GM29); what is dropped first fills it first.

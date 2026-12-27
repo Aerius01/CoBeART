@@ -265,9 +265,10 @@ test('whole lives of plants that grow stems keep books, slots, light map and rec
     for (let life = 0; life < 24; life++) {
       const species = stemmedSettings(random);
       assert.ok(species.organs.stem.flows.water > 0);
-      const { flower, stem } = species.organs;
       // Other shapes and prices for the same plant: what stands moves, and what is paid keeps its cost.
-      const other = { ...species, organs: { ...species.organs, flower: { ...flower, radius_m: 1.5 * flower.radius_m },
+      const { flower, leaf, stem } = species.organs;
+      const wider = { ...leaf, reference: { ...leaf.reference, area_factor: 1.3 * leaf.reference.area_factor } };
+      const other = { ...species, organs: { leaf: wider, flower: { ...flower, radius_m: 1.5 * flower.radius_m },
         stem: { ...stem, cost: 2 * stem.cost, elongation_age: 1.5 * stem.elongation_age } } };
       const plant = engine.createPlant(species, life);
       const bed = createBed(engine, species,
@@ -407,7 +408,7 @@ test('a flower option over the best leaf of its plant returns less than the same
     const [option] = optionsOf(plant.symbols.find(({ kind }) => kind === 'X'));
     const before = engine.caughtArea(bed.map, plant.blades, leaf, true);
     engine.enterBlade(bed.map, plant.blades, option.slot * engine.BLADE_STRIDE, 1);
-    close((before - engine.caughtArea(bed.map, plant.blades, leaf, true)) / engine.fullLeafArea(1000), -over.light,
+    close((before - engine.caughtArea(bed.map, plant.blades, leaf, true)) / engine.fullLeafArea(1000, 1), -over.light,
       'light taken', 1e-9);
   });
 
@@ -879,7 +880,7 @@ test('of two bare pieces the second is kept although a flower was begun on the f
 
   const { usual } = plant;
   const slot = plant.index.flowerProjects[0].slot;
-  assert.equal(engine.takenLight(bed, plant.blades, slot * engine.BLADE_STRIDE), 0);
+  assert.equal(engine.takenLight(species, bed, plant.blades, slot * engine.BLADE_STRIDE), 0);
   const lit = litByHand(engine, bed, plant, slot);
   const [perEnergy] = worthAt(usual).map((at) => at(0));
   const keeping = (need) => flowerWorthByHand(costly, usual, { need, lit, size: 0.8, delay: species.phyllochron_s }) -
@@ -910,7 +911,7 @@ function valuedPiece(engine) {
 test('what could grow on a piece is valued wholly at the prices asked for, also after other ones', async () => {
   const engine = await loadEngine();
   const { species, plant, bed, slot, cheap } = valuedPiece(engine);
-  assert.equal(engine.takenLight(bed, plant.blades, slot * engine.BLADE_STRIDE), 0);
+  assert.equal(engine.takenLight(species, bed, plant.blades, slot * engine.BLADE_STRIDE), 0);
   const lit = litByHand(engine, bed, plant, slot);
   const worth = flowerWorthByHand(species, cheap, { lit, size: 0.8, delay: species.phyllochron_s });
   const expected = worth - 0.8 * FLOWER.cost * cheap.energy.value;

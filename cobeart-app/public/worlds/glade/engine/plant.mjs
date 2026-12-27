@@ -149,17 +149,27 @@ export const LAYOUT_LEAF = Object.assign(createLeaf({ kind: 'L', rank: 1, size: 
   enclosing_m: 0.5, health: 0.5, prevHealth: 0.5, wiltRate: 0.5,
 });
 
+/** The unit vector of the direction an axis has. */
+const axisOf = (azimuth, splay) =>
+  [Math.sin(splay) * Math.cos(azimuth), Math.sin(splay) * Math.sin(azimuth), Math.cos(splay)];
+
 /** An engine flower from a produced one, for which `cost` was paid. */
-const createFlower = ({ kind, rank, size, azimuth, splay, turn, stalk_m, phase }, seq, birth, slot, cost) => ({
-  kind, rank, size, azimuth, splay, turn, stalk_m, phase, seq, birth, slot, cost, death: null, health: 1, prevHealth: 1,
-  fadeStart: Infinity, wiltRate: 0, dropped: NOT_DROPPED, below: null, settled: false,
-});
+function createFlower({ kind, rank, size, azimuth, splay, turn, stalk_m, phase }, seq, birth, slot, cost) {
+  const [axisX, axisY, axisZ] = axisOf(azimuth, splay);
+  return {
+    kind, rank, size, azimuth, splay, turn, stalk_m, phase, axisX, axisY, axisZ, seq, birth, slot, cost, death: null,
+    health: 1, prevHealth: 1, fadeStart: Infinity, wiltRate: 0, dropped: NOT_DROPPED, below: null, settled: false,
+  };
+}
 
 /** An engine stem piece from a produced one, for which `cost` was paid. */
-const createPiece = ({ kind, length_m, thickness_m, azimuth, splay, size }, seq, birth, cost) => ({
-  kind, length_m, thickness_m, azimuth, splay, size, seq, birth, cost, death: null, health: 1, prevHealth: 1,
-  fadeStart: Infinity, wiltRate: 0, below: null, shoot: null,
-});
+function createPiece({ kind, length_m, thickness_m, azimuth, splay, size }, seq, birth, cost) {
+  const [axisX, axisY, axisZ] = axisOf(azimuth, splay);
+  return {
+    kind, length_m, thickness_m, azimuth, splay, size, axisX, axisY, axisZ, seq, birth, cost, death: null, health: 1,
+    prevHealth: 1, fadeStart: Infinity, wiltRate: 0, below: null, shoot: null,
+  };
+}
 
 /**
  * Copies produced symbols into engine symbols: numbered in order, organs born now, places without a project. `paidFor`

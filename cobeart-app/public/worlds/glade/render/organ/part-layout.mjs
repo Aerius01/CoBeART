@@ -80,8 +80,7 @@ export const PART_BIRTHS = /** @type {const} */ ([3, 7]);
 /**
  * The lift of a leaf, one vec4 in an array beside the leaf records, record by record: that of the base in slots 0 to 2
  * of its leaf record (leaf-layout.mjs), all 0 for a leaf that does not move. A group whose `liftCount` is 0 has none,
- * as the grass, and its leaves do not move: the renderer then leaves the attribute's array disabled and sets the
- * constant (0, 0, 0, 0).
+ * as the grass, and its leaves do not move: the renderer draws them with a shader compiled without the lift.
  */
 export { LIFT_FLOATS };
 

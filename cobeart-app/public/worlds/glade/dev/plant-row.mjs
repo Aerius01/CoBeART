@@ -7,7 +7,7 @@ import { demand } from '../engine/needs.mjs';
 import { createPlant, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
 import { writePoseClock } from '../engine/pose.mjs';
 import { PLANT_CLOCK, PLANT_FLOATS } from '../render/organ/leaf-layout.mjs';
-import { appendPlant, emptyGroup } from '../render/organ/part-groups.mjs';
+import { appendRecords, emptyGroup } from '../render/organ/part-groups.mjs';
 import { PLANT_TINT, plantTint } from '../render/organ/part-layout.mjs';
 import { openProjects } from '../engine/projects.mjs';
 import { nextFlower } from '../engine/reproduction.mjs';
@@ -211,7 +211,7 @@ export function poseRow(row, species, group, table) {
   emptyGroup(group);
   row.plants.forEach((entry, i) => {
     const { plant } = entry;
-    appendPlant(group, plant, species, i);
+    appendRecords(group, plant, species, i);
     writePoseClock(plant.clock - plant.shownClock, plant.lastClock, plant.lastDt / species.organs.leaf.fade_s,
       alphaOf(row, entry), table, i * PLANT_FLOATS + PLANT_CLOCK);
     table[i * PLANT_FLOATS + PLANT_TINT] = plantTint(entry.seed);

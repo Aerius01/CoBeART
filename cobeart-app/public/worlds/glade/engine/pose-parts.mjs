@@ -4,7 +4,8 @@
 // render/organ/part-layout.mjs. Allocates only when a plant outgrows its scratch array.
 
 import { smoothstep } from './blade.mjs';
-import { fadeAt } from './pose.mjs';
+import { LEAF_FLOATS, fadeAt } from './pose.mjs';
+import { isOnPieceOf } from './stems.mjs';
 
 /** Floats per stem piece, per flower and per leaf that poseStepParts writes. */
 export const STEP_STEM_FLOATS = 16;
@@ -36,7 +37,7 @@ function readRises({ pieces, clock, lastClock, shownClock }, elongationAge) {
   const began = clock - lastClock;
   const earliest = Math.min(began, shownClock);
   for (let k = 0, o = 0; k < pieces.length; k++, o += RISE_STRIDE) {
-    const { below, birth, length_m: length, azimuth, splay } = pieces[k];
+    const { below, birth, length_m: length, axisX, axisY, axisZ } = pieces[k];
     if (below === null) {
       rises.fill(0, o, o + RISE_STRIDE);
     } else {
@@ -44,10 +45,9 @@ function readRises({ pieces, clock, lastClock, shownClock }, elongationAge) {
       const from = placeOf(pieces, below, Math.max(0, k - 1)) * RISE_STRIDE;
       for (let i = 0; i < RISE_STRIDE; i++) rises[o + i] = rises[from + i];
     }
-    const outward = length * Math.sin(splay);
-    const x = outward * Math.cos(azimuth);
-    const y = outward * Math.sin(azimuth);
-    const z = length * Math.cos(splay);
+    const x = length * axisX;
+    const y = length * axisY;
+    const z = length * axisZ;
     if (earliest - birth >= elongationAge) {
       rises[o + LIFT] += x;
       rises[o + LIFT + 1] += y;
@@ -113,14 +113,13 @@ function stepStems({ pieces, time, shownClock }, { fade_s: fadeSeconds }, row, o
     const piece = pieces[k];
     if (piece.below !== null) below = placeOf(pieces, piece.below, Math.max(0, k - 1));
     writeStand(out, o, piece.shoot, piece.below === null ? -1 : below, shownClock);
-    const outward = Math.sin(piece.splay);
     out[o + 3] = piece.birth - shownClock;
-    out[o + 8] = outward * Math.cos(piece.azimuth);
-    out[o + 9] = outward * Math.sin(piece.azimuth);
+    out[o + 8] = piece.axisX;
+    out[o + 9] = piece.axisY;
     out[o + 10] = piece.length_m;
     out[o + 11] = piece.thickness_m;
     writeState(out, o + 12, piece, time, fadeSeconds, row);
-    top = Math.max(top, out[o + 2] + piece.length_m * Math.cos(piece.splay));
+    top = Math.max(top, out[o + 2] + piece.length_m * piece.axisZ);
   }
   return top;
 }
@@ -134,10 +133,9 @@ function stepFlowers({ shoots, pieces, time, shownClock }, { fade_s: fadeSeconds
     for (const flower of flowers) {
       if (flower.below !== null) below = placeOf(pieces, flower.below, below);
       writeStand(out, o, symbol, flower.below === null ? -1 : below, shownClock);
-      const outward = Math.sin(flower.splay);
       out[o + 3] = flower.birth - shownClock;
-      out[o + 8] = outward * Math.cos(flower.azimuth);
-      out[o + 9] = outward * Math.sin(flower.azimuth);
+      out[o + 8] = flower.axisX;
+      out[o + 9] = flower.axisY;
       out[o + 10] = flower.stalk_m;
       out[o + 11] = flower.turn;
       writeState(out, o + 12, flower, time, fadeSeconds, row);
@@ -145,20 +143,39 @@ function stepFlowers({ shoots, pieces, time, shownClock }, { fade_s: fadeSeconds
       out[o + 17] = flower.phase;
       out[o + 18] = 0;
       out[o + 19] = 0;
-      top = Math.max(top, out[o + 2] + flower.stalk_m * Math.cos(flower.splay) + radius * Math.sqrt(flower.size));
+      top = Math.max(top, out[o + 2] + flower.stalk_m * flower.axisZ + radius * Math.sqrt(flower.size));
       o += STEP_FLOWER_FLOATS;
     }
   }
   return top;
 }
 
-/** Writes from record `index` on how each leaf moves, in the order of poseLeaves. */
-function stepLeaves({ leaves, pieces, shownClock }, out, index) {
+/**
+ * Writes how each leaf moves, in the order of poseLeaves, and corrects the records poseLeaves wrote of the leaves on
+ * stem pieces: the base at the zero of the pose clock, the end of the step, and the axis. That is the axis of the
+ * piece, which does not lean; a leaf before its shoot's first piece keeps the axis of the shoot.
+ */
+function stepLeaves({ shoots, pieces, shownClock }, { lifts, liftCount, records, leafCount }) {
   let below = 0;
-  for (let k = 0, o = index * LIFT_FLOATS; k < leaves.length; k++, o += LIFT_FLOATS) {
-    const piece = leaves[k].below;
-    if (piece !== null) below = placeOf(pieces, piece, below);
-    writeLift(out, o, piece === null ? -1 : below, shownClock);
+  let o = liftCount * LIFT_FLOATS;
+  let r = leafCount * LEAF_FLOATS;
+  for (const { symbol, leaves } of shoots) {
+    for (const { below: piece } of leaves) {
+      if (piece === null) {
+        writeLift(lifts, o, -1, shownClock);
+      } else {
+        below = placeOf(pieces, piece, below);
+        writeLift(lifts, o, below, shownClock);
+        const at = below * RISE_STRIDE + LIFT;
+        for (let i = 0; i < 3; i++) records[r + i] = symbol.base[i] + rises[at + i];
+        if (isOnPieceOf(symbol, piece)) {
+          records[r + 8] = piece.azimuth;
+          records[r + 9] = records[r + 10] = records[r + 11] = Math.sin(piece.splay);
+        }
+      }
+      o += LIFT_FLOATS;
+      r += LEAF_FLOATS;
+    }
   }
 }
 
@@ -171,7 +188,7 @@ function checkRoom(out, floats, index, count, name) {
 }
 
 /**
- * Where poseStepParts writes: for each kind the array and the first record.
+ * Where poseStepParts writes: for each kind the array and the plant's first record.
  * @typedef {object} StepParts
  * @property {Float32Array} stems
  * @property {number} stemCount
@@ -179,11 +196,14 @@ function checkRoom(out, floats, index, count, name) {
  * @property {number} flowerCount
  * @property {Float32Array} lifts written only for a species with stem pieces
  * @property {number} liftCount
+ * @property {Float32Array} records of leaves, already written by poseLeaves; changed only for a species with stems
+ * @property {number} leafCount
  */
 
 /**
  * Writes every stem piece in string order, every flower in the order of `plant.flowers` and, for a species with stem
- * pieces, how every leaf moves, in the order of poseLeaves, over the last step. Births and fades count as there.
+ * pieces, how every leaf moves, in the order of poseLeaves, over the last step. Births and fades count as there. The
+ * leaf records of the plant must be written already (poseLeaves): it puts the leaves on stem pieces in their place.
  * @param {import('./plant.mjs').Plant} plant
  * @param {import('./species.mjs').Species} species
  * @param {number} row the plant's row in the plant table
@@ -198,7 +218,8 @@ export function poseStepParts(plant, species, row, out) {
   if (pieces.length > 0) readRises(plant, stem.elongation_age);
   if (stem !== undefined) {
     checkRoom(out.lifts, LIFT_FLOATS, out.liftCount, leaves.length, 'lifts');
-    stepLeaves(plant, out.lifts, out.liftCount);
+    checkRoom(out.records, LEAF_FLOATS, out.leafCount, leaves.length, 'records');
+    stepLeaves(plant, out);
   }
   const stemTop = pieces.length > 0 ? stepStems(plant, stem, row, out.stems, out.stemCount) : 0;
   if (flowers.length === 0) return stemTop;

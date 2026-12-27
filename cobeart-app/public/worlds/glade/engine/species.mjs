@@ -67,6 +67,9 @@ export const DROPPED_LAST = 3;
  * @property {number} stalk_m length of the stalk from the place the flower grows at, at least 0; its end is the centre
  *   of the flower (stalkEnd in blade.mjs)
  * @property {number} phase wind sway phase from 0 to 1
+ * @property {number} axisX the unit vector of `azimuth` and `splay`, which never change: x, set by the engine
+ * @property {number} axisY
+ * @property {number} axisZ
  * @property {number} seq
  * @property {number} birth
  * @property {number} slot
@@ -93,6 +96,9 @@ export const DROPPED_LAST = 3;
  * @property {number} splay rad from vertical, at most a right angle; in plant coordinates like `azimuth`, not relative
  *   to the piece below
  * @property {number} size above 0 and at most 1: the share of the organ's cost and flows it has
+ * @property {number} axisX the unit vector of `azimuth` and `splay`, which never change: x, set by the engine
+ * @property {number} axisY
+ * @property {number} axisZ
  * @property {number} seq
  * @property {number} birth
  * @property {number} cost energy paid for it
@@ -114,7 +120,8 @@ export const DROPPED_LAST = 3;
 
 /**
  * A stem piece that is not built yet.
- * @typedef {Omit<Stem, 'seq' | 'cost' | 'death' | 'health' | 'prevHealth' | 'wiltRate' | 'fadeStart'>} ImaginedPiece
+ * @typedef {Omit<Stem, 'axisX' | 'axisY' | 'axisZ' | 'seq' | 'cost' | 'death' | 'health' | 'prevHealth' | 'wiltRate' |
+ *   'fadeStart'>} ImaginedPiece
  */
 
 /**

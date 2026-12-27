@@ -186,7 +186,7 @@ class KeptRecords {
     const { m, row } = this;
     const leafCount = plant.leaves.length;
     this.group = {
-      records: new Float32Array(m.LEAF_FLOATS * leafCount), leafCount,
+      records: new Float32Array(m.LEAF_FLOATS * leafCount), leafCount: 0,
       lifts: new Float32Array(m.LIFT_FLOATS * leafCount), liftCount: 0,
       stems: new Float32Array(m.STEM_RECORD_FLOATS * plant.pieces.length), stemCount: 0,
       flowers: new Float32Array(m.FLOWER_RECORD_FLOATS * plant.flowers.length), flowerCount: 0,
@@ -194,6 +194,7 @@ class KeptRecords {
     m.poseLeaves(plant, species, row, this.group.records, 0);
     this.top = m.poseStepParts(plant, species, row, this.group);
     this.group.liftCount = leafCount;
+    this.group.leafCount = leafCount;
     this.shownClock = plant.shownClock;
     this.writes++;
   }
@@ -317,8 +318,8 @@ test('poseStepParts refuses arrays its records do not fit, by their name', async
   for (let k = 0; k < 400 && plant.flowers.length === 0; k++) feed(m, plant, species, bed);
   const kept = new KeptRecords(m, 0);
   kept.update(plant, species);
-  for (const kind of ['stems', 'flowers', 'lifts']) {
-    const short = { ...kept.group, liftCount: 0, [kind]: kept.group[kind].subarray(1) };
+  for (const kind of ['stems', 'flowers', 'lifts', 'records']) {
+    const short = { ...kept.group, liftCount: 0, leafCount: 0, [kind]: kept.group[kind].subarray(1) };
     assert.throws(() => m.poseStepParts(plant, species, 0, short), new RegExp(`${kind} does not fit`));
   }
 });

@@ -6,13 +6,13 @@
 // Reading the leaf objects of thousands of plants costs far more than the arithmetic, so poseLeaves reads the packed
 // copy `plant.pose` of this module. Flowers have no record here: they only count in the lean of their shoot, as leaves
 // do that stand before its first stem piece.
-// Where the leaves on stem pieces stand it takes from the objects (liftLeaves), of plants that have pieces. How they
-// move while these lengthen has a record of its own, by poseStepParts of pose-parts.mjs.
+// It knows nothing of where stem pieces put the leaves on them: poseStepParts of pose-parts.mjs corrects their records,
+// and writes how they move while the pieces lengthen into records of its own.
 
 import { smoothstep } from './blade.mjs';
 import { livesByWorth } from './plant-index.mjs';
-import { DROPPED_BEFORE, DROPPED_LAST, JUST_DROPPED, NOT_DROPPED, flowerOf, stemOf } from './species.mjs';
-import { createStand, isOnPieceOf, standOn } from './stems.mjs';
+import { DROPPED_BEFORE, DROPPED_LAST, JUST_DROPPED, NOT_DROPPED, flowerOf } from './species.mjs';
+import { isOnPieceOf } from './stems.mjs';
 import { isAlive } from './string.mjs';
 
 /** Floats per leaf record. */
@@ -73,7 +73,6 @@ const AFTER = 4;
 let moments = createMoments(64);
 /** Per leaf of the shoot in the moments the stem piece it stands on, by its seq; 0 without one, as between two uses. */
 let stretches = new Int32Array(64);
-const stand = createStand();
 
 function reserveScratch(count) {
   if (count <= stretches.length) return;
@@ -341,35 +340,13 @@ function encloseMoving(plant, first, leafCount, fadeSeconds, out, o) {
 }
 
 /**
- * Corrects the records of the leaves that stand on stem pieces, which the pose knows nothing of: the axis, and the base
- * at the zero of the pose clock, the end of the step. The axis is that of the piece, which does not lean; a leaf before
- * its shoot's first piece keeps the axis of the shoot.
- */
-function liftLeaves({ shoots, shownClock }, { elongation_age: elongationAge }, out, index) {
-  let o = index * LEAF_FLOATS;
-  for (const { symbol, leaves } of shoots) {
-    for (const { below } of leaves) {
-      if (below !== null) {
-        const { base, azimuth, splay } = standOn(symbol, below, shownClock, elongationAge, stand);
-        out[o] = base[0];
-        out[o + 1] = base[1];
-        out[o + 2] = base[2];
-        if (isOnPieceOf(symbol, below)) {
-          out[o + 8] = azimuth;
-          out[o + 9] = out[o + 10] = out[o + 11] = Math.sin(splay);
-        }
-      }
-      o += LEAF_FLOATS;
-    }
-  }
-}
-
-/**
  * Writes every leaf of the plant, shoot by shoot in birth order, over the last step. Births are relative to the plant's
  * `shownClock`, so that they stay exact in float32 at any age; writePoseClock counts from the same moment. Of the
  * older leaves whose sheaths hold a blade up, a record has the one that does so the most before the step, the one that
  * does so after it and one that does so in between. A leaf the step built is born at its end and stays hidden until
  * then.
+ * Alone it does not place leaves on stem pieces: it writes the base and axis of their shoot, which poseStepParts of
+ * pose-parts.mjs, called after it, replaces by those of the piece.
  * @param {import('./plant.mjs').Plant} plant
  * @param {import('./species.mjs').Species} species
  * @param {number} row the plant's row in the plant table
@@ -446,7 +423,6 @@ export function poseLeaves(plant, species, row, out, index) {
       out[o + 27] = 0;
     }
   }
-  if (plant.stemmed) liftLeaves(plant, stemOf(species), out, index);
   return last;
 }
 

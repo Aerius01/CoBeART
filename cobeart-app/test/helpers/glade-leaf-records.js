@@ -6,6 +6,7 @@
 // variant, angle offset, sheath offset.
 
 const { smoothstep, standsOf } = require('./glade-engine-lives.js');
+const { appendRecords, createGroup } = require('../../public/worlds/glade/render/organ/part-groups.mjs');
 const { BIRTH_TOLERANCE } = require('../../public/worlds/glade/render/organ/part-layout.mjs');
 
 const RECORD_FLOATS = 28;
@@ -48,7 +49,7 @@ function shaderLeaf(r, o, [clock, alpha, fadeClock]) {
 
 /**
  * Writes the born leaves of a plant at `alpha`, from its records.
- * @param {object} engine with poseLeaves and writePoseClock
+ * @param {object} engine with writePoseClock
  * @param {object} plant
  * @param {object} species
  * @param {number} alpha
@@ -58,14 +59,14 @@ function shaderLeaf(r, o, [clock, alpha, fadeClock]) {
  * @returns {number} the leaf after the last one written
  */
 function posedLeaves(engine, plant, species, alpha, row, out, index) {
-  const records = new Float32Array(RECORD_FLOATS * plant.leaves.length);
+  const group = createGroup();
+  appendRecords(group, plant, species, row);
   const clock = new Float32Array(3);
-  engine.poseLeaves(plant, species, row, records, 0);
   engine.writePoseClock(plant.clock - plant.shownClock, plant.lastClock, plant.lastDt / species.organs.leaf.fade_s,
     alpha, clock, 0);
   let next = index;
-  for (let o = 0; o < records.length; o += RECORD_FLOATS) {
-    const leaf = shaderLeaf(records, o, clock);
+  for (let o = 0; o < RECORD_FLOATS * group.leafCount; o += RECORD_FLOATS) {
+    const leaf = shaderLeaf(group.records, o, clock);
     if (leaf) out.set(leaf, POSED_FLOATS * next++);
   }
   return next;

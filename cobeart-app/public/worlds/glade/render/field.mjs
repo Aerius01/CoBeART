@@ -7,7 +7,7 @@ import {
   LEAF_FLOATS, PLANT_CLOCK, PLANT_FLOATS, createPlantTable, leafTop, writePlacement,
 } from './organ/leaf-layout.mjs';
 import {
-  RECORD_KINDS, appendPlant, createGroup, createRecords, emptyGroup, hasParts, liftsOf, reserveRecords,
+  RECORD_KINDS, appendRecords, createGroup, createRecords, emptyGroup, hasParts, liftsOf, reserveRecords,
 } from './organ/part-groups.mjs';
 import { PLANT_TINT, plantTint } from './organ/part-layout.mjs';
 import { GRASS_WIND, moveGusts, mulberry32, settlePlants, stepPlants } from './wind.mjs';
@@ -303,7 +303,7 @@ function highestTop(records, first, end, reference) {
  */
 function appendPosed(shown, group, row, plant, species, withParts) {
   const { leafCount: first, stemCount: firstStem, flowerCount: firstFlower } = group;
-  const partTop = appendPlant(group, plant, species, row);
+  const partTop = appendRecords(group, plant, species, row);
   shown.first[row] = first;
   shown.count[row] = group.leafCount - first;
   shown.shownClock[row] = plant.shownClock;

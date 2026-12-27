@@ -47,7 +47,8 @@ export const leafTop = (records, o, { sheath_m: sheath, blade_m: blade }) =>
 /**
  * Floats per plant in the plant table, three RGBA32F texels: x, y (arena mm), rotation (rad), mm per model metre; lean
  * x, lean y (arena axes, rad), wind x, wind y (arena axes, m/s); then the three numbers of engine/pose.mjs
- * writePoseClock: clock (P), alpha, fade clock, and one unused.
+ * writePoseClock: clock (P), alpha, fade clock; and its tint
+ * (PLANT_TINT of part-layout.mjs).
  */
 export const PLANT_FLOATS = 12;
 export const PLANT_TEXELS = 3;

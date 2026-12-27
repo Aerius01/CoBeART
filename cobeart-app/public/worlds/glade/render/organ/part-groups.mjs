@@ -86,9 +86,11 @@ export const liftsOf = ({ organs: { stem } }, leaves) => (stem === undefined ? 0
  * @param {number} row the plant's row in the plant table
  * @returns {number} how far above its base its stem pieces and flowers reach, model metres; 0 without any
  */
-export function appendPlant(group, plant, species, row) {
+export function appendRecords(group, plant, species, row) {
   const leaves = leafCount(plant);
   let top = 0;
+  reserveRecords(group, 'records', leaves);
+  poseLeaves(plant, species, row, group.records, group.leafCount);
   if (hasParts(species)) {
     const lifts = liftsOf(species, leaves);
     reserveRecords(group, 'lifts', lifts);
@@ -99,7 +101,6 @@ export function appendPlant(group, plant, species, row) {
     group.stemCount += plant.pieces.length;
     group.flowerCount += plant.flowers.length;
   }
-  reserveRecords(group, 'records', leaves);
-  group.leafCount = poseLeaves(plant, species, row, group.records, group.leafCount);
+  group.leafCount += leaves;
   return top;
 }

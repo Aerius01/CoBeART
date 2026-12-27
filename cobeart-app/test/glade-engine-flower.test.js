@@ -303,7 +303,8 @@ test('a plant with flowers and unpaid options rests only where a full decision w
   assert.ok(seen.withOptions > 300 && seen.plants >= 5, `too few such turns: ${JSON.stringify(seen)}`);
   // The gate lets prices move by 2%. Now and then a leaf at 0.99 passes 1 that way and stays there for the whole time.
   assert.ok(seen.paidSeed > 50 && seen.withFading > 20, `few pay or fade: ${JSON.stringify(seen)}`);
-  assert.ok(seen.dropped === 0 && seen.paidLives <= 2 && seen.bestRatio < 1.03, JSON.stringify(seen));
+  assert.ok(seen.dropped === 0 && seen.paidLives <= 2 && seen.paid <= 0.05 * seen.rested && seen.bestRatio < 1.03,
+    JSON.stringify(seen));
 });
 
 test('where light and ground drift, a resting plant misses only what the tolerances of the gate allow', async () => {

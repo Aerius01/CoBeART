@@ -267,6 +267,33 @@ test('a lone plant grows to its full size in seconds and then stops, in both pre
   }
 });
 
+/** Seeds a lone well-watered plant releases in `seconds`. */
+function seedsReleased(m, species, seed, seconds) {
+  const plant = m.createPlant(species, seed);
+  const bed = createBed(m, species, { widens: true });
+  let released = 0;
+  for (let k = 0; k < seconds / DT; k++) {
+    feed(m, plant, species, bed);
+    if (!m.hasRipeSeed(plant)) continue;
+    m.releaseSeed(plant);
+    released++;
+  }
+  return released;
+}
+
+test('a lone grass plant seeds within 40 s at the defaults and never at seed_worth 6, in both presets', async () => {
+  const m = await load();
+  for (const preset of ['standing', 'walking']) {
+    const values = { ...m.grassDefaults(), ...m.GRASS_RATES[preset] };
+    const counts = (species) => ten.map((seed) => seedsReleased(m, species, seed, 40));
+    const atDefaults = counts(m.createGrass(values));
+    assert.ok(atDefaults.every((n) => n > 0), `${preset} at the defaults: ${atDefaults}`);
+    const below = counts(m.createGrass({ ...values, seed_worth: 6 }));
+    assert.ok(below.every((n) => n === 0), `${preset} at seed_worth 6: ${below}`);
+    console.log(`${preset}: seeds in 40 s ${atDefaults}`);
+  }
+});
+
 test('every value at its minimum and maximum grows for 20 s or is rejected with its name', async () => {
   const m = await load();
   const rejected = [];
@@ -288,7 +315,7 @@ test('every value at its minimum and maximum grows for 20 s or is rejected with 
       assert.ok(records.every(Number.isFinite), `${spec.key}=${end}`);
     }
   }
-  assert.deepEqual(rejected, ['energy_cap=1', 'seed_store=40']);
+  assert.deepEqual(rejected, ['energy_cap=1']);
 });
 
 test('the store of a lone plant never exceeds its cap, also when a lost leaf gives back all it cost', async () => {

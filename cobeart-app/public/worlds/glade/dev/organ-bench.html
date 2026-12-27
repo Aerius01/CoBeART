@@ -30,11 +30,14 @@
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
 import { createGpuTimer } from '../render/gl.mjs';
-import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
 import {
   LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writeLeaf, writePlacement,
 } from '../render/organ/leaf-layout.mjs';
-import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
+import { createPlantData } from '../render/organ/plant-data.mjs';
+import { createPlantRenderer } from '../render/organ/plant-renderer.mjs';
+import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
+import { createGroup } from '../render/field.mjs';
+import { createGrass, grassDefaults } from '../species/grass.mjs';
 import { obliqueMatrix, topDownMatrix } from '../render/view.mjs';
 
 const PLANT_SEED = 7;
@@ -164,8 +167,9 @@ async function start() {
     throw new Error('window.__COBEART_CONFIG__.arena is missing; open this page through the hub (npm run web)');
   }
   const bench = new URLSearchParams(location.search).has('bench');
+  const species = createGrass(grassDefaults());
   const [assets, clumpResponse] = await Promise.all([
-    loadLeafAssets(new URL('../assets/organs/', import.meta.url)),
+    loadSpeciesAssets(new URL('../assets/organs/', import.meta.url), species),
     fetch(new URL('organ/clump.json', import.meta.url)),
   ]);
   if (!clumpResponse.ok) throw new Error(`GET dev/organ/clump.json returned ${clumpResponse.status}`);
@@ -173,11 +177,13 @@ async function start() {
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
   const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: false }));
   if (!gl) throw new Error('WebGL2 is not available in this browser');
-  const leafRenderer = createLeafRenderer(gl, assets.vat, assets.textures);
+  const { vat, textures } = assets.leaf;
+  const data = createPlantData(gl);
+  const plants = createPlantRenderer(gl, assets, data);
   const timer = createGpuTimer(gl);
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   // How high the clump's leaves reach at size 1: base, sheath, enclosed length and blade of the longest reference leaf.
-  const longest = (/** @type {string} */ name) => Math.max(...assets.vat.blocks.get(name).raw);
+  const longest = (/** @type {string} */ name) => Math.max(...vat.blocks.get(name).raw);
   const reachM = longest('sheath_length') + longest('blade_length');
   const modelHeightM = Math.max(...clump.map((leaf) =>
     leaf.base[2] + leaf.sheath_offset_m + leaf.scale * reachM + leaf.enclosed_m));
@@ -201,7 +207,7 @@ async function start() {
   /** @type {import('../render/wind.mjs').PlantField} */
   let field;
   let table = createPlantTable(1, maxSize);
-  const group = { records: new Float32Array(0), leafCount: 0, version: 0 };
+  const group = createGroup();
   let variants = new Uint8Array(0);
   let leaves = clump;
   let time = 0;
@@ -216,7 +222,7 @@ async function start() {
       // Each leaf draws its variant from its plant's seed.
       const random = mulberry32(VARIANT_SEED + i);
       for (let j = 0; j < clump.length; j++) {
-        variants[i * clump.length + j] = Math.floor(random() * assets.textures.variants.length);
+        variants[i * clump.length + j] = Math.floor(random() * textures.variants.length);
       }
     }
     leaves = clump.map((leaf) => ({ ...leaf, health: Math.min(leaf.health, params.health) }));
@@ -282,7 +288,7 @@ async function start() {
     for (let i = 0; i < field.count; i++) {
       writePlacement(table.data, i * PLANT_FLOATS, field, i, params.mm_per_model_m);
     }
-    const limits = { plantCount: field.count, variantCount: leafRenderer.variantCount };
+    const limits = { plantCount: field.count, variantCount: textures.variants.length };
     let index = 0;
     for (let i = 0; i < field.count; i++) {
       for (let j = 0; j < leaves.length; j++, index++) {
@@ -290,11 +296,11 @@ async function start() {
       }
     }
     const writeMs = performance.now() - writeStart;
-    leafRenderer.setPlants(table);
+    data.setPlants(table);
     group.leafCount = index;
     group.version++;
-    leafRenderer.setLeaves([group]);
-    drawTimed(() => leafRenderer.draw(uniforms));
+    data.setGroups([group]);
+    drawTimed(() => plants.draw(species, uniforms));
     return writeMs;
   };
   const leavesDrawn = () => field.count * clump.length;
@@ -386,7 +392,7 @@ async function start() {
     }
     const totalMs = intervals.reduce((sum, interval) => sum + interval, 0);
     rows.push({
-      health: params.health, vertices_per_leaf: assets.vat.vertexCount,
+      health: params.health, vertices_per_leaf: vat.vertexCount,
       plants: params.count, leaves: leavesDrawn(), samples: currentTarget().samples, median_ms: median(intervals),
       p95_ms: percentile(intervals, 0.95),
       late_pct: 100 * intervals.filter((interval) => interval > LATE_MS).length / intervals.length,

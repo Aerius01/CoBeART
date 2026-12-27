@@ -48,19 +48,18 @@
 <script type="module">
 // Single-plant page of the growth engine: a row of plants of one species (plant-row.mjs PAGE_SPECIES) that grow,
 // starve and recover, with sliders that act on the living plants. window.__plantPage = {advance(seconds),
-// setSupply(x), setShade(index), set(key, value), restart(seed), state(), parts()} drives it from a script; advance
-// runs the animation loop's steps without real time.
+// setSupply(x), setShade(index), set(key, value), restart(seed), state(), parts(), capture()} drives it from a script;
+// advance runs the animation loop's steps without real time.
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { GRASS_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
-import { FLOWER_FLOATS, STEM_FLOATS } from '../engine/pose-parts.mjs';
-import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
-import { checkVariants } from '../render/organ/leaf-bake.mjs';
+import { createGroup } from '../render/field.mjs';
 import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../render/organ/leaf-layout.mjs';
-import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
-import { createPartRenderer } from '../render/organ/part-renderer.mjs';
+import { FLOWER_RECORD_FLOATS, LIFT_FLOATS, STEM_RECORD_FLOATS } from '../render/organ/part-layout.mjs';
+import { createPlantData } from '../render/organ/plant-data.mjs';
+import { createPlantRenderer } from '../render/organ/plant-renderer.mjs';
+import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
 import {
-  PAGE_SPECIES, PLACE, advanceRow, createRow, hasParts, poseRow, poseRowParts, projectCells, readout, rowLeafCount,
-  seedText, setShade, speciesNamed,
+  PAGE_SPECIES, PLACE, advanceRow, createRow, poseRow, projectCells, readout, seedText, setShade, speciesNamed,
 } from './plant-row.mjs';
 import { OBLIQUE_ELEVATION_DEG, rowPositions, viewMatrix } from './plant-view.mjs';
 
@@ -71,9 +70,12 @@ const MAX_SHADE = 5;
 /** Step of the wind spring and of a scripted advance. */
 const TICK_S = 1 / 60;
 const READOUT_PERIOD_MS = 100;
-const ZOOM_RANGE = [0.2, 8];
+const ZOOM_RANGE = [0.2, 12];
 const ZOOM_PER_WHEEL_PX = 0.001;
 const DRAG_DEG_PER_PX = 0.4;
+/** How far the picture can be moved, in half widths and heights of the canvas at zoom 1. */
+const PAN_LIMIT = 1.5;
+const RIGHT_BUTTON = 2;
 const CLEAR_COLOR = [0.03, 0.035, 0.025, 1];
 
 /** @param {unknown} err */
@@ -97,25 +99,36 @@ function windField(places) {
   };
 }
 
+/** `m` with its picture moved by x and y, in half widths and heights of the canvas, to the right and up. */
+function moved(m, x, y) {
+  const out = Float32Array.from(m);
+  for (let column = 0; column < 4; column++) {
+    out[4 * column] += x * m[4 * column + 3];
+    out[4 * column + 1] += y * m[4 * column + 3];
+  }
+  return out;
+}
+
 async function start() {
-  const assets = await loadLeafAssets(new URL('../assets/organs/', import.meta.url));
+  const assets = Object.fromEntries(await Promise.all(PAGE_SPECIES.map(async ({ name, create, defaults }) =>
+    [name, await loadSpeciesAssets(new URL('../assets/organs/', import.meta.url), create(defaults()))])));
   /** The species shown: its entry, the values of its sliders, those of the living species and that species. */
   let entry = PAGE_SPECIES[0];
   let values = entry.defaults();
   let active = { ...values };
   let species = entry.create(active);
-  checkVariants(species.organs.leaf.variants, assets.textures.variants);
 
   const canvas = /** @type {HTMLCanvasElement} */ (byId('view'));
   const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: true }));
   if (!gl) throw new Error('WebGL2 is not available in this browser');
-  const leaves = createLeafRenderer(gl, assets.vat, assets.textures);
-  const partRenderer = createPartRenderer(gl);
+  const data = createPlantData(gl);
+  const renderers = Object.fromEntries(Object.entries(assets).map(([name, own]) =>
+    [name, createPlantRenderer(gl, own, data)]));
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   const params = {
     species: entry.name, supply: 1, cut: false, shade: 0, speed: 1, seed: 1, plants: 1, shown: 1, autoRestart: false,
     wind: false, speed_mps: 2, direction_deg: 30, gust_mps: 4,
-    view: 'oblique', zoom: 1, turn_deg: 0, elevation_deg: OBLIQUE_ELEVATION_DEG,
+    view: 'oblique', zoom: 1, turn_deg: 0, elevation_deg: OBLIQUE_ELEVATION_DEG, pan_x: 0, pan_y: 0,
   };
   const windParams = { ...GRASS_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
 
@@ -123,9 +136,8 @@ async function start() {
   let row;
   let field = windField(1);
   let table = createPlantTable(1, maxSize);
-  /** Every leaf of the row, written and uploaded each frame, as the row is small. */
-  const group = { records: new Float32Array(64 * LEAF_FLOATS), leafCount: 0, version: 0 };
-  let parts = poseRowParts({ plants: [] }, species);
+  /** Every organ of the row, written and uploaded each frame, as the row is small. */
+  const group = createGroup();
   let windTime = 0;
 
   const layOut = () => {
@@ -148,27 +160,20 @@ async function start() {
   const growBy = (dt) => advanceRow(row, species, dt,
     { supply: params.cut ? 0 : params.supply, autoRestart: params.autoRestart });
 
-  const viewProj = () => viewMatrix(params.view, params.plants, canvas.width / canvas.height, params.zoom,
-    params.turn_deg, params.elevation_deg);
+  const viewProj = () => moved(viewMatrix(params.view, params.plants, canvas.width / canvas.height, params.zoom,
+    params.turn_deg, params.elevation_deg), params.pan_x * params.zoom, params.pan_y * params.zoom);
+  const drawUniforms = () => ({ viewProj: viewProj(), time: windTime, ...windUniforms(windParams) });
 
   const render = () => {
-    const needed = rowLeafCount(row) * LEAF_FLOATS;
-    if (needed > group.records.length) group.records = new Float32Array(2 * needed);
     for (let i = 0; i < field.count; i++) writePlacement(table.data, i * PLANT_FLOATS, field, i, PLACE.mmPerModelMetre);
-    group.leafCount = poseRow(row, species, group.records, table.data);
-    group.version++;
-    leaves.setPlants(table);
-    leaves.setLeaves([group]);
-    parts = poseRowParts(row, species, parts);
-    partRenderer.setPlants(table);
-    partRenderer.setParts(parts);
-    const uniforms = { viewProj: viewProj(), time: windTime, ...windUniforms(windParams) };
+    poseRow(row, species, group, table.data);
+    data.setPlants(table);
+    data.setGroups([group]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    leaves.draw(uniforms);
-    partRenderer.draw(uniforms.viewProj);
+    renderers[entry.name].draw(species, drawUniforms());
   };
 
   const price = (name, p) => `${name.padEnd(15)}${p ? `${p.value.toFixed(2)}, interest ${p.interest.toFixed(3)}/s` :
@@ -243,10 +248,8 @@ async function start() {
     values = entry.defaults();
     active = { ...values };
     species = entry.create(active);
-    checkVariants(species.organs.leaf.variants, assets.textures.variants);
     rejection = '';
     byId('rejected').hidden = true;
-    params.wind &&= !hasParts(species);
     showSliders();
     restart();
   };
@@ -282,7 +285,7 @@ async function start() {
   for (const name of Object.keys(buttons)) page.add(buttons, name);
   const speciesFolder = gui.addFolder('Species');
   const wind = gui.addFolder('Wind');
-  const windControl = wind.add(params, 'wind').name('on').listen();
+  wind.add(params, 'wind').name('on').listen();
   wind.add(params, 'speed_mps', 0, 20, 0.1).name('speed (m/s)').listen();
   wind.add(params, 'direction_deg', 0, 360, 1).name('direction (deg)').listen();
   wind.add(params, 'gust_mps', 0, 30, 0.1).name('gust peak (m/s)').listen();
@@ -291,14 +294,15 @@ async function start() {
   view.add(params, 'zoom', ...ZOOM_RANGE, 0.05).name('zoom (wheel)').listen();
   view.add(params, 'turn_deg', -180, 180, 1).name('turn (drag, deg)').listen();
   view.add(params, 'elevation_deg', 0, 90, 1).name('elevation (drag, deg)').listen();
+  view.add(params, 'pan_x', -PAN_LIMIT, PAN_LIMIT, 0.001).name('move x (right drag)').listen();
+  view.add(params, 'pan_y', -PAN_LIMIT, PAN_LIMIT, 0.001).name('move y (right drag)').listen();
   byId('goneRestart').onclick = () => restart();
 
-  /** Makes the sliders, the titles and the wind control those of the species shown. */
+  /** Makes the sliders and the titles those of the species shown. */
   function showSliders() {
     const title = `${entry.name[0].toUpperCase()}${entry.name.slice(1)} plant`;
     gui.title(title);
     document.title = `Glade ${entry.name} plant`;
-    windControl.enable(!hasParts(species));
     for (const folder of [...speciesFolder.folders]) folder.destroy();
     for (const [group, specs] of Object.entries(Object.groupBy(entry.values, (spec) => spec.group))) {
       const folder = speciesFolder.addFolder(group).close();
@@ -311,12 +315,23 @@ async function start() {
   }
   showSliders();
 
-  // Drag to turn and, in the oblique view, to raise or lower the camera; wheel to zoom.
+  // Drag to turn and, in the oblique view, to raise or lower the camera; drag with the right button to move the
+  // picture; wheel to zoom about the middle of the canvas.
+  let dragButton = 0;
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button === 0) canvas.setPointerCapture(e.pointerId);
+    if (e.button !== 0 && e.button !== RIGHT_BUTTON) return;
+    dragButton = e.button;
+    canvas.setPointerCapture(e.pointerId);
   });
+  const clampPan = (/** @type {number} */ x) => Math.min(PAN_LIMIT, Math.max(-PAN_LIMIT, x));
   canvas.addEventListener('pointermove', (e) => {
     if (!canvas.hasPointerCapture(e.pointerId)) return;
+    if (dragButton === RIGHT_BUTTON) {
+      params.pan_x = clampPan(params.pan_x + (2 * e.movementX) / (canvas.clientWidth * params.zoom));
+      params.pan_y = clampPan(params.pan_y - (2 * e.movementY) / (canvas.clientHeight * params.zoom));
+      return;
+    }
     const turn = params.turn_deg + e.movementX * DRAG_DEG_PER_PX;
     params.turn_deg = turn - 360 * Math.round(turn / 360);
     if (params.view === 'oblique') {
@@ -379,9 +394,6 @@ async function start() {
         apply();
       } else if (Object.hasOwn(params, key)) {
         if (key === 'species') speciesNamed(value);
-        if (key === 'wind' && value && hasParts(species)) {
-          throw new Error(`set: wind is on; ${entry.name} has stems or flowers, which are drawn without wind`);
-        }
         if (key === 'shown' && !(Number.isInteger(value) && value >= 1 && value <= params.plants)) {
           throw new Error(`set: shown is ${value}; give a whole number from 1 to ${params.plants}`);
         }
@@ -397,16 +409,22 @@ async function start() {
       restart(seed);
       draw();
     },
-    /** Draws, then returns copies of the records of stem pieces and flowers, the leaf records and the camera. */
+    /** Draws, then returns copies of the records of all organs, the plant table and the camera. */
     parts() {
       draw();
       return {
-        stems: parts.stems.slice(0, parts.stemCount * STEM_FLOATS),
-        flowers: parts.flowers.slice(0, parts.flowerCount * FLOWER_FLOATS),
+        stems: group.stems.slice(0, group.stemCount * STEM_RECORD_FLOATS),
+        flowers: group.flowers.slice(0, group.flowerCount * FLOWER_RECORD_FLOATS),
         leaves: group.records.slice(0, group.leafCount * LEAF_FLOATS),
+        lifts: group.lifts.slice(0, group.liftCount * LIFT_FLOATS),
         table: table.data.slice(0, params.plants * PLANT_FLOATS),
         viewProj: viewProj(),
       };
+    },
+    /** Draws, then returns what the vertex shaders made of the records (plant-renderer.mjs PlantCapture). */
+    capture() {
+      draw();
+      return renderers[entry.name].capture(species, drawUniforms());
     },
     state() {
       return { rowTime: row.time, rejection, params: { ...params }, values: { ...active },

@@ -8,12 +8,11 @@ import {
   WIND_MAX_DT_S, clearGrassField, createGrassField, packDueLeaves, stepGrassWind, syncGrassField,
   writePlantTable,
 } from './render/field.mjs';
-import { loadLeafAssets } from './render/organ/leaf-assets.mjs';
-import { checkVariants } from './render/organ/leaf-bake.mjs';
+import { loadSpeciesAssets } from './render/organ/species-look.mjs';
 import { createRenderer } from './render/renderer.mjs';
 import { createPanel } from './panel.mjs';
 
-/** The leaf bake and its textures, relative to this module. */
+/** The bakes and textures of the organs, relative to this module. */
 const ASSETS_PATH = 'assets/organs/';
 /** Time between two readout updates, in ms. */
 const READOUT_INTERVAL_MS = 250;
@@ -45,8 +44,9 @@ async function start() {
   let species = chosenSpecies(params);
   let sim = resetState(params, arena);
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
-  const assets = await loadLeafAssets(new URL(ASSETS_PATH, import.meta.url));
-  checkVariants(species.organs.leaf.variants, assets.textures.variants);
+  const assetsBase = new URL(ASSETS_PATH, import.meta.url);
+  const assets = Object.fromEntries(await Promise.all(Object.keys(SPECIES).map(async (name) =>
+    [name, await loadSpeciesAssets(assetsBase, SPECIES[name].create(params[name]))])));
   const renderer = createRenderer(canvas, arena, assets);
   const field = createGrassField(renderer.maxTextureSize);
   new ResizeObserver(() => renderer.resize()).observe(canvas);
@@ -226,12 +226,13 @@ async function start() {
       stepGrassWind(field, params, wind, windStepS);
       packDueLeaves(field, sim.state, species, params.dt);
       writePlantTable(field, sim.state.plants, species, engineIntervalS(params.dt), params.plant_scale);
-      renderer.render(sim.state, params, field, windTime, { view });
+      renderer.render(sim.state, params, species, field, windTime, { view });
 
       readoutFrames++;
       if (nowMs - readoutMs >= READOUT_INTERVAL_MS) {
         if (Number.isFinite(readoutMs)) {
-          panel.readout(sim.state.count, field.leafCount, (readoutFrames * 1000) / (nowMs - readoutMs),
+          const flowers = species.organs.flower === undefined ? null : field.flowerCount;
+          panel.readout(sim.state.count, field.leafCount, flowers, (readoutFrames * 1000) / (nowMs - readoutMs),
             renderer.gpuMs());
         }
         readoutMs = nowMs;

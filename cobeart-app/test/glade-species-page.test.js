@@ -12,6 +12,7 @@ const load = async () => ({
   ...await import('../public/worlds/glade/engine/seeds.mjs'),
   ...await import('../public/worlds/glade/engine/string.mjs'),
   ...await import('../public/worlds/glade/engine/light.mjs'),
+  ...await import('../public/worlds/glade/render/field.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
   ...await import('../public/worlds/glade/dev/plant-row.mjs'),
   ...await import('../public/worlds/glade/dev/plant-view.mjs'),
@@ -41,11 +42,11 @@ test('the row steps at 6 Hz, staggered, whatever the frame length', async () => 
   assert.deepEqual(a.row.plants.map((e) => e.seed), [1, 2, 3]);
   const alphas = a.row.plants.map((e) => a.m.alphaOf(a.row, e));
   alphas.forEach((alpha, i) => assert.ok(Math.abs(alpha - [0.6, 0.6 + 1 / 3, 0.6 + 2 / 3 - 1][i]) < 1e-6, `${alphas}`));
-  const records = new Float32Array(28 * a.m.rowLeafCount(a.row));
+  const group = a.m.createGroup();
   const table = new Float32Array(3 * 12);
-  const count = a.m.poseRow(a.row, a.species, records, table);
-  assert.equal(count, a.m.rowLeafCount(a.row));
-  assert.ok(count > 3 && records[(count - 1) * 28 + 19] === 2);
+  a.m.poseRow(a.row, a.species, group, table);
+  assert.equal(group.leafCount, a.row.plants.reduce((sum, { plant }) => sum + plant.leaves.length, 0));
+  assert.ok(group.leafCount > 3 && group.records[(group.leafCount - 1) * 28 + 19] === 2);
   a.row.plants.forEach(({ plant }, i) => {
     assert.deepEqual([...table.subarray(12 * i + 8, 12 * i + 10)],
       [Math.fround((alphas[i] - 1) * plant.lastClock), Math.fround(alphas[i])]);
@@ -359,10 +360,9 @@ test('reach follows the living species', async () => {
 test('the page holds the grass and the stock, and names what it can show for another name', async () => {
   const m = await load();
   assert.deepEqual(m.PAGE_SPECIES.map(({ name }) => name), ['grass', 'stock']);
-  for (const [name, parts] of [['grass', false], ['stock', true]]) {
+  for (const name of ['grass', 'stock']) {
     const entry = m.speciesNamed(name);
-    const species = entry.create(entry.defaults());
-    assert.deepEqual([species.name, m.hasParts(species)], [name, parts]);
+    assert.equal(entry.create(entry.defaults()).name, name);
     assert.deepEqual(Object.keys(entry.rates).sort(), ['standing', 'walking']);
     for (const rates of Object.values(entry.rates)) entry.create({ ...entry.defaults(), ...rates });
   }
@@ -375,7 +375,6 @@ test('the readout counts flowers and stem pieces only where a species has them',
   const grass = m.readout(row, species, 0);
   assert.deepEqual([grass.flowers, grass.stems, grass.pieces], [null, null, null]);
   const stock = makeStemmed();
-  assert.equal(m.hasParts(stock), true);
   const stocks = m.createRow(stock, { seed: 1, count: 1 });
   for (let i = 0; i < 600; i++) m.advanceRow(stocks, stock, 0.05, { supply: 1, autoRestart: false });
   const [{ plant }] = stocks.plants;

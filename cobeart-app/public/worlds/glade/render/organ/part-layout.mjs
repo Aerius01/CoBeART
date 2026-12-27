@@ -49,15 +49,28 @@ import { mulberry32 } from '../wind.mjs';
 export const STEM_RECORD_FLOATS = STEP_STEM_FLOATS;
 
 /**
+ * How far the calyx of an open flower reaches back from its centre, in flower radii: there the drawn stalk ends. That
+ * of the bake (flower-bake.mjs).
+ */
+export const CALYX_DEPTH = 0.8;
+
+/** Share of the opening up to which the bud is closed, that of the bake. Meanwhile the drawn stalk lengthens. */
+export const UNFOLDS = 0.45;
+
+/**
  * Flower, five vec4s; slots 0 to 7 and 12 to 15 as above.
  * - 8, 9: axis x, y: the way the flower faces and its stalk points;
- * - 10: length of the stalk (m), full from birth on. The centre of the flower is base + axis * stalk;
+ * - 10: full length of the stalk (m), from its foot to the centre of the open flower. The last part of it, `calyx` =
+ *   min(stalk, CALYX_DEPTH * radius), is the calyx; the rest lengthens with the share of the opening that has passed.
+ *   Centre now: base + axis * (calyx + (stalk - calyx) * smoothstep(0, UNFOLDS, opened));
  * - 11: turn (rad) about the axis: with the axis upright the first petal points `turn` from the x axis, and the
  *   shortest rotation then tips the flower to its axis;
  * - 16: size, above 0 and at most 1. The open radius is radius_m * sqrt(size) (`radius` of partShape);
  * - 17: phase in [0, 1), the flower's own random number, for sway and colour;
  * - 18, 19: nothing, 0.
- * How far it has opened follows from its age, clock - birth, over openingAge of partShape.
+ * How far it has opened follows from its age, clock - birth, over openingAge of partShape, less the time it has been
+ * losing health and fading, taken at the pace of a lack of water: opened = clamp((age - (1 - health) * wiltAge - fade *
+ * flowerFadeAge) / openingAge, 0, 1). So a bud that wilts stays closed.
  */
 export const FLOWER_RECORD_FLOATS = STEP_FLOWER_FLOATS;
 
@@ -94,19 +107,25 @@ export const BIRTH_TOLERANCE = 1e-5;
  * @property {number} radius m, of an open flower of size 1; 0 for a species without flowers
  * @property {number} stemFadeRate fade_s of a leaf over that of a stem piece
  * @property {number} flowerFadeRate the same over that of a flower
+ * @property {number} wiltAge P an organ without water takes to lose its health
+ * @property {number} flowerFadeAge P a flower takes to fade; 1 for a species without flowers
+ * @property {number} colourAge P at which a flower has its end colour; 1 for a species without flowers
  */
 
 /**
  * @param {import('../../engine/species.mjs').Species} species
  * @returns {PartShape}
  */
-export function partShape({ organs: { leaf, flower, stem } }) {
+export function partShape({ phyllochron_s: phyllochron, water, organs: { leaf, flower, stem } }) {
   return {
     elongationAge: stem?.elongation_age ?? 1,
     openingAge: flower?.opening_age ?? 1,
     radius: flower?.radius_m ?? 0,
     stemFadeRate: stem === undefined ? 1 : leaf.fade_s / stem.fade_s,
     flowerFadeRate: flower === undefined ? 1 : leaf.fade_s / flower.fade_s,
+    wiltAge: water.wilt_s / phyllochron,
+    flowerFadeAge: flower === undefined ? 1 : flower.fade_s / phyllochron,
+    colourAge: flower?.colour_age ?? 1,
   };
 }
 
@@ -153,19 +172,25 @@ export function readStem(records, index, poseClock, { elongationAge, stemFadeRat
 }
 
 /**
- * The flower of a record at a moment, or null before its birth. `opened` is the share of openingAge that has passed, at
- * most 1, and `radius` that of the flower once open, m.
+ * The flower of a record at a moment, or null before its birth. `opened` is the share of its opening that has passed,
+ * `radius` that of the flower once open and `stalk` the distance from the foot of its stalk to its centre now, both m.
+ * It stands as in still air and in full health: the shader lets a wilting flower hang and all nod in the wind.
  * @param {Float32Array} records
  * @param {number} index
  * @param {PoseClock} poseClock of its plant
  * @param {PartShape} shape
  */
-export function readFlower(records, index, poseClock, { elongationAge, openingAge, radius, flowerFadeRate }) {
+export function readFlower(records, index, poseClock, shape) {
   const o = index * FLOWER_RECORD_FLOATS;
-  const part = readPart(records, o, poseClock, elongationAge, flowerFadeRate);
-  return part && {
-    ...part, stalk: records[o + 10], turn: records[o + 11], opened: Math.min(1, part.age / openingAge),
-    radius: radius * Math.sqrt(records[o + 16]), phase: records[o + 17],
+  const part = readPart(records, o, poseClock, shape.elongationAge, shape.flowerFadeRate);
+  if (part === null) return null;
+  const radius = shape.radius * Math.sqrt(records[o + 16]);
+  const calyx = Math.min(records[o + 10], CALYX_DEPTH * radius);
+  const lost = (1 - part.health) * shape.wiltAge + part.fade * shape.flowerFadeAge;
+  const opened = Math.min(1, Math.max(0, (part.age - lost) / shape.openingAge));
+  return {
+    ...part, stalk: calyx + (records[o + 10] - calyx) * smoothstep(opened / UNFOLDS), turn: records[o + 11], opened,
+    radius, phase: records[o + 17],
   };
 }
 

@@ -20,7 +20,7 @@ import { LEAF_FLOATS } from '../../engine/pose.mjs';
 export { LEAF_FLOATS };
 
 /**
- * Leaf records drawn in one call.
+ * Leaf records drawn in one call, the part of a PartGroup (part-layout.mjs) that every species has.
  * @typedef {object} LeafGroup
  * @property {Float32Array} records at least `leafCount` records
  * @property {number} leafCount

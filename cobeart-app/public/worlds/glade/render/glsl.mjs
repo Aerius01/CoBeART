@@ -18,6 +18,13 @@ vec3 rotateAbout(vec3 v, vec3 k, float a) {
 }
 `;
 
+/** smoothstep01(x), 0 below 0 and 1 above 1. */
+export const GLSL_SMOOTHSTEP = /* glsl */ `float smoothstep01(float x) {
+  x = clamp(x, 0.0, 1.0);
+  return x * x * (3.0 - 2.0 * x);
+}
+`;
+
 /** The DeclineParams struct with its uniforms u_decline and u_collarBend, and smoothstep01. */
 export const GLSL_DECLINE_BASE = /* glsl */ `struct DeclineParams {
   float DECLINE_RESIDUAL;
@@ -31,11 +38,7 @@ uniform float u_collarBend;   // GeometryParams.collar_bend
 
 const float DEG_TO_RAD = 0.017453292519943295;
 
-float smoothstep01(float x) {
-  x = clamp(x, 0.0, 1.0);
-  return x * x * (3.0 - 2.0 * x);
-}
-`;
+${GLSL_SMOOTHSTEP}`;
 
 /** look(h) of dev/organ/decline.py. Needs GLSL_DECLINE_BASE. */
 export const GLSL_LEAF_LOOK = /* glsl */ `struct Look {
@@ -148,6 +151,27 @@ float parabola(vec3 v, float t) {
 float enclosedBy(vec3 encloser, float ownSheath, float clock, float fadeClock) {
   float raised = encloser.x * extensionAt(clock - encloser.y) - ownSheath;
   return max(raised, 0.0) * (1.0 - fadeAt(encloser.z, fadeClock));
+}
+`;
+
+/**
+ * liftedBase: where an organ on growing stem pieces stands (part-layout.mjs, `lift`). Needs smoothstep01
+ * (GLSL_DECLINE_BASE or GLSL_SMOOTHSTEP).
+ */
+export const GLSL_LIFT = /* glsl */ `uniform float u_stemElongationAge; // P over which a stem piece lengthens
+
+vec3 liftedBase(vec3 base, vec4 lift, float clock) {
+  return base + lift.xyz * (smoothstep01((clock - lift.w) / u_stemElongationAge)
+    - smoothstep01(-lift.w / u_stemElongationAge));
+}
+`;
+
+/** tipped(unit axis a, v): v turned by the shortest rotation that takes +Z onto a, which must not be -Z. */
+export const GLSL_TIPPED = /* glsl */ `vec3 tipped(vec3 a, vec3 v) {
+  float q = 1.0 / (1.0 + a.z);
+  vec3 x = vec3(1.0 - a.x * a.x * q, -a.x * a.y * q, -a.x);
+  vec3 y = vec3(-a.x * a.y * q, 1.0 - a.y * a.y * q, -a.y);
+  return x * v.x + y * v.y + a * v.z;
 }
 `;
 

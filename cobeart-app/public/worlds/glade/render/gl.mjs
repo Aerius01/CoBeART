@@ -94,6 +94,10 @@ export const VIEW_WIND_UNIFORMS = Object.freeze([
  * @param {ViewWindUniforms} d
  */
 export function setViewAndWindUniforms(gl, u, d) {
+  if (!(d.bendHeight > 0)) {
+    throw new Error(`wind uniforms: bendHeight is ${d.bendHeight}; give every organ of a plant that of its species ` +
+      '(SPECIES_LOOK of render/organ/species-look.mjs)');
+  }
   gl.uniformMatrix4fv(u.viewProj, false, d.viewProj);
   gl.uniform1f(u.time, d.time);
   gl.uniform1f(u.bendHeight, d.bendHeight);
@@ -125,22 +129,50 @@ export function createDataTexture(gl, unit, target) {
 }
 
 /**
- * A static per-vertex attribute of the bound vertex array.
+ * A buffer whose contents never change.
  * @param {WebGL2RenderingContext} gl
+ * @param {number} target ARRAY_BUFFER, or ELEMENT_ARRAY_BUFFER while no vertex array is bound
  * @param {ArrayBufferView} data
+ * @returns {WebGLBuffer}
+ */
+export function createStaticBuffer(gl, target, data) {
+  const buffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
+  gl.bindBuffer(target, buffer);
+  gl.bufferData(target, data, gl.STATIC_DRAW);
+  gl.bindBuffer(target, null);
+  return buffer;
+}
+
+/**
+ * Makes `buffer` an attribute per vertex of the bound vertex array.
+ * @param {WebGL2RenderingContext} gl
+ * @param {WebGLBuffer} buffer
  * @param {number} location
  * @param {'uint' | 'float'} kind
  * @param {number} [components]
- * @returns {WebGLBuffer}
  */
-export function createStaticAttribute(gl, data, location, kind, components = 1) {
-  const buffer = /** @type {WebGLBuffer} */ (gl.createBuffer());
+export function vertexAttribute(gl, buffer, location, kind, components = 1) {
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(location);
   if (kind === 'uint') gl.vertexAttribIPointer(location, components, gl.UNSIGNED_INT, 0, 0);
   else gl.vertexAttribPointer(location, components, gl.FLOAT, false, 0, 0);
-  return buffer;
+}
+
+/**
+ * Makes records of `floats` floats in `buffer` vec4 attributes per instance of the bound vertex array, from `location`
+ * on.
+ * @param {WebGL2RenderingContext} gl
+ * @param {WebGLBuffer} buffer
+ * @param {number} location
+ * @param {number} floats a multiple of 4
+ */
+export function instanceAttributes(gl, buffer, location, floats) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  for (let k = 0; k < floats / 4; k++) {
+    gl.enableVertexAttribArray(location + k);
+    gl.vertexAttribPointer(location + k, 4, gl.FLOAT, false, floats * 4, k * 16);
+    gl.vertexAttribDivisor(location + k, 1);
+  }
 }
 
 /**

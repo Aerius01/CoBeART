@@ -1,6 +1,6 @@
-// The records of stem pieces and flowers (engine/pose-parts.mjs). Those of one moment, for the plant page, against the
-// engine's standOf and pieceAt and against a calculation of their own, between the steps of branched stems; those that
-// live from step to step, as render/organ/part-layout.mjs reads them, against those of one moment.
+// The records of stem pieces and flowers and the lifts of leaves (engine/pose-parts.mjs), as
+// render/organ/part-layout.mjs reads them at any moment of a step, against where the plant's string and its organs put
+// them: every expected value here is worked out from these alone.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,206 +8,169 @@ const { makeStemmed, stemmedSettings, standsOf, centreOf, smoothstep } = require
 const { loadEngine, makeFlowering, createBed, feed, seededRandom } = require('./helpers/glade-engine-species.js');
 
 const load = async () => ({
-  ...await import('../public/worlds/glade/engine/stems.mjs'),
-  ...await import('../public/worlds/glade/engine/blade.mjs'),
-  ...await import('../public/worlds/glade/engine/pose.mjs'),
+  ...await loadEngine(),
   ...await import('../public/worlds/glade/engine/pose-parts.mjs'),
+  ...await import('../public/worlds/glade/render/field.mjs'),
+  ...await import('../public/worlds/glade/render/organ/leaf-layout.mjs'),
+  ...await import('../public/worlds/glade/render/organ/part-layout.mjs'),
+  ...await import('../public/worlds/glade/species/stock.mjs'),
   ...await import('../public/worlds/glade/dev/plant-row.mjs'),
 });
 
-const MM = 0.001;
-const COUNT = 4;
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const distance = (a, b) => Math.hypot(...[0, 1, 2].map((k) => a[k] - b[k]));
+const along = (base, direction, length) => base.map((x, k) => x + direction[k] * length);
+const axisOf = ({ azimuth, splay }) =>
+  [Math.sin(splay) * Math.cos(azimuth), Math.sin(splay) * Math.sin(azimuth), Math.cos(splay)];
 
-/** Throws unless the points are within 1 mm of each other. */
-const near = (actual, expected, what) => {
-  const off = Math.hypot(...[0, 1, 2].map((k) => actual[k] - expected[k]));
-  assert.ok(off < MM, `${what}: ${[...actual]} is ${off} m from ${[...expected]}`);
-};
-
-const records = (parts, floats, array, count) =>
-  Array.from({ length: count }, (_, i) => parts[array].subarray(i * floats, (i + 1) * floats));
+/** Share of the opening up to which a bud is closed, and the depth of a calyx in radii: those of the bake. */
+const UNFOLDS = 0.45;
+const CALYX_DEPTH = 0.8;
 
 /**
- * Checks the records of one row, and the bases of its leaf records, at its present moment, and marks what it met.
- * @returns the part records
+ * Where the organs of `plant` are at `alpha` between its last two steps and how they look, from its string and its
+ * organs: null for a stem piece or flower not born yet, and the bases of the leaves.
  */
-function checkRow(m, row, species, seen) {
-  const parts = m.poseRowParts(row, species);
-  const leafRecords = new Float32Array(m.LEAF_FLOATS * Math.max(1, m.rowLeafCount(row)));
-  const table = new Float32Array(row.plants.length * 12);
-  m.poseRow(row, species, leafRecords, table);
-  const stems = records(parts, m.STEM_FLOATS, 'stems', parts.stemCount);
-  const flowers = records(parts, m.FLOWER_FLOATS, 'flowers', parts.flowerCount);
-  const { elongation_age: elongationAge, fade_s: stemFade } = species.organs.stem;
-  const { radius_m: radius, opening_age: openingAge, fade_s: flowerFade } = species.organs.flower;
-  let s = 0;
-  let f = 0;
-  let l = 0;
-  row.plants.forEach((entry, i) => {
-    const { plant } = entry;
-    const alpha = m.alphaOf(row, entry);
-    const clock = plant.clock - (1 - alpha) * plant.lastClock;
-    const time = plant.time - (1 - alpha) * plant.lastDt;
-    const inString = (kind) => plant.symbols.filter((symbol) => symbol.kind === kind).length;
-    const own = standsOf(plant.symbols, clock, elongationAge);
-
-    assert.equal(plant.pieces.length, inString('T'));
-    assert.equal(plant.flowers.length, inString('F'));
-    const ends = new Map();
-    for (const piece of plant.pieces) {
-      const record = stems[s++];
-      assert.equal(record[9], i);
-      const at = m.createStand();
-      const length = m.pieceAt(piece, clock, elongationAge, at);
-      near(record, at.base, 'stem base against pieceAt');
-      near(record, m.standOf(plant, species, piece, clock).base, 'stem base against standOf');
-      near(record, own.get(piece).base, 'stem base against the string');
-      assert.ok(Math.abs(record[3] - length) < MM, `length ${record[3]}, expected ${length}`);
-      const lengthOwn = piece.length_m * smoothstep((clock - piece.birth) / elongationAge);
-      assert.ok(Math.abs(record[3] - lengthOwn) < MM, `length ${record[3]}, by itself ${lengthOwn}`);
-      const end = [0, 1, 2].map((k) => record[k] + record[4 + k] * record[3]);
-      near(end, [0, 1, 2].map((k) => at.base[k] + length * [Math.sin(piece.splay) * Math.cos(piece.azimuth),
-        Math.sin(piece.splay) * Math.sin(piece.azimuth), Math.cos(piece.splay)][k]), 'stem end');
-      ends.set(piece, end);
-      assert.equal(record[7], Math.fround(piece.thickness_m));
-      const born = clock >= piece.birth - 1e-9;
-      const fade = born ? Math.min(1, Math.max(0, (time - piece.fadeStart) / stemFade)) : 1;
-      assert.ok(Math.abs(record[8] - fade) < 1e-5, `stem fade ${record[8]}, expected ${fade}`);
-      const health = piece.prevHealth + (piece.health - piece.prevHealth) * alpha;
-      assert.ok(Math.abs(record[10] - health) < 1e-6, `stem health ${record[10]}, expected ${health}`);
-      seen.witheringStem ||= born && record[10] > 0 && record[10] < 1;
-      seen.fadingStem ||= born && record[8] > 0 && record[8] < 1;
-      seen.growing ||= born && record[3] < 0.99 * piece.length_m;
-      seen.unborn ||= !born;
-      seen.branch ||= piece.below !== null && piece.below.shoot !== piece.shoot;
-    }
-    for (const { symbol, flowers: ofShoot } of plant.shoots) {
-      for (const flower of ofShoot) {
-        const record = flowers[f++];
-        assert.equal(record[11], i);
-        const stand = m.standOf(plant, species, flower, clock);
-        near(record, centreOf(stand.base, flower), 'flower centre against standOf');
-        near(record, centreOf(own.get(flower).base, flower), 'flower centre against the string');
-        const age = clock - flower.birth;
-        const born = age >= -1e-9;
-        const open = born ? radius * Math.sqrt(flower.size) * smoothstep(age / openingAge) : 0;
-        assert.ok(Math.abs(record[3] - open) < 1e-6, `radius ${record[3]}, expected ${open}`);
-        assert.ok(Math.abs(Math.hypot(record[4], record[5], record[6]) - 1) < 1e-6);
-        near(record, [0, 1, 2].map((k) => stand.base[k] + record[4 + k] * record[8]), 'the stalk ends at its place');
-        assert.equal(record[7], Math.fround(flower.turn));
-        const health = flower.prevHealth + (flower.health - flower.prevHealth) * alpha;
-        assert.ok(Math.abs(record[9] - health) < 1e-6);
-        const fade = born ? Math.min(1, Math.max(0, (time - flower.fadeStart) / flowerFade)) : 1;
-        assert.ok(Math.abs(record[10] - fade) < 1e-5, `flower fade ${record[10]}, expected ${fade}`);
-        seen.wilting ||= born && record[9] > 0 && record[9] < 1;
-        seen.fadingFlower ||= born && record[10] > 0 && record[10] < 1;
-        seen.onPiece ||= flower.below !== null;
-        const below = flower.below;
-        if (below !== null && below.shoot === symbol) {
-          near([0, 1, 2].map((k) => record[k] - record[4 + k] * record[8]), ends.get(below), 'flower on its piece');
-        }
-      }
-    }
-    for (const { symbol, leaves } of plant.shoots) {
-      for (const leaf of leaves) {
-        const base = leafRecords.subarray(l * m.LEAF_FLOATS, l * m.LEAF_FLOATS + 3);
-        l++;
-        if (leaf.below === null) {
-          near(base, symbol.base, 'leaf on no piece');
-          continue;
-        }
-        near(base, m.standOf(plant, species, leaf, clock).base, 'leaf base against standOf');
-        if (leaf.below.shoot === symbol) {
-          near(base, ends.get(leaf.below), 'leaf on the end of its piece');
-          seen.leafOnPiece = true;
-        }
-      }
-    }
+function expectedAt(plant, species, alpha) {
+  const clock = plant.clock - (1 - alpha) * plant.lastClock;
+  const time = plant.time - (1 - alpha) * plant.lastDt;
+  const { stem, flower: bloom } = species.organs;
+  const stands = standsOf(plant.symbols, clock, stem?.elongation_age ?? 1);
+  const isBorn = ({ birth }) => clock >= birth - 1e-9;
+  const looks = (organ, fadeS) => ({
+    health: organ.prevHealth + (organ.health - organ.prevHealth) * alpha,
+    fade: clamp01((time - organ.fadeStart) / fadeS),
   });
-  assert.equal(s, parts.stemCount);
-  assert.equal(f, parts.flowerCount);
-  return parts;
+  return {
+    stems: plant.pieces.map((piece) => (!isBorn(piece) ? null : {
+      ...looks(piece, stem.fade_s), base: stands.get(piece).base, direction: axisOf(piece),
+      length: piece.length_m * smoothstep((clock - piece.birth) / stem.elongation_age),
+      thickness: Math.fround(piece.thickness_m),
+    })),
+    flowers: plant.flowers.map((flower) => {
+      if (!isBorn(flower)) return null;
+      const { health, fade } = looks(flower, bloom.fade_s);
+      const { base } = stands.get(flower);
+      const radius = bloom.radius_m * Math.sqrt(flower.size);
+      const lostS = (1 - health) * species.water.wilt_s + fade * bloom.fade_s;
+      const opened = clamp01((clock - flower.birth - lostS / species.phyllochron_s) / bloom.opening_age);
+      const calyx = Math.min(flower.stalk_m, CALYX_DEPTH * radius);
+      const stalk = calyx + (flower.stalk_m - calyx) * smoothstep(opened / UNFOLDS);
+      return {
+        health, fade, base, radius, opened, centre: centreOf(base, { ...flower, stalk_m: stalk }),
+        turn: Math.fround(flower.turn), phase: Math.fround(flower.phase),
+      };
+    }),
+    leaves: plant.leaves.map((leaf) => stands.get(leaf).base),
+  };
 }
 
-const NOTHING_SEEN = () => ({
-  growing: false, unborn: false, branch: false, onPiece: false, leafOnPiece: false, wilting: false,
-  fadingFlower: false, fadingStem: false, witheringStem: false,
-});
+/** Raises the largest value seen of `key`. */
+const raise = (worst, key, value) => { worst[key] = Math.max(worst[key] ?? 0, value); };
 
-test('every record agrees with where its organ stands, at moments between steps, through growth and death', async () => {
+/**
+ * Compares what the records in `group` say of the plant of table row `row` with expectedAt, and adds the largest
+ * differences to `worst`: `mm`, `health`, `fade`, `opened`, and `axis` for directions. The plant's records start at
+ * `from` of each kind, and none of its stem pieces and flowers reaches above `top`, m.
+ */
+function compareAt(m, plant, species, { group, row, poseClock, top = Infinity, from = {} }, alpha, worst) {
+  const shape = m.partShape(species);
+  const { stems, flowers, leaves } = expectedAt(plant, species, alpha);
+  stems.forEach((want, k) => {
+    const got = m.readStem(group.stems, (from.stems ?? 0) + k, poseClock, shape);
+    assert.equal(got === null, want === null, `stem ${k} is hidden before its birth only`);
+    if (got === null) return;
+    raise(worst, 'mm', 1000 * distance(got.base, want.base));
+    raise(worst, 'mm', 1000 * distance(along(got.base, got.direction, got.length),
+      along(want.base, want.direction, want.length)));
+    raise(worst, 'axis', distance(got.direction, want.direction));
+    raise(worst, 'health', Math.abs(got.health - want.health));
+    raise(worst, 'fade', Math.abs(got.fade - want.fade));
+    assert.deepEqual([got.thickness, got.row], [want.thickness, row]);
+    assert.ok(got.base[2] + got.length * got.direction[2] <= top + 1e-6, `stem ${k} reaches above ${top}`);
+  });
+  flowers.forEach((want, k) => {
+    const got = m.readFlower(group.flowers, (from.flowers ?? 0) + k, poseClock, shape);
+    assert.equal(got === null, want === null, `flower ${k} is hidden before its birth only`);
+    if (got === null) return;
+    const centre = along(got.base, got.direction, got.stalk);
+    raise(worst, 'mm', 1000 * distance(got.base, want.base));
+    raise(worst, 'mm', 1000 * distance(centre, want.centre));
+    raise(worst, 'mm', 1000 * Math.abs(got.radius - want.radius));
+    raise(worst, 'health', Math.abs(got.health - want.health));
+    raise(worst, 'fade', Math.abs(got.fade - want.fade));
+    raise(worst, 'opened', Math.abs(got.opened - want.opened));
+    assert.deepEqual([got.turn, got.row, got.phase], [want.turn, row, want.phase]);
+    assert.ok(centre[2] + got.radius <= top + 1e-6, `flower ${k} reaches above ${top}`);
+  });
+  leaves.forEach((want, k) => {
+    const index = (from.leaves ?? 0) + k;
+    const got = group.liftCount === 0
+      ? group.records.subarray(index * m.LEAF_FLOATS, index * m.LEAF_FLOATS + 3)
+      : m.readLeafBase(group.records, group.lifts, index, poseClock, shape);
+    raise(worst, 'mm', 1000 * distance(got, want));
+  });
+}
+
+const OFF_LIMITS = { mm: 0.5, health: 0.01, fade: 0.01, axis: 1e-3, opened: 0.01 };
+
+const checkOff = (worst, limits, what) => {
+  for (const [key, most] of Object.entries(limits)) {
+    assert.ok((worst[key] ?? 0) <= most, `${what}: ${key} is off by ${worst[key]}, most ${most}`);
+  }
+};
+
+test('the page writes the records, pose clock and tint of every plant of its row, until all are gone', async () => {
   const m = await load();
   const species = makeStemmed();
-  const row = m.createRow(species, { seed: 1, count: COUNT });
-  const seen = NOTHING_SEEN();
-  let most = { stems: 0, flowers: 0 };
+  const row = m.createRow(species, { seed: 1, count: 4 });
+  const group = m.createGroup();
+  const table = new Float32Array(row.plants.length * m.PLANT_FLOATS);
+  const worst = {};
+  const most = { stemCount: 0, flowerCount: 0 };
   // Watered, then dry until the plants are gone.
   for (const [seconds, supply] of [[25, 1], [40, 0]]) {
     for (let t = 0; t < seconds; t += 0.07) {
       m.advanceRow(row, species, 0.07, { supply, autoRestart: false });
-      const parts = checkRow(m, row, species, seen);
-      most = { stems: Math.max(most.stems, parts.stemCount), flowers: Math.max(most.flowers, parts.flowerCount) };
+      const { version } = group;
+      m.poseRow(row, species, group, table);
+      assert.notEqual(group.version, version);
+      const from = { stems: 0, flowers: 0, leaves: 0 };
+      row.plants.forEach((entry, i) => {
+        const { plant, seed } = entry;
+        const poseClock = table.subarray(i * m.PLANT_FLOATS + m.PLANT_CLOCK, i * m.PLANT_FLOATS + m.PLANT_CLOCK + 3);
+        compareAt(m, plant, species, { group, row: i, poseClock, from }, m.alphaOf(row, entry), worst);
+        // The long pieces of these stems lengthen several at a time, at different paces within a step.
+        checkOff(worst, { ...OFF_LIMITS, mm: 5 }, `plant ${i} at ${row.time} s`);
+        assert.equal(table[i * m.PLANT_FLOATS + m.PLANT_TINT], m.plantTint(seed));
+        from.stems += plant.pieces.length;
+        from.flowers += plant.flowers.length;
+        from.leaves += plant.leaves.length;
+      });
+      assert.deepEqual([group.stemCount, group.flowerCount, group.leafCount, group.liftCount],
+        [from.stems, from.flowers, from.leaves, from.leaves]);
+      for (const key of Object.keys(most)) most[key] = Math.max(most[key], group[key]);
     }
   }
-  assert.ok(Object.values(seen).every(Boolean), `cases not met: ${JSON.stringify(seen)}`);
-  assert.ok(most.stems > 16 && most.flowers > 16, `the arrays never had to grow: ${JSON.stringify(most)}`);
+  assert.ok(Object.values(most).every((n) => n > 16), JSON.stringify(most));
   assert.ok(row.plants.every(({ plant }) => plant.gone));
-  const parts = m.poseRowParts(row, species);
-  assert.deepEqual([parts.stemCount, parts.flowerCount], [0, 0]);
+  assert.deepEqual([group.leafCount, group.liftCount, group.stemCount, group.flowerCount], [0, 0, 0, 0]);
 });
 
-test('ends move without a jump from one step into the next', async () => {
-  const m = await load();
-  const species = makeStemmed();
-  const row = m.createRow(species, { seed: 3, count: 1 });
-  const [entry] = row.plants;
-  const ends = (alphaTime) => {
-    row.time = alphaTime;
-    const parts = m.poseRowParts(row, species);
-    return new Map(entry.plant.pieces.map((piece, k) => {
-      const record = parts.stems.subarray(k * m.STEM_FLOATS, (k + 1) * m.STEM_FLOATS);
-      return [piece, [0, 1, 2].map((d) => record[d] + record[4 + d] * record[3])];
-    }));
-  };
-  let compared = 0;
-  let moved = 0;
-  for (let step = 0; step < 150; step++) {
-    m.advanceRow(row, species, m.STEP_S, { supply: 1, autoRestart: false });
-    const now = entry.steps * m.STEP_S;
-    const start = ends(now);
-    const after = ends(now + m.STEP_S * 0.999999);
-    m.advanceRow(row, species, now + m.STEP_S - row.time, { supply: 1, autoRestart: false });
-    const next = ends(entry.steps * m.STEP_S);
-    for (const [piece, end] of after) {
-      if (!next.has(piece)) continue;
-      near(next.get(piece), end, `step ${step}`);
-      compared++;
-      moved += Math.hypot(...[0, 1, 2].map((d) => end[d] - start.get(piece)[d])) > 2 * MM;
-    }
-  }
-  assert.ok(compared > 100 && moved > 10, `${compared} compared, ${moved} moved within a step`);
-});
-
-test('a plant without pieces has no records and keeps its leaf bases', async () => {
+test('a plant of a species without stems has leaf records as poseLeaves writes them, and no others', async () => {
   const m = await load();
   const { createGrass, grassDefaults } = await import('../public/worlds/glade/species/grass.mjs');
   const species = createGrass(grassDefaults());
   const row = m.createRow(species, { seed: 1, count: 2 });
   for (let i = 0; i < 200; i++) m.advanceRow(row, species, 0.05, { supply: 1, autoRestart: false });
-  const parts = m.poseRowParts(row, species);
-  assert.deepEqual([parts.stemCount, parts.flowerCount], [0, 0]);
-  const leafRecords = new Float32Array(m.LEAF_FLOATS * m.rowLeafCount(row));
-  const table = new Float32Array(24);
-  m.poseRow(row, species, leafRecords, table);
-  const untouched = new Float32Array(leafRecords.length);
-  row.plants.reduce((index, { plant }, i) => m.poseLeaves(plant, species, i, untouched, index), 0);
-  assert.deepEqual(leafRecords, untouched);
-});
-
-const loadStep = async () => ({
-  ...await loadEngine(),
-  ...await import('../public/worlds/glade/engine/pose-parts.mjs'),
-  ...await import('../public/worlds/glade/render/organ/part-layout.mjs'),
-  ...await import('../public/worlds/glade/species/stock.mjs'),
+  const group = m.createGroup();
+  m.poseRow(row, species, group, new Float32Array(2 * m.PLANT_FLOATS));
+  assert.deepEqual([group.stemCount, group.flowerCount, group.liftCount], [0, 0, 0]);
+  const alone = new Float32Array(group.leafCount * m.LEAF_FLOATS);
+  const count = row.plants.reduce((index, { plant }, i) => m.poseLeaves(plant, species, i, alone, index), 0);
+  assert.ok(count > 5);
+  assert.equal(count, group.leafCount);
+  assert.deepEqual(group.records.subarray(0, alone.length), alone);
 });
 
 const MOMENTS = [0, 0.25, 0.5, 0.75, 1];
@@ -221,94 +184,35 @@ class KeptRecords {
   update(plant, species) {
     if (plant.shownClock === this.shownClock) return;
     const { m, row } = this;
-    this.leaves = new Float32Array(m.LEAF_FLOATS * plant.leaves.length);
-    this.parts = {
-      lifts: new Float32Array(m.LIFT_FLOATS * plant.leaves.length), liftCount: 0,
+    const leafCount = plant.leaves.length;
+    this.group = {
+      records: new Float32Array(m.LEAF_FLOATS * leafCount), leafCount,
+      lifts: new Float32Array(m.LIFT_FLOATS * leafCount), liftCount: 0,
       stems: new Float32Array(m.STEM_RECORD_FLOATS * plant.pieces.length), stemCount: 0,
       flowers: new Float32Array(m.FLOWER_RECORD_FLOATS * plant.flowers.length), flowerCount: 0,
     };
-    m.poseLeaves(plant, species, row, this.leaves, 0);
-    this.top = m.poseStepParts(plant, species, row, this.parts);
+    m.poseLeaves(plant, species, row, this.group.records, 0);
+    this.top = m.poseStepParts(plant, species, row, this.group);
+    this.group.liftCount = leafCount;
     this.shownClock = plant.shownClock;
     this.writes++;
   }
-}
 
-/** The pose clock of the plant table at `alpha`. */
-function poseClockAt(m, plant, species, alpha) {
-  const clock = new Float32Array(3);
-  m.writePoseClock(plant.clock - plant.shownClock, plant.lastClock, plant.lastDt / species.organs.leaf.fade_s, alpha,
-    clock, 0);
-  return clock;
-}
-
-/** Raises the largest value seen of `key`. */
-const raise = (worst, key, value) => { worst[key] = Math.max(worst[key] ?? 0, value); };
-const distance = (a, b) => Math.hypot(...[0, 1, 2].map((k) => a[k] - b[k]));
-const along = (base, direction, length) => base.map((x, k) => x + direction[k] * length);
-
-/**
- * Compares what the kept records say at `alpha` with poseParts and poseLeafBases, and adds the largest differences to
- * `worst`: `mm`, `health`, `fade`, and `axis` for directions.
- */
-function compareAt(m, plant, species, kept, alpha, worst) {
-  const shape = m.partShape(species);
-  const poseClock = poseClockAt(m, plant, species, alpha);
-  const now = m.createPartRecords();
-  m.poseParts(plant, species, kept.row, alpha, now);
-  assert.deepEqual([now.stemCount, now.flowerCount], [plant.pieces.length, plant.flowers.length]);
-  records(now, m.STEM_FLOATS, 'stems', now.stemCount).forEach((want, k) => {
-    const got = m.readStem(kept.parts.stems, k, poseClock, shape);
-    if (got === null) {
-      assert.deepEqual([want[8], want[3]], [1, 0], `stem ${k} is hidden before its birth only`);
-      return;
-    }
-    raise(worst, 'mm', 1000 * distance(got.base, want));
-    raise(worst, 'mm', 1000 * distance(along(got.base, got.direction, got.length),
-      along([...want.subarray(0, 3)], want.subarray(4, 7), want[3])));
-    raise(worst, 'axis', distance(got.direction, want.subarray(4, 7)));
-    raise(worst, 'health', Math.abs(got.health - want[10]));
-    raise(worst, 'fade', Math.abs(got.fade - want[8]));
-    assert.deepEqual([got.thickness, got.row], [want[7], want[9]]);
-    assert.ok(got.base[2] + got.length * got.direction[2] <= kept.top + 1e-6, `stem ${k} reaches above ${kept.top}`);
-  });
-  records(now, m.FLOWER_FLOATS, 'flowers', now.flowerCount).forEach((want, k) => {
-    const got = m.readFlower(kept.parts.flowers, k, poseClock, shape);
-    if (got === null) {
-      assert.deepEqual([want[10], want[3]], [1, 0], `flower ${k} is hidden before its birth only`);
-      return;
-    }
-    const centre = along(got.base, got.direction, got.stalk);
-    raise(worst, 'mm', 1000 * distance(centre, want));
-    raise(worst, 'mm', 1000 * Math.abs(got.radius * smoothstep(got.opened) - want[3]));
-    raise(worst, 'axis', distance(got.direction, want.subarray(4, 7)));
-    raise(worst, 'health', Math.abs(got.health - want[9]));
-    raise(worst, 'fade', Math.abs(got.fade - want[10]));
-    assert.deepEqual([got.turn, got.stalk, got.row, got.phase],
-      [want[7], want[8], want[11], Math.fround(plant.flowers[k].phase)]);
-    assert.ok(centre[2] + got.radius <= kept.top + 1e-6, `flower ${k} reaches above ${kept.top}`);
-  });
-  const leaves = kept.leaves.slice();
-  m.poseLeafBases(plant, species, alpha, leaves, 0);
-  plant.leaves.forEach((_, k) => {
-    const got = m.readLeafBase(kept.leaves, kept.parts.lifts, k, poseClock, shape);
-    raise(worst, 'mm', 1000 * distance(got, leaves.subarray(k * m.LEAF_FLOATS)));
-  });
-}
-
-const OFF_LIMITS = { mm: 0.5, health: 0.01, fade: 0.01, axis: 1e-3 };
-
-const checkOff = (worst, limits, what) => {
-  for (const [key, most] of Object.entries(limits)) {
-    assert.ok((worst[key] ?? 0) <= most, `${what}: ${key} is off by ${worst[key]}, most ${most}`);
+  /** What compareAt reads, with the pose clock of the plant table at `alpha`. */
+  at(plant, species, alpha) {
+    const { m, group, row, top } = this;
+    const poseClock = new Float32Array(3);
+    m.writePoseClock(plant.clock - plant.shownClock, plant.lastClock, plant.lastDt / species.organs.leaf.fade_s, alpha,
+      poseClock, 0);
+    return { group, row, top, poseClock };
   }
-};
+}
 
 const isFading = ({ fadeStart }, time) => fadeStart < time;
 
-test('over the lives of 40 stock plants the kept records give what poseParts and poseLeafBases do at any moment',
+test('over the lives of 40 stock plants the kept records say at any moment where its organs are and how they look',
   async () => {
-    const m = await loadStep();
+    const m = await load();
     const worst = {};
     const seen = {
       rested: 0, rising: 0, leafRises: 0, flowerRises: 0, unborn: 0, wilting: 0, stemFades: 0, flowerFades: 0, gone: 0,
@@ -337,7 +241,7 @@ test('over the lives of 40 stock plants the kept records give what poseParts and
           seen.rested++;
         }
         for (const alpha of MOMENTS) {
-          compareAt(m, plant, species, kept, alpha, worst);
+          compareAt(m, plant, species, kept.at(plant, species, alpha), alpha, worst);
           checkOff(worst, OFF_LIMITS, `${preset} seed ${seed} at ${t} s, alpha ${alpha}`);
         }
         const rises = ({ below }) => m.isRising(below, clock - lastClock, species.organs.stem.elongation_age);
@@ -355,7 +259,7 @@ test('over the lives of 40 stock plants the kept records give what poseParts and
   });
 
 test('where several pieces lengthen below, or fades differ, the records are right at both ends of a step', async () => {
-  const m = await loadStep();
+  const m = await load();
   const ends = {};
   const between = {};
   const seen = { several: 0, steps: 0 };
@@ -378,7 +282,9 @@ test('where several pieces lengthen below, or fades differ, the records are righ
       };
       seen.several += [...plant.pieces, ...plant.flowers, ...plant.leaves].some((organ) => risingBelow(organ) > 1);
       seen.steps++;
-      for (const alpha of MOMENTS) compareAt(m, plant, species, kept, alpha, alpha % 1 === 0 ? ends : between);
+      for (const alpha of MOMENTS) {
+        compareAt(m, plant, species, kept.at(plant, species, alpha), alpha, alpha % 1 === 0 ? ends : between);
+      }
       checkOff(ends, { ...OFF_LIMITS, mm: 0.01 }, `seed ${seed} at ${t} s, at an end of the step`);
     }
   }
@@ -388,7 +294,7 @@ test('where several pieces lengthen below, or fades differ, the records are righ
 });
 
 test('a plant with flowers but without stem pieces has flower records and no lifts', async () => {
-  const m = await loadStep();
+  const m = await load();
   const species = makeFlowering();
   const plant = m.createPlant(species, 1);
   const bed = createBed(m, species);
@@ -404,7 +310,7 @@ test('a plant with flowers but without stem pieces has flower records and no lif
 });
 
 test('poseStepParts refuses arrays its records do not fit, by their name', async () => {
-  const m = await loadStep();
+  const m = await load();
   const species = m.createStock(m.stockDefaults());
   const plant = m.createPlant(species, 1);
   const bed = createBed(m, species);
@@ -412,14 +318,33 @@ test('poseStepParts refuses arrays its records do not fit, by their name', async
   const kept = new KeptRecords(m, 0);
   kept.update(plant, species);
   for (const kind of ['stems', 'flowers', 'lifts']) {
-    const short = { ...kept.parts, [kind]: kept.parts[kind].subarray(1) };
+    const short = { ...kept.group, liftCount: 0, [kind]: kept.group[kind].subarray(1) };
     assert.throws(() => m.poseStepParts(plant, species, 0, short), new RegExp(`${kind} does not fit`));
+  }
+});
+
+test('a flower that wilts before it is open stays as closed as it was, and one that is open stays open', async () => {
+  const m = await load();
+  const species = m.createStock(m.stockDefaults());
+  const shape = m.partShape(species);
+  const wiltAge = species.water.wilt_s / species.phyllochron_s;
+  const { opening_age: openingAge } = species.organs.flower;
+  // Without water a flower loses all health over wilt_s and then fades, while the clock of the plant goes on.
+  const openedAt = (age, lost) => {
+    const flower = new Float32Array(m.FLOWER_RECORD_FLOATS);
+    flower.set([0, 0, 0.1, -age - lost * wiltAge, 0, 0, 0, 0, 0, 0, 0.018, 0, 1 - lost, 1 - lost, 0, 0, 1, 0.5]);
+    return m.readFlower(flower, 0, [0, 1, 0], shape).opened;
+  };
+  for (const share of [0.1, 0.4, 0.7, 1]) {
+    for (const lost of [0, 0.3, 0.95, 1]) {
+      assert.ok(Math.abs(openedAt(share * openingAge, lost) - share) < 1e-6, `${share} opened, ${lost} lost`);
+    }
   }
 });
 
 test('tints lie in [0, 1) also as float32, spread evenly and apart from the sway frequency of the same seed',
   async () => {
-    const m = await loadStep();
+    const m = await load();
     const { mulberry32 } = await import('../public/worlds/glade/render/wind.mjs');
     const count = 20000;
     const bins = new Array(10).fill(0);

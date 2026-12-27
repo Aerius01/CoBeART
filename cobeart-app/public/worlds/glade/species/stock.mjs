@@ -4,7 +4,7 @@
 
 import { BLADE_M, ELONGATION_AGE, SHEATH_M } from '../engine/blade.mjs';
 import { SpeciesError, validateSpecies } from '../engine/species.mjs';
-import { M_PER_MM, VARIANTS, checkValues, defaultsOf, group, presetsOf, rad, spread } from './values.mjs';
+import { M_PER_MM, checkValues, defaultsOf, group, presetsOf, rad, spread } from './values.mjs';
 
 /** @typedef {import('../engine/species.mjs').Species} Species */
 /** @typedef {import('../engine/species.mjs').PlantSymbol} PlantSymbol */
@@ -140,6 +140,9 @@ const TUFT_AZIMUTH_JITTER_RAD = 0.3;
  * dev/organ/bake_stock_leaf.py draws, 14 mm wide at 80 mm length (GF39).
  */
 const AREA_FACTOR = 3.34;
+
+/** Texture variants in the order of assets/organs/stock_leaf/variants.json. */
+const VARIANTS = Object.freeze(['few_teeth', 'toothed', 'bitten']);
 
 const STEM_THICKNESS_M = 0.0015;
 /** How far from the middle of its shoot a stem starts. */

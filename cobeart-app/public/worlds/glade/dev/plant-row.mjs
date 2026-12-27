@@ -6,8 +6,10 @@ import { addCanopy, createLightMap, createOwnIndex } from '../engine/light.mjs';
 import { demand } from '../engine/needs.mjs';
 import { createPlant, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
 import { poseLeaves, writePoseClock } from '../engine/pose.mjs';
-import { createPartRecords, poseLeafBases, poseParts } from '../engine/pose-parts.mjs';
+import { poseStepParts } from '../engine/pose-parts.mjs';
+import { reserveRecords } from '../render/field.mjs';
 import { PLANT_CLOCK, PLANT_FLOATS } from '../render/organ/leaf-layout.mjs';
+import { PLANT_TINT, plantTint } from '../render/organ/part-layout.mjs';
 import { openProjects } from '../engine/projects.mjs';
 import { nextFlower } from '../engine/reproduction.mjs';
 import { reachOf, uptakeOf } from '../engine/roots.mjs';
@@ -43,9 +45,6 @@ export function speciesNamed(name) {
   }
   return found;
 }
-
-/** @returns {boolean} whether the species has stem pieces or flowers, which are drawn without wind */
-export const hasParts = ({ organs }) => organs.stem !== undefined || organs.flower !== undefined;
 
 /**
  * @typedef {object} RowPlant
@@ -200,42 +199,37 @@ export function advanceRow(row, species, dt, { supply, autoRestart }) {
 /** Where the entry is between its last step and its next one, for posing. */
 export const alphaOf = (row, entry) => Math.min(1, Math.max(0, stepsAt(row, entry) - entry.steps));
 
-/** The records poseRow writes. */
-export const rowLeafCount = (row) => row.plants.reduce((sum, { plant }) => sum + leafCount(plant), 0);
-
 /**
- * Writes the leaf records of every plant, plant i for row i of the plant table, and its pose clock into that row. The
- * leaves on stem pieces have their bases at the moment of the pose.
+ * Writes the records of the leaves, stem pieces and flowers of every plant, plant i for row i of the plant table, and
+ * its pose clock and tint into that row: what the field keeps from step to step in the world, written anew each time,
+ * as the row is small.
  * @param {Row} row
  * @param {Species} species
- * @param {Float32Array} out at least rowLeafCount(row) records
+ * @param {import('../render/organ/part-layout.mjs').PartGroup} group emptied and filled
  * @param {Float32Array} table the data of the plant table
- * @returns {number} records written
  */
-export function poseRow(row, species, out, table) {
-  return row.plants.reduce((index, entry, i) => {
+export function poseRow(row, species, group, table) {
+  group.leafCount = 0;
+  group.liftCount = 0;
+  group.stemCount = 0;
+  group.flowerCount = 0;
+  row.plants.forEach((entry, i) => {
     const { plant } = entry;
-    const alpha = alphaOf(row, entry);
+    const lifts = species.organs.stem === undefined ? 0 : leafCount(plant);
+    reserveRecords(group, 'records', leafCount(plant));
+    reserveRecords(group, 'lifts', lifts);
+    reserveRecords(group, 'stems', plant.pieces.length);
+    reserveRecords(group, 'flowers', plant.flowers.length);
+    poseStepParts(plant, species, i, group);
+    group.leafCount = poseLeaves(plant, species, i, group.records, group.leafCount);
+    group.liftCount += lifts;
+    group.stemCount += plant.pieces.length;
+    group.flowerCount += plant.flowers.length;
     writePoseClock(plant.clock - plant.shownClock, plant.lastClock, plant.lastDt / species.organs.leaf.fade_s,
-      alpha, table, i * PLANT_FLOATS + PLANT_CLOCK);
-    const end = poseLeaves(plant, species, i, out, index);
-    poseLeafBases(plant, species, alpha, out, index);
-    return end;
-  }, 0);
-}
-
-/**
- * Writes the records of every plant's stem pieces and flowers at the moment of poseRow.
- * @param {Row} row
- * @param {Species} species
- * @param {import('../engine/pose-parts.mjs').PartRecords} [parts] emptied and filled, so that its arrays are kept
- * @returns {import('../engine/pose-parts.mjs').PartRecords} `parts`
- */
-export function poseRowParts(row, species, parts = createPartRecords()) {
-  parts.stemCount = 0;
-  parts.flowerCount = 0;
-  row.plants.forEach((entry, i) => poseParts(entry.plant, species, i, alphaOf(row, entry), parts));
-  return parts;
+      alphaOf(row, entry), table, i * PLANT_FLOATS + PLANT_CLOCK);
+    table[i * PLANT_FLOATS + PLANT_TINT] = plantTint(entry.seed);
+  });
+  group.version++;
 }
 
 const losesHealth = (organ) => isAlive(organ) && organ.health < organ.prevHealth;

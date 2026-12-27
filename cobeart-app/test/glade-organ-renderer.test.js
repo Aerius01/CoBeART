@@ -1,4 +1,4 @@
-// The GL calls of public/worlds/glade/render/organ/leaf-renderer.mjs, recorded by a stand-in context: Node has no
+// The GL calls of the organ renderers in public/worlds/glade/render/organ/, recorded by a stand-in context: Node has no
 // WebGL.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -9,60 +9,139 @@ const ORGANS = path.join(__dirname, '../public/worlds/glade/assets/organs');
 
 /**
  * A context that accepts every call and records it in `calls` as [name, ...arguments]. Constants are their own names,
- * queries answer a large number, or that of `limits`; a uniform's location is its name.
+ * queries answer the viewport or a large number, or that of `limits`; a uniform's location is its name.
  */
 function fakeGl(calls, limits = {}) {
   return new Proxy({}, {
     get: (_, name) => (/^[A-Z0-9_]+$/.test(name) ? name : (...args) => {
       calls.push([name, ...args]);
       if (name === 'getUniformLocation') return args[1];
-      return name === 'getParameter' ? limits[args[0]] ?? 1 << 16 : {};
+      if (name !== 'getParameter') return {};
+      return args[0] === 'VIEWPORT' ? [0, 0, 64, 64] : limits[args[0]] ?? 1 << 16;
     }),
   });
 }
 
-/** A leaf renderer of the committed bake on a context that records its calls in `calls`. */
-async function createRecorded(calls, { stages = ['healthy', 'withered'], limits } = {}) {
+const readOrgan = (file) => readFileSync(path.join(ORGANS, file));
+
+/** A committed bake of assets/organs/. */
+async function bakeOf(name) {
   const { parseVat } = await import('../public/worlds/glade/render/vat.mjs');
-  const { createLeafRenderer } = await import('../public/worlds/glade/render/organ/leaf-renderer.mjs');
-  const bytes = readFileSync(path.join(ORGANS, 'grass_leaf.vat.glb'));
-  const vat = parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
-  const { variants } = JSON.parse(readFileSync(path.join(ORGANS, 'grass_leaf/variants.json'), 'utf8'));
-  return createLeafRenderer(fakeGl(calls, limits), vat, { variants, stages, size: [1, 1], images: [] });
+  const bytes = readOrgan(`${name}.vat.glb`);
+  return parseVat(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
 }
 
+/** What a species is drawn with, as loadSpeciesAssets gives it but for the images. */
+async function assetsOf(species) {
+  const { SPECIES_LOOK } = await import('../public/worlds/glade/render/organ/species-look.mjs');
+  const { leaf, flower, bendHeight } = SPECIES_LOOK[species.name];
+  const { variants, stages } = JSON.parse(readOrgan(`${leaf}/variants.json`).toString());
+  return {
+    leaf: { vat: await bakeOf(leaf), textures: { variants, stages, size: [1, 1], images: [] } },
+    flower: flower && { vat: await bakeOf(flower), petal: {} },
+    bendHeight, hasStems: species.organs.stem !== undefined,
+  };
+}
+
+/** The renderers of both species over the same plant data, on a context that records its calls in `calls`. */
+async function createRecorded(calls) {
+  const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
+  const { createPlantData } = await import('../public/worlds/glade/render/organ/plant-data.mjs');
+  const { createPlantRenderer } = await import('../public/worlds/glade/render/organ/plant-renderer.mjs');
+  const { createGroup } = await import('../public/worlds/glade/render/field.mjs');
+  const gl = fakeGl(calls);
+  const data = createPlantData(gl);
+  data.setPlants({ width: 6, rows: 1, used: 1, plantsPerRow: 2, data: new Float32Array(24) });
+  const plants = {};
+  const species = {};
+  for (const [name, { create, defaults }] of Object.entries(SPECIES)) {
+    species[name] = create(defaults());
+    plants[name] = createPlantRenderer(gl, await assetsOf(species[name]), data);
+  }
+  /** A group of so many records of each kind. */
+  const groupOf = (leafCount, liftCount, stemCount, flowerCount, version) => ({
+    ...createGroup(), records: new Float32Array(28 * 9), lifts: new Float32Array(4 * 9),
+    stems: new Float32Array(16 * 9), flowers: new Float32Array(20 * 9), leafCount, liftCount, stemCount,
+    flowerCount, version,
+  });
+  /** The calls of drawing `groups` as plants of the species `name`. */
+  const draw = (name, groups) => {
+    data.setGroups(groups);
+    calls.length = 0;
+    plants[name].draw(species[name], { flip: [1, 1] });
+    return calls.slice();
+  };
+  return { data, groupOf, draw };
+}
+
+const callsOf = (calls, wanted) => calls.filter(([name]) => name === wanted).map(([, ...args]) => args);
+
 test('the texture has a layer per variant and stage, and too many of them are refused', async () => {
+  const { createLeafRenderer } = await import('../public/worlds/glade/render/organ/leaf-renderer.mjs');
+  const { createPlantData } = await import('../public/worlds/glade/render/organ/plant-data.mjs');
+  const vat = await bakeOf('grass_leaf');
+  const { variants } = JSON.parse(readOrgan('grass_leaf/variants.json').toString());
+  const create = (calls, stages, limits) => {
+    const gl = fakeGl(calls, limits);
+    createLeafRenderer(gl, { vat, textures: { variants, stages, size: [1, 1], images: [] } }, createPlantData(gl),
+      { lifted: false });
+  };
   const stages = ['healthy', 'yellow', 'withered'];
   const calls = [];
-  await createRecorded(calls, { stages });
+  create(calls, stages);
   assert.equal(calls.find(([name]) => name === 'texImage3D')[6], 12);
   assert.deepEqual(calls.find(([name, u]) => name === 'uniform1i' && u === 'u_healthStages').slice(2), [3]);
   const limits = { MAX_ARRAY_TEXTURE_LAYERS: 11 };
-  await assert.rejects(createRecorded([], { stages, limits }), /4 variants of 3 stages need 12 texture layers.* 11/);
-  await createRecorded([], { limits });
+  assert.throws(() => create([], stages, limits), /4 variants of 3 stages need 12 texture layers.* 11/);
+  create([], ['healthy', 'withered'], limits);
 });
 
-test('leaves bend up to the full sheath of their bake unless the draw names a height', async () => {
+test('all organs of a plant bend up to the height of its species, and a draw without one is refused', async () => {
+  const { setViewAndWindUniforms } = await import('../public/worlds/glade/render/gl.mjs');
+  const { draw, groupOf } = await createRecorded([]);
+  const heights = (name) => callsOf(draw(name, [groupOf(2, 2, 1, 1, 1)]), 'uniform1f')
+    .filter(([u]) => u === 'u_bendHeight').map(([, value]) => value);
+  assert.deepEqual(heights('grass'), [0.08]);
+  // Leaves, flowers, stem pieces and stalks.
+  assert.deepEqual(heights('stock'), [0.25, 0.25, 0.25, 0.25]);
+  assert.throws(() => setViewAndWindUniforms(fakeGl([]), {}, { flip: [1, 1] }),
+    /bendHeight is undefined.*SPECIES_LOOK/);
+});
+
+test('every organ is drawn once per group that has it, the blended stems after all others', async () => {
+  const { draw, groupOf } = await createRecorded([]);
+  const calls = draw('stock', [groupOf(3, 3, 5, 0, 1), groupOf(0, 0, 0, 0, 1), groupOf(2, 2, 0, 4, 1)]);
+  // Leaves of two groups, flowers of one, the pieces of one and the stalks of one.
+  assert.deepEqual(callsOf(calls, 'drawElementsInstanced').map((args) => args[4]), [3, 2, 4, 5, 4]);
+  const order = calls.map(([name, arg]) => `${name} ${arg}`);
+  const blended = order.indexOf('enable BLEND');
+  assert.deepEqual(calls.slice(0, blended).filter(([name]) => name === 'drawElementsInstanced').length, 3);
+  // What follows in the frame finds blending and culling off.
+  assert.ok(order.lastIndexOf('disable BLEND') > order.lastIndexOf('drawElementsInstanced TRIANGLES'));
+  assert.ok(order.lastIndexOf('disable CULL_FACE') > order.lastIndexOf('drawElementsInstanced TRIANGLES'));
+});
+
+test('leaves without lifts read none, and leaves on stems need one each', async () => {
   const calls = [];
-  const renderer = await createRecorded(calls);
-  renderer.setPlants({ width: 4, rows: 1, used: 1, plantsPerRow: 1, data: new Float32Array(16) });
-  const bendHeight = (uniforms) => {
-    calls.length = 0;
-    renderer.draw({ flip: [1, 1], ...uniforms });
-    return calls.find(([name, u]) => name === 'uniform1f' && u === 'u_bendHeight')[2];
-  };
-  assert.ok(Math.abs(bendHeight({}) - 0.08) < 1e-6);
-  assert.equal(bendHeight({ bendHeight: 0.25 }), 0.25);
+  const { draw, groupOf } = await createRecorded(calls);
+  const LIFT = 10;
+  const enabled = (name, group) =>
+    callsOf(draw(name, [group]), 'enableVertexAttribArray').map(([location]) => location);
+  assert.ok(enabled('stock', groupOf(2, 2, 1, 1, 1)).includes(LIFT));
+  assert.ok(!enabled('grass', groupOf(2, 0, 0, 0, 2)).includes(LIFT));
+  assert.throws(() => draw('stock', [groupOf(2, 0, 1, 1, 3)]), /group 0 has 0 lifts for 2 leaves/);
 });
 
 test('the plant table is uploaded whole when its size is new, then only the texture rows in use', async () => {
   const { createPlantTable } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
+  const { createPlantData } = await import('../public/worlds/glade/render/organ/plant-data.mjs');
   const calls = [];
-  const renderer = await createRecorded(calls);
+  const data = createPlantData(fakeGl(calls));
+  assert.throws(() => data.bindPlants(), /call setPlants before/);
   // Two plants per texture row.
   const show = (table) => {
     calls.length = 0;
-    renderer.setPlants(table);
+    data.setPlants(table);
     return calls.filter(([name]) => /^tex(Sub)?Image2D$/.test(name))
       .map((call) => (call[0] === 'texImage2D' ? ['whole', call[5]] : ['rows', call[6]]));
   };
@@ -77,25 +156,39 @@ test('the plant table is uploaded whole when its size is new, then only the text
   assert.deepEqual(show({ ...grown, used: 9 }), [['rows', 5]]);
 });
 
-test('a group emptied of its leaves uploads and draws nothing, and a group uploads once per version', async () => {
-  const { LEAF_FLOATS } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
+test('a group uploads the records it has, once per version, and one that is empty or gone draws nothing', async () => {
   const calls = [];
-  const renderer = await createRecorded(calls);
-  renderer.setPlants({ width: 4, rows: 1, used: 1, plantsPerRow: 1, data: new Float32Array(16) });
-  const records = new Float32Array(3 * LEAF_FLOATS);
-  const show = (leafCount, version) => {
+  const { data, draw, groupOf } = await createRecorded(calls);
+  const uploads = (groups) => {
     calls.length = 0;
-    renderer.setLeaves([{ records, leafCount, version }]);
-    renderer.draw({ flip: [1, 1] });
-    return {
-      uploads: calls.filter(([name, target]) => name === 'bufferData' && target === 'ARRAY_BUFFER')
-        .filter(([, , data]) => data === records).map((call) => call[5]),
-      drawn: calls.filter(([name]) => name === 'drawElementsInstanced').map((call) => call[5]),
-    };
+    data.setGroups(groups);
+    return callsOf(calls, 'bufferData').map((args) => args[4]);
   };
-  assert.deepEqual(show(2, 1), { uploads: [2 * LEAF_FLOATS], drawn: [2] });
-  assert.deepEqual(show(0, 2), { uploads: [], drawn: [] });
-  assert.deepEqual(show(0, 2), { uploads: [], drawn: [] });
-  assert.deepEqual(show(3, 3), { uploads: [3 * LEAF_FLOATS], drawn: [3] });
-  assert.deepEqual(show(3, 3), { uploads: [], drawn: [3] });
+  const drawn = (groups) => callsOf(draw('stock', groups), 'drawElementsInstanced').map((args) => args[4]);
+  const full = groupOf(2, 2, 3, 4, 1);
+  assert.deepEqual(uploads([full]), [2 * 28, 2 * 4, 3 * 16, 4 * 20]);
+  assert.deepEqual(uploads([full]), []);
+  assert.deepEqual(drawn([full]), [2, 4, 3, 4]);
+  const empty = groupOf(0, 0, 0, 0, 2);
+  assert.deepEqual(uploads([empty]), []);
+  assert.deepEqual(drawn([empty]), []);
+  assert.deepEqual(uploads([{ ...full, version: 3 }]), [2 * 28, 2 * 4, 3 * 16, 4 * 20]);
+  assert.deepEqual(drawn([]), []);
+  assert.throws(() => data.setGroups([{ ...full, stemCount: 10, version: 4 }]), /stemCount 10 of group 0 does not fit/);
+});
+
+test('every species has a look whose files exist and whose variants are those its leaves pick from', async () => {
+  const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
+  const { SPECIES_LOOK } = await import('../public/worlds/glade/render/organ/species-look.mjs');
+  const { checkVariants, checkLeafVat } = await import('../public/worlds/glade/render/organ/leaf-bake.mjs');
+  const { checkFlowerVat } = await import('../public/worlds/glade/render/organ/flower-bake.mjs');
+  assert.deepEqual(Object.keys(SPECIES_LOOK).sort(), Object.keys(SPECIES).sort());
+  for (const [name, { create, defaults }] of Object.entries(SPECIES)) {
+    const species = create(defaults());
+    const assets = await assetsOf(species);
+    checkLeafVat(assets.leaf.vat, SPECIES_LOOK[name].leaf);
+    checkVariants(species.organs.leaf.variants, assets.leaf.textures.variants);
+    assert.equal(assets.flower !== null, species.organs.flower !== undefined, name);
+    if (assets.flower) checkFlowerVat(assets.flower.vat, SPECIES_LOOK[name].flower);
+  }
 });

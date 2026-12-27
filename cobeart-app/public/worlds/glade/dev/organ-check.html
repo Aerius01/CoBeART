@@ -18,7 +18,7 @@
 </style>
 </head>
 <body>
-<h3>Leaf organ shader against the frozen whole-clump capture</h3>
+<h3>Organ shaders against the frozen whole-clump capture and against the records</h3>
 <canvas id="view" width="64" height="64"></canvas>
 <div id="verdict">running...</div>
 <div id="error" hidden></div>
@@ -32,14 +32,27 @@
 // leaves, and the blades of the fully enclosed leaves must have no extent. The wind's pivot and axis are compared on the
 // blade vertices of the unenclosed leaves, opacity and browning on all leaves. Normals are not compared, because the
 // capture does not hold them. Any non-finite value fails. The feet of leaves high on a stem are compared, after wind,
-// with the points of a bent stem at their height, for several bend heights. Sets window.__organCheck = {ok, groups,
-// browningMax, opacityMax, rideMax_mm} (or {ok: false, error}).
+// with the points of a bent stem at their height, for several bend heights. Then plants of the stock are grown, and
+// what the shaders read from their records at several moments of a step is compared with part-layout.mjs, in still
+// air; and in a strong wind the parts must stay joined. Sets window.__organCheck = {ok, groups, browningMax,
+// opacityMax, rideMax_mm, parts} (or {ok: false, error}).
 import { decodeBlock } from '../render/vat.mjs';
-import { loadLeafAssets } from '../render/organ/leaf-assets.mjs';
+import { createGroup } from '../render/field.mjs';
 import { leafStagePair, stageLookup } from '../render/organ/leaf-bake.mjs';
-import { LEAF_FLOATS, createPlantTable, writeLeaf, writePlacement } from '../render/organ/leaf-layout.mjs';
+import {
+  LEAF_FLOATS, PLANT_CLOCK, PLANT_FLOATS, createPlantTable, writeLeaf, writePlacement,
+} from '../render/organ/leaf-layout.mjs';
 import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
+import {
+  FLOWER_RECORD_FLOATS, STEM_RECORD_FLOATS, partShape, readFlower, readLeafBase, readStem,
+} from '../render/organ/part-layout.mjs';
+import { createPlantData } from '../render/organ/plant-data.mjs';
+import { createPlantRenderer } from '../render/organ/plant-renderer.mjs';
+import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
 import { GRASS_WIND, windUniforms } from '../render/wind.mjs';
+import { createGrass, grassDefaults } from '../species/grass.mjs';
+import { createStock, stockDefaults } from '../species/stock.mjs';
+import { STEP_S, advanceRow, createRow, poseRow } from './plant-row.mjs';
 
 const MEDIAN_M = 0.003;
 const MAX_M = 0.010;
@@ -58,6 +71,16 @@ const RIDE_BEND_HEIGHTS_M = [0.08, 0.15, 0.25];
 const RIDE_HEALTHS = [1, 0.5, 0];
 /** The plant of the ride check: arena mm, rad, mm per model metre; lean along the arena axes in rad. */
 const RIDE_PLANT = { x: 1200, y: -800, rotation: 0.7, mmPerModelMetre: 900, leanX: 0.6, leanY: -0.4 };
+const PART_MAX_MM = 0.1;
+const JOINT_MAX_MM = 0.5;
+/** Largest difference of health, opacity and the share of a flower's opening. */
+const PART_TOLERANCE = 1e-4;
+/** Moments between two steps, and when the row is watered and dry: seconds and the share of the water. */
+const PART_ALPHAS = [0.02, 0.5, 0.98];
+const PART_LIVES = [[4, 1], [6, 1], [20, 1], [2, 0], [1, 0]];
+const PART_PLANTS = 6;
+/** Parts of a plant that are this near in still air, m, are joined. */
+const MEET_M = 1e-5;
 const CAPTURE_COLUMNS = 3; // vertices per row of the frozen capture
 const GROUPS = ['unenclosed healthy', 'unenclosed senescent', 'partly enclosed', 'fully enclosed'];
 /** The groups whose wind pivot and axis are judged. */
@@ -112,25 +135,30 @@ const median = (sorted) => {
 
 /**
  * @param {WebGL2RenderingContext} gl
- * @param {import('../render/vat.mjs').Vat} leafVat
- * @param {import('../render/organ/leaf-assets.mjs').LeafTextures} textures
+ * @param {import('../render/organ/leaf-assets.mjs').LeafAssets} assets
  * @param {import('../render/organ/leaf-layout.mjs').LeafRecord[]} leaves
- * @param {{table?: import('../render/organ/leaf-layout.mjs').PlantTable, bendHeight?: number}} [options] the table of
- *   their one plant; without it one of zeros, as only the values before wind and placement count then
+ * @param {number} bendHeight model m
+ * @param {import('../render/organ/leaf-layout.mjs').PlantTable} [table] that of their one plant; without it one of
+ *   zeros, as only the values before wind and placement count then
  * @returns {import('../render/organ/leaf-renderer.mjs').LeafCapture}
  */
-function captureLeaves(gl, leafVat, textures, leaves,
-  { table = createPlantTable(1, gl.getParameter(gl.MAX_TEXTURE_SIZE)), bendHeight } = {}) {
-  const renderer = createLeafRenderer(gl, leafVat, textures);
+function captureLeaves(gl, assets, leaves, bendHeight,
+  table = createPlantTable(1, gl.getParameter(gl.MAX_TEXTURE_SIZE))) {
+  const data = createPlantData(gl);
+  const renderer = createLeafRenderer(gl, assets, data, { lifted: false });
   try {
-    renderer.setPlants(table);
+    data.setPlants(table);
     const records = new Float32Array(leaves.length * LEAF_FLOATS);
     const limits = { plantCount: 1, variantCount: renderer.variantCount };
     leaves.forEach((leaf, i) => writeLeaf(records, i, leaf, 0, 0, limits));
-    renderer.setLeaves([{ records, leafCount: leaves.length, version: 1 }]);
-    return renderer.capture({ viewProj: new Float32Array(16), time: 0, bendHeight, ...windUniforms(GRASS_WIND) });
+    data.setGroups([{ ...createGroup(), records, leafCount: leaves.length, version: 1 }]);
+    return renderer.capture({
+      viewProj: new Float32Array(16), time: 0, bendHeight, shape: partShape(createGrass(grassDefaults())),
+      ...windUniforms(GRASS_WIND),
+    });
   } finally {
     renderer.dispose();
+    data.dispose();
   }
 }
 
@@ -166,7 +194,8 @@ function bentStemPoint([px, py, h], bendHeight) {
  * @param {import('../render/organ/leaf-layout.mjs').LeafRecord} leaf any leaf; it is put on the upright stem
  * @returns {number} mm of model size; NaN if any is not finite
  */
-function rideDifference(gl, { vat, textures }, leaf) {
+function rideDifference(gl, assets, leaf) {
+  const { vat } = assets;
   const table = createPlantTable(1, gl.getParameter(gl.MAX_TEXTURE_SIZE));
   const { x, y, rotation, mmPerModelMetre, leanX, leanY } = RIDE_PLANT;
   writePlacement(table.data, 0, { x: [x], y: [y], rotation: [rotation], scale: [1], leanX: [leanX], leanY: [leanY],
@@ -179,14 +208,188 @@ function rideDifference(gl, { vat, textures }, leaf) {
   if (!feet.length) throw new Error('the leaf bake has no sheath vertex at s = 0');
   const at = (/** @type {Float32Array} */ data, /** @type {number} */ v) => [...data.subarray(3 * v, 3 * v + 3)];
   const distances = RIDE_BEND_HEIGHTS_M.flatMap((bendHeight) => {
-    const { positions, placed } = captureLeaves(gl, vat, textures, leaves, { table, bendHeight });
+    const { position, placed } = captureLeaves(gl, assets, leaves, bendHeight, table);
     return leaves.flatMap((_, i) => feet.map((foot) => {
       const v = i * vat.vertexCount + foot;
-      const want = bentStemPoint(at(positions, v), bendHeight);
+      const want = bentStemPoint(at(position, v), bendHeight);
       return 1000 * Math.hypot(...at(placed, v).map((value, k) => value - want[k])) / mmPerModelMetre;
     }));
   });
   return maxOf(distances);
+}
+
+/**
+ * What the check of the stock's records gives.
+ * @typedef {object} PartResult
+ * @property {Record<'leaves' | 'stems' | 'flowers', number>} compared how many records were compared
+ * @property {number} wiltingBuds how many of the flowers had lost health before they were open
+ * @property {number} max_mm the largest distance between where the shader and the reader put a point: the foot of an
+ *   organ, the end of a stem piece, the centre of a flower
+ * @property {number} difference the largest one of health, opacity and share of the opening
+ * @property {number} joints how many leaves, pieces and stalks stand on the end of a stem piece, and calyxes on a stalk
+ * @property {number} joint_mm the largest gap between them in the wind
+ * @property {number} sway_mm how far the wind moves the part it moves the most
+ */
+
+/**
+ * Grows plants of the stock and compares, at every end of PART_LIVES, what the shaders make of their records with
+ * readLeafBase, readStem and readFlower. Then lets a strong wind blow and measures the gaps at the joints: what meets
+ * in still air, by the records, must meet.
+ * @param {WebGL2RenderingContext} gl
+ * @param {import('../render/organ/species-look.mjs').SpeciesAssets} assets
+ * @param {import('../engine/species.mjs').Species} species
+ * @returns {PartResult}
+ */
+function checkParts(gl, assets, species) {
+  const shape = partShape(species);
+  const row = createRow(species, { seed: 1, count: PART_PLANTS });
+  const group = createGroup();
+  const table = createPlantTable(PART_PLANTS, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  const data = createPlantData(gl);
+  const renderer = createPlantRenderer(gl, assets, data);
+  const { leaf: leafVertices, flower: flowerVertices, stem: stemVertices } = renderer.vertexCounts;
+  // The rim of the calyx where the stalk ends, without the seam's second vertex.
+  const uv = decodeBlock(assets.flower.vat.blocks.get('uv'));
+  const part = assets.flower.vat.blocks.get('part').raw;
+  const foot = [...part.keys()].filter((v) => part[v] === 0 && uv[2 * v + 1] === 0 && uv[2 * v] < 1);
+  const { kind, s } = Object.fromEntries(['kind', 's'].map((name) => [name, assets.leaf.vat.blocks.get(name).raw]));
+  const leafFoot = [...kind.keys()].filter((v) => kind[v] === KIND_SHEATH && s[v] === 0);
+  const { x: px, y: py, mmPerModelMetre: mm, leanX, leanY } = RIDE_PLANT;
+  /** @type {PartResult} */
+  const result = {
+    compared: { leaves: 0, stems: 0, flowers: 0 }, wiltingBuds: 0, max_mm: 0, difference: 0, joints: 0,
+    joint_mm: 0, sway_mm: 0,
+  };
+  const at = (/** @type {Float32Array} */ values, /** @type {number} */ i) => [...values.subarray(3 * i, 3 * i + 3)];
+  const apart = (/** @type {number[]} */ a, /** @type {number[]} */ b) =>
+    Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const along = (/** @type {number[]} */ base, /** @type {number[]} */ axis, /** @type {number} */ length) =>
+    base.map((value, k) => value + axis[k] * length);
+  // Math.max keeps a NaN, which then fails its tolerance.
+  const raise = (/** @type {'max_mm' | 'difference' | 'joint_mm' | 'sway_mm'} */ key, /** @type {number} */ value) => {
+    result[key] = Math.max(result[key], value);
+  };
+  /** Where the end on which a part at `from` stands is in the wind, or null. Of several ends near it the nearest. */
+  const endAt = (ends, /** @type {number} */ plant, /** @type {number[]} */ from) => {
+    const [nearest] = ends.filter((end) => end.plant === plant)
+      .map((end) => ({ gap: apart(end.still, from), windy: end.windy })).sort((a, b) => a.gap - b.gap);
+    return nearest !== undefined && nearest.gap < MEET_M ? nearest.windy : null;
+  };
+  const place = (/** @type {boolean} */ blows) => {
+    for (let i = 0; i < PART_PLANTS; i++) {
+      writePlacement(table.data, i * PLANT_FLOATS, {
+        x: [px], y: [py], rotation: [i], scale: [1], leanX: [blows ? leanX : 0], leanY: [blows ? leanY : 0],
+        windX: [blows ? 8 : 0], windY: [blows ? 6 : 0],
+      }, 0, mm);
+    }
+  };
+  const poseClock = (/** @type {number} */ plant) =>
+    table.data.subarray(plant * PLANT_FLOATS + PLANT_CLOCK, plant * PLANT_FLOATS + PLANT_CLOCK + 3);
+  const capture = (/** @type {boolean} */ blows) => {
+    place(blows);
+    data.setPlants(table);
+    return renderer.capture(species, {
+      viewProj: new Float32Array(16), time: 1.3, ...windUniforms({ ...GRASS_WIND, enabled: blows }),
+    });
+  };
+
+  try {
+    for (const [seconds, supply] of PART_LIVES) {
+      const steps = Math.round(seconds / STEP_S);
+      for (let k = 0; k < steps; k++) advanceRow(row, species, STEP_S, { supply, autoRestart: false });
+      for (const alpha of PART_ALPHAS) {
+        const start = row.time;
+        row.time += alpha * STEP_S;
+        poseRow(row, species, group, table.data);
+        row.time = start;
+        // The plants seldom have a wilting bud, as their water lasts longer than a flower takes to open: every third
+        // flower is made one, a third open.
+        for (let o = 0; o < group.flowerCount * FLOWER_RECORD_FLOATS; o += 3 * FLOWER_RECORD_FLOATS) {
+          const [clock] = poseClock(group.flowers[o + 15]);
+          group.flowers[o + 3] = clock - shape.openingAge / 3 - 0.45 * shape.wiltAge;
+          group.flowers.set([0.6, 0.5], o + 12);
+        }
+        data.setGroups([group]);
+        const still = capture(false);
+        const windy = capture(true);
+        /** Where stem pieces and stalks end, in still air (m) and in the wind (arena mm). */
+        const ends = [];
+        /** What stands on an end: where in still air (m), where in the wind (arena mm). */
+        const feet = [];
+
+        for (let k = 0; k < group.stemCount; k++) {
+          const plant = group.stems[k * STEM_RECORD_FLOATS + 15];
+          const read = readStem(group.stems, k, poseClock(plant), shape);
+          const v = k * stemVertices;
+          if (read === null) {
+            raise('difference', still.stems.opacity[v]);
+            continue;
+          }
+          const got = { base: at(still.stems.base, v), direction: at(still.stems.direction, v) };
+          raise('max_mm', 1000 * apart(got.base, read.base));
+          const end = along(read.base, read.direction, read.length);
+          raise('max_mm', 1000 * apart(along(got.base, got.direction, still.stems.length[v]), end));
+          raise('difference', Math.abs(still.stems.health[v] - read.health));
+          raise('difference', Math.abs(still.stems.opacity[v] - (1 - read.fade)));
+          const top = v + stemVertices / 2;
+          raise('sway_mm', apart(at(still.stems.placed, top), at(windy.stems.placed, top)));
+          feet.push({ plant, still: read.base, windy: at(windy.stems.placed, v) });
+          ends.push({ plant, still: end, windy: at(windy.stems.placed, top) });
+          result.compared.stems++;
+        }
+        for (let k = 0; k < group.flowerCount; k++) {
+          const plant = group.flowers[k * FLOWER_RECORD_FLOATS + 15];
+          const read = readFlower(group.flowers, k, poseClock(plant), shape);
+          const v = k * flowerVertices;
+          if (read === null) {
+            raise('difference', still.flowers.opacity[v]);
+            continue;
+          }
+          raise('max_mm', 1000 * apart(at(still.flowers.base, v), read.base));
+          raise('max_mm', 1000 * apart(along(at(still.flowers.base, v), at(still.flowers.direction, v),
+            still.flowers.stalk[v]), along(read.base, read.direction, read.stalk)));
+          raise('max_mm', 1000 * Math.abs(still.flowers.radius[v] - read.radius));
+          for (const [got, want] of [[still.flowers.health[v], read.health], [still.flowers.opened[v], read.opened],
+            [still.flowers.opacity[v], 1 - read.fade]]) raise('difference', Math.abs(got - want));
+          const stalk = k * stemVertices;
+          feet.push({ plant, still: read.base, windy: at(windy.stalks.placed, stalk) });
+          // The calyx on its stalk: the middle of its foot.
+          const middle = [0, 1, 2].map((d) =>
+            foot.reduce((sum, i) => sum + windy.flowers.placed[3 * (v + i) + d], 0) / foot.length);
+          raise('joint_mm', apart(middle, at(windy.stalks.placed, stalk + stemVertices / 2)) / (mm / 1000));
+          result.joints++;
+          result.compared.flowers++;
+          result.wiltingBuds += read.health < 0.9 && read.opened > 0 && read.opened < 1;
+        }
+        for (let k = 0; k < group.leafCount; k++) {
+          const plant = group.records[k * LEAF_FLOATS + 19];
+          const base = readLeafBase(group.records, group.lifts, k, poseClock(plant), shape);
+          const v = k * leafVertices;
+          raise('max_mm', 1000 * apart(at(still.leaves.base, v), base));
+          const end = endAt(ends, plant, base);
+          if (end !== null) {
+            // The foot of a leaf is a ring around the stem, which keeps its distance from the stem's end.
+            for (const i of leafFoot) {
+              const ring = apart(at(still.leaves.position, v + i), base);
+              raise('joint_mm', 1000 * Math.abs(apart(at(windy.leaves.placed, v + i), end) / mm - ring));
+            }
+            result.joints++;
+          }
+          result.compared.leaves++;
+        }
+        for (const { plant, still: from, windy: to } of feet) {
+          const end = endAt(ends, plant, from);
+          if (end === null) continue;
+          raise('joint_mm', apart(end, to) / (mm / 1000));
+          result.joints++;
+        }
+      }
+    }
+  } finally {
+    renderer.dispose();
+    data.dispose();
+  }
+  return result;
 }
 
 /**
@@ -269,8 +472,11 @@ function table(groups) {
 }
 
 async function run() {
-  const [assets, clump, frozen] = await Promise.all([
-    loadLeafAssets(new URL('../assets/organs/', import.meta.url)),
+  const organs = new URL('../assets/organs/', import.meta.url);
+  const stock = createStock(stockDefaults());
+  const [{ leaf: assets, bendHeight }, stockAssets, clump, frozen] = await Promise.all([
+    loadSpeciesAssets(organs, createGrass(grassDefaults())),
+    loadSpeciesAssets(organs, stock),
     fetchJson(new URL('organ/clump.json', import.meta.url).href),
     fetchJson(new URL('organ/capture.json', import.meta.url).href),
   ]);
@@ -298,7 +504,7 @@ async function run() {
     return found;
   });
 
-  const capture = captureLeaves(gl, leafVat, assets.textures, leaves);
+  const capture = captureLeaves(gl, assets, leaves, bendHeight);
   const groupOfLeaf = leaves.map((leaf) => groupOf(leaf, leafVat));
   let browningMax = 0;
   let opacityMax = 0;
@@ -315,7 +521,7 @@ async function run() {
       const row = Math.floor(v / columns);
       const column = v % columns;
       const c = column % stride ? null : row * CAPTURE_COLUMNS + column / stride;
-      const got = vec(capture.positions, i * n + v);
+      const got = vec(capture.position, i * n + v);
       if (c === null) {
         if (!got.every(Number.isFinite)) own.position.push(NaN);
       } else {
@@ -329,8 +535,8 @@ async function run() {
         own.extent_m = Math.max(own.extent_m, distance(got, firstBlade));
         if (c !== null && UNENCLOSED.includes(groupOfLeaf[i])) {
           const blade = c - CAPTURE_COLUMNS; // the capture's pivots and axes start at its first blade row
-          own.pivot.push(distance(vec(capture.pivots, i * n + v), vec(truth[i].pivot, blade)));
-          own.axis.push(angleDeg(vec(capture.axes, i * n + v), vec(truth[i].axis, blade)));
+          own.pivot.push(distance(vec(capture.pivot, i * n + v), vec(truth[i].pivot, blade)));
+          own.axis.push(angleDeg(vec(capture.axis, i * n + v), vec(truth[i].axis, blade)));
         }
       }
     }
@@ -340,25 +546,39 @@ async function run() {
 
   const rideMax_mm = rideDifference(gl, assets, leaves[0]);
 
+  const parts = checkParts(gl, stockAssets, stock);
+  const partsOk = Object.values(parts.compared).every((count) => count > 0) && parts.joints > 0 &&
+    parts.wiltingBuds > 0 &&
+    parts.max_mm <= PART_MAX_MM && parts.difference <= PART_TOLERANCE && parts.joint_mm <= JOINT_MAX_MM &&
+    parts.sway_mm > 100 * JOINT_MAX_MM;
+
   const nonFinite = Object.values(groups).filter((g) => g.nonFinite).map((g) => g.nonFinite);
   const ok = !nonFinite.length
     && GROUPS.every((g) => groups[g].leaves > 0 && groups[g].median_m <= MEDIAN_M && groups[g].max_m <= MAX_M)
     && UNENCLOSED.every((g) => groups[g].pivot_median_m <= PIVOT_MEDIAN_M && groups[g].pivot_max_m <= PIVOT_MAX_M
       && groups[g].axis_max_deg <= AXIS_MAX_DEG)
     && groups['fully enclosed'].blade_extent_m <= ZERO_AREA_M
-    && browningMax <= BROWNING_TOLERANCE && opacityMax <= OPACITY_TOLERANCE && rideMax_mm <= RIDE_MAX_MM;
+    && browningMax <= BROWNING_TOLERANCE && opacityMax <= OPACITY_TOLERANCE && rideMax_mm <= RIDE_MAX_MM
+    && partsOk;
   document.getElementById('out').innerHTML = table(groups) +
     `<p>largest browning difference ${browningMax.toExponential(2)} (tolerance ${BROWNING_TOLERANCE})</p>` +
     `<p>largest opacity difference ${opacityMax.toExponential(2)} (tolerance ${OPACITY_TOLERANCE})</p>` +
     `<p>largest distance of a leaf's foot from its bent stem ${rideMax_mm.toExponential(2)} mm ` +
-    `(tolerance ${RIDE_MAX_MM})</p>`;
+    `(tolerance ${RIDE_MAX_MM})</p>` +
+    `<p>stock, ${parts.compared.leaves} leaves, ${parts.compared.stems} stem pieces and ${parts.compared.flowers} ` +
+    `flowers (${parts.wiltingBuds} wilting buds) against the readers of their records: at most ` +
+    `${parts.max_mm.toExponential(2)} mm (tolerance ` +
+    `${PART_MAX_MM}) and ${parts.difference.toExponential(2)} of health, opacity or opening (tolerance ` +
+    `${PART_TOLERANCE})</p>` +
+    `<p>${parts.joints} joints in a wind that moves the plants by up to ${parts.sway_mm.toFixed(0)} mm: open by at ` +
+    `most ${parts.joint_mm.toExponential(2)} mm (tolerance ${JOINT_MAX_MM})</p>`;
   const verdict = /** @type {HTMLElement} */ (document.getElementById('verdict'));
   verdict.textContent = `${ok ? 'PASS' : 'FAIL'} (position in all groups: median <= ${1000 * MEDIAN_M} mm, ` +
     `max <= ${1000 * MAX_M} mm; unenclosed blade pivot median <= ${1000 * PIVOT_MEDIAN_M} mm, ` +
     `max <= ${1000 * PIVOT_MAX_M} mm, axis <= ${AXIS_MAX_DEG} deg; fully enclosed blades have no extent)` +
     (nonFinite.length ? `; non-finite distance at ${nonFinite.join(', ')}` : '');
   verdict.className = ok ? 'pass' : 'fail';
-  window.__organCheck = { ok, groups, browningMax, opacityMax, rideMax_mm };
+  window.__organCheck = { ok, groups, browningMax, opacityMax, rideMax_mm, parts };
 }
 
 run().catch((err) => {

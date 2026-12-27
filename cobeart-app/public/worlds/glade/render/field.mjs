@@ -143,8 +143,8 @@ const createRecords = () => ({
   stems: new Float32Array(0), flowers: new Float32Array(0),
 });
 
-/** @returns {import('./organ/part-layout.mjs').PartGroup} */
-const createGroup = () => ({
+/** @returns {import('./organ/part-layout.mjs').PartGroup} an empty one */
+export const createGroup = () => ({
   ...createRecords(), leafCount: 0, liftCount: 0, stemCount: 0, flowerCount: 0, version: 0,
 });
 
@@ -307,8 +307,13 @@ function dueGroups({ groups: { length: interval }, packedTick }, tick, stale) {
   return Array.from({ length: steps }, (_, k) => dueGroup(tick - k, interval));
 }
 
-/** Makes room in `group` for `count` more records of the kind `key`, by doubling. */
-function reserveRecords(group, key, count) {
+/**
+ * Makes room in `group` for `count` more records of the kind `key`, by doubling.
+ * @param {import('./organ/part-layout.mjs').PartGroup} group changed in place
+ * @param {RecordKey} key
+ * @param {number} count
+ */
+export function reserveRecords(group, key, count) {
   const { floats, count: counted } = RECORD_KINDS[key];
   const needed = (group[counted] + count) * floats;
   if (needed <= group[key].length) return;

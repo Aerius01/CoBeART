@@ -6,7 +6,7 @@
 // (dev/organ-check.html).
 
 import {
-  GLSL_ANGLE_CONSTANTS, GLSL_CHORD_CHANGE, GLSL_DECLINE_BASE, GLSL_IGN, GLSL_LEAF_LOOK, GLSL_LEAF_POSE,
+  GLSL_ANGLE_CONSTANTS, GLSL_CHORD_CHANGE, GLSL_DECLINE_BASE, GLSL_IGN, GLSL_LEAF_LOOK, GLSL_LEAF_POSE, GLSL_LIFT,
   GLSL_ROTATE_ABOUT, GLSL_VAT_FETCH, GLSL_WIND, GLSL_WIND_UNIFORMS,
 } from '../glsl.mjs';
 import { PLANT_TEXELS } from './leaf-layout.mjs';
@@ -17,22 +17,21 @@ export const LEAF_LOCATIONS = Object.freeze({
   s: 1, // float, sheath height fraction or blade free-length fraction
   uv: 2, // vec2
   record0: 3, // instance: the seven vec4s of leaf-layout.mjs, at 3 to 9
+  lift: 10, // instance: the leaf's lift (part-layout.mjs)
 });
 
-/** Texture units of the shaders' samplers. */
+/** Texture units of the shaders' samplers beside the plant table, which is at PLANT_UNIT. */
 export const LEAF_TEXTURE_UNITS = Object.freeze({
   position: 0,
   normal: 1,
   stages: 2,
-  plants: 3,
   leafTextures: 4,
 });
 
-/** Transform feedback varyings of the capture program, interleaved: 14 floats per vertex. */
-export const LEAF_CAPTURE_VARYINGS = Object.freeze([
-  'tf_position', 'tf_pivot', 'tf_axis', 'tf_browning', 'tf_opacity', 'tf_placed',
-]);
-export const LEAF_CAPTURE_FLOATS = 14;
+/** Floats of what the capture program writes per vertex, by its name without `tf_`. */
+export const LEAF_VARYINGS = Object.freeze({
+  position: 3, pivot: 3, axis: 3, browning: 1, opacity: 1, placed: 3, base: 3,
+});
 
 const VERTEX_BODY = /* glsl */ `
 precision highp float;
@@ -50,6 +49,9 @@ layout(location = ${LEAF_LOCATIONS.record0 + 3}) in vec4 i_state; // health befo
 layout(location = ${LEAF_LOCATIONS.record0 + 4}) in vec4 i_encloserA; // full sheath, birth, fade; plant row
 layout(location = ${LEAF_LOCATIONS.record0 + 5}) in vec4 i_encloserB; // full sheath, birth, fade; variant
 layout(location = ${LEAF_LOCATIONS.record0 + 6}) in vec4 i_encloserC; // full sheath, birth, fade
+#ifdef LIFTED
+layout(location = ${LEAF_LOCATIONS.lift}) in vec4 i_lift;
+#endif
 
 uniform sampler2D u_position;        // RGB16F, x vertex, y stage: reference position (m)
 uniform isampler2D u_normal;         // RG16I, x vertex, y stage: oct16 underside normal
@@ -76,6 +78,7 @@ out vec3 tf_axis;
 out float tf_browning;
 out float tf_opacity;
 out vec3 tf_placed;
+out vec3 tf_base;
 #endif
 
 ${GLSL_ANGLE_CONSTANTS}
@@ -84,6 +87,16 @@ ${GLSL_WIND}
 ${GLSL_DECLINE_BASE}
 ${GLSL_LEAF_LOOK}
 ${GLSL_LEAF_POSE}
+#ifdef LIFTED
+${GLSL_LIFT}
+// The height below which the long leaves of a tuft, hanging when withered, settle on the ground instead of going
+// through it. Points stay in the order of their heights, or leaves that lie on each other would flicker.
+const float SETTLES_M = 0.004;
+
+float settled(float z) {
+  return z < SETTLES_M ? SETTLES_M * exp(z / SETTLES_M - 1.0) : z;
+}
+#endif
 ${GLSL_CHORD_CHANGE}
 ${GLSL_VAT_FETCH}
 const vec3 SIDE = vec3(0.0, 1.0, 0.0); // the reference leaf's arch axis
@@ -196,8 +209,18 @@ void main() {
     pivot = rotateAbout(pivot, tiltAxis, tilt);
     axis = rotateAbout(axis, tiltAxis, tilt);
   }
-  posed += i_base.xyz;
-  pivot += i_base.xyz;
+  // A macro, as copying i_base to a variable alone changes how positions round.
+#ifdef LIFTED
+  vec3 lifted = liftedBase(i_base.xyz, i_lift, clock);
+#define BASE lifted
+#else
+#define BASE i_base.xyz
+#endif
+  posed += BASE;
+  pivot += BASE;
+#ifdef LIFTED
+  posed.z = settled(posed.z);
+#endif
 
 #ifdef CAPTURE
   tf_position = posed;
@@ -205,12 +228,13 @@ void main() {
   tf_axis = axis;
   tf_browning = lk.browning;
   tf_opacity = opacity;
+  tf_base = BASE;
 #endif
 
   // The height at which this vertex rides on its plant: that of the leaf's base and, along its sheath, as much as the
   // leaf has above it. That part is cut at the bend height before it shrinks with a wilted leaf.
   float above = min(1.0, (blade ? ownSheath + enclosed : ownSheath * s) / u_bendHeight) * lk.sizeScale;
-  float share = i_base.z / u_bendHeight + above;
+  float share = BASE.z / u_bendHeight + above;
   usePlant(texelFetch(u_plants, cell, 0), texelFetch(u_plants, cell + ivec2(1, 0), 0));
   if (blade) swayBlade(posed, normal, pivot, axis, s, phase, health);
   vec3 world = placePoint(rideAtShare(posed, share));
@@ -228,13 +252,13 @@ void main() {
 `;
 
 /**
- * The vertex shader source; `capture` adds the transform feedback outputs.
- * @param {{capture?: boolean}} [options]
+ * The vertex shader source: `lifted` for leaves whose stem pieces move them, `capture` adds the transform feedback
+ * outputs.
+ * @param {{lifted: boolean, capture: boolean}} options
  * @returns {string}
  */
-export function leafVertexShader({ capture = false } = {}) {
-  return `#version 300 es\n${capture ? '#define CAPTURE\n' : ''}${VERTEX_BODY}`;
-}
+export const leafVertexShader = ({ lifted, capture }) =>
+  `#version 300 es\n${lifted ? '#define LIFTED\n' : ''}${capture ? '#define CAPTURE\n' : ''}${VERTEX_BODY}`;
 
 export const LEAF_FRAGMENT_SHADER = /* glsl */ `#version 300 es
 precision highp float;

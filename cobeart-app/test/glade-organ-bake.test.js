@@ -1,4 +1,5 @@
-// Leaf bake and texture manifest checks, stage lookup and stage texture (public/worlds/glade/render/organ/leaf-bake.mjs).
+// Leaf bake and texture manifest checks, stage lookup and stage texture, and the flower bake's checks
+// (public/worlds/glade/render/organ/leaf-bake.mjs and flower-bake.mjs).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
@@ -123,5 +124,28 @@ test('checkVariants accepts the same list and names both lists otherwise', async
     assert.throws(() => checkVariants(['a', 'b'], textures), (err) =>
       err.message.includes('organs.leaf.variants') && err.message.includes('["a","b"]') &&
       err.message.includes('variants.json') && err.message.includes(JSON.stringify(textures)));
+  }
+});
+
+test('the committed flower bake passes, and a faulty one is named', async () => {
+  const { checkFlowerVat, flowerParams } = await import('../public/worlds/glade/render/organ/flower-bake.mjs');
+  const vat = await bake('stock_flower.vat.glb');
+  checkFlowerVat(vat, 'stock_flower');
+  assert.deepEqual(flowerParams(vat), { openingStages: 20 });
+  const faulty = [
+    [{ species: 'stock_leaf' }, /species is "stock_leaf" version 1, expected 'stock_flower' version 1/],
+    [{ speciesVersion: 2 }, /version 2, expected/],
+    [{ frame: { up: '+Z', unit: 'm' } }, /frame is .*flower radius/],
+    [{ blocks: new Map([...vat.blocks].filter(([name]) => name !== 'part')) }, /block 'part' is missing/],
+    [{ blocks: new Map(vat.blocks).set('uv', { ...vat.blocks.get('uv'), components: 3 }) },
+      /block 'uv' is vertex static 3/],
+    [{ stageTimes: vat.stageTimes.toSpliced(3, 1, 0.16) }, /stage_times are .*expected k \/ 20/],
+    [{ stageTimes: vat.stageTimes.slice(0, -1) }, /and then 2 \(wilted\)/],
+    [{ speciesParams: { ...vat.speciesParams, opening_stages: 0 } }, /opening_stages is 0/],
+    [{ speciesParams: { ...vat.speciesParams, stalk_z: -1 } }, /stalk_z is -1 .* CALYX_DEPTH 0.8/],
+    [{ speciesParams: { ...vat.speciesParams, unfolds: 0.5 } }, /unfolds 0.5, .* UNFOLDS 0.45/],
+  ];
+  for (const [change, message] of faulty) {
+    assert.throws(() => checkFlowerVat({ ...vat, ...change }, 'stock_flower'), message);
   }
 });

@@ -1,9 +1,11 @@
-// Glade WebGL2 renderer (BRIEF.md "Rendering"): the context and the instanced draws of the grass leaves in the top-down
-// view on black, optionally over a blocky view of the ground water; or, alone, a view of the light on the floor.
+// Glade WebGL2 renderer (BRIEF.md "Rendering"): the context and the instanced draws of the plants' organs in the
+// top-down view on black, optionally over a blocky view of the ground water; or, alone, a view of the light on the
+// floor.
 import { COLUMN_MM, groundLight } from '../engine/light.mjs';
 import { createDataTexture, createGpuTimer, linkProgram } from './gl.mjs';
 import { GRASS_WIND, windUniforms } from './wind.mjs';
-import { createLeafRenderer } from './organ/leaf-renderer.mjs';
+import { createPlantData } from './organ/plant-data.mjs';
+import { createPlantRenderer } from './organ/plant-renderer.mjs';
 import { LIGHT_FRAGMENT_SHADER, SCREEN_VERTEX_SHADER, WATER_FRAGMENT_SHADER } from './shaders.mjs';
 import { topDownMatrix } from './view.mjs';
 
@@ -29,11 +31,12 @@ export class GladeWebGL2Error extends Error {
 /**
  * @typedef {object} GladeRenderer
  * @property {(state: import('../sim/state.mjs').GladeState, params: import('../params.mjs').GladeParams,
- *   field: import('./field.mjs').GrassField, time: number, options?: RenderOptions) => void} render draws one
- *   frame; `field` holds the packed plant table and leaf records, `time` (s) drives the sway
+ *   species: import('../engine/species.mjs').Species, field: import('./field.mjs').GrassField, time: number,
+ *   options?: RenderOptions) => void} render draws one frame of plants of `species`; `field` holds the packed plant
+ *   table and records, `time` (s) drives the sway
  * @property {number} maxTextureSize what createGrassField needs
- * @property {() => number | null} gpuMs newest GPU time of the grass draw, null until one is measured, while the grass
- *   is not drawn or without the timer extension
+ * @property {() => number | null} gpuMs newest GPU time of drawing the plants, null until one is measured, while they
+ *   are not drawn or without the timer extension
  * @property {() => void} resize matches the drawing buffer to client size x devicePixelRatio
  * @property {() => void} dispose frees GL resources and listeners
  */
@@ -73,7 +76,7 @@ function uniformLocations(gl, program, names) {
  * Creates the Glade renderer on `canvas`. Throws GladeWebGL2Error when WebGL2 is unavailable.
  * @param {HTMLCanvasElement} canvas
  * @param {import('../params.mjs').Arena} arena bounds in mm, from window.__COBEART_CONFIG__.arena
- * @param {import('./organ/leaf-assets.mjs').LeafAssets} assets the leaf bake and textures
+ * @param {Readonly<Record<string, import('./organ/species-look.mjs').SpeciesAssets>>} assets by name of the species
  * @returns {GladeRenderer}
  */
 export function createRenderer(canvas, arena, assets) {
@@ -120,9 +123,12 @@ export function createRenderer(canvas, arena, assets) {
     }
   }
 
-  const leaves = createLeafRenderer(gl, assets.vat, assets.textures);
+  const data = createPlantData(gl);
+  // All species from the start, so that a change of species does not stall a frame.
+  const plants = Object.fromEntries(Object.entries(assets).map(([name, own]) =>
+    [name, createPlantRenderer(gl, own, data)]));
   const gpuTimer = createGpuTimer(gl);
-  /** @type {import('./gl.mjs').ViewWindUniforms} */
+  /** @type {import('./organ/plant-renderer.mjs').PlantUniforms} */
   const uniforms = {
     viewProj: new Float32Array(16),
     time: 0,
@@ -220,7 +226,7 @@ export function createRenderer(canvas, arena, assets) {
   }
 
   /** @type {GladeRenderer['render']} */
-  function render(state, params, field, time, { view = 'none' } = {}) {
+  function render(state, params, species, field, time, { view = 'none' } = {}) {
     assertLive();
     assertGrid(state.grid);
     assertLightMap(state.light);
@@ -229,7 +235,7 @@ export function createRenderer(canvas, arena, assets) {
 
     if (view === 'light') {
       drawLight(state.light);
-      // Measurements of earlier grass draws still arrive: take and discard them, so none shows up as current.
+      // Measurements of earlier draws still arrive: take and discard them, so none shows up as current.
       gpuTimer?.poll();
       gpuMs = null;
       return;
@@ -241,10 +247,10 @@ export function createRenderer(canvas, arena, assets) {
       uniforms.viewProj = topDownMatrix(arena, 1, zMaxMm);
     }
     uniforms.time = time;
-    leaves.setPlants(field.table);
-    leaves.setLeaves(field.groups);
+    data.setPlants(field.table);
+    data.setGroups(field.groups);
     gpuTimer?.begin();
-    leaves.draw(uniforms);
+    plants[species.name].draw(species, uniforms);
     gpuTimer?.end();
     gpuMs = gpuTimer?.poll() ?? gpuMs;
   }
@@ -253,7 +259,8 @@ export function createRenderer(canvas, arena, assets) {
     if (disposed) return;
     disposed = true;
     canvas.removeEventListener('webglcontextlost', onContextLost);
-    leaves.dispose();
+    for (const plant of Object.values(plants)) plant.dispose();
+    data.dispose();
     gl.deleteProgram(waterProgram);
     gl.deleteProgram(lightProgram);
     gl.deleteVertexArray(screenVao);

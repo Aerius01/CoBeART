@@ -889,35 +889,61 @@ const lonePlant = async (seconds) => {
   return { api, state, plant, step, show };
 };
 
+/** Whether `a` and `b` have as many leaves, stem pieces and flowers, each given as those of a plant. */
+const isSameCount = (a, b) => ['leaves', 'pieces', 'flowers'].every((key) => a[key].length === b[key].length);
+
+/**
+ * Takes health from a third of the plant's living organs as a dry step does, by hand: what a species' values make of a
+ * dry step depends on its tuning, and this test needs the loss in a step of its own, with the plant calm again next.
+ */
+function hurt(plant) {
+  const living = [...plant.leaves, ...plant.pieces, ...plant.flowers].filter(({ death }) => death === null);
+  living.filter((_, k) => k % 3 === 0).forEach((organ) => {
+    organ.prevHealth = organ.health;
+    organ.health -= 0.3;
+  });
+  plant.restless = true;
+  plant.shownClock = plant.clock;
+}
+
 test('a plant that lost health and lives on shows it, in the step after as well and when a step was not packed',
   async () => {
-    const { api, plant, step, show } = await lonePlant(90);
+    const { api, plant, step, show } = await lonePlant(60);
     const packed = api.createGrassField(MAX_TEXTURE);
     const skipping = api.createGrassField(MAX_TEXTURE);
-    const seen = { recovered: 0, skipped: 0, aged: 0 };
-    let restless = plant.restless;
-    let lossPending = false;
-    for (let k = 0; k < 240; k++) {
-      // Now and then a dry step without a reserve takes some health.
-      const dry = k % 24 === 0;
-      if (dry) plant.water = 0;
-      step(dry ? 0 : 1);
-      const want = show(api.createGrassField(MAX_TEXTURE));
-      assertAlike(show(packed), want, `step ${k}`);
-      // After a loss, `skipping` is packed next when the plant is calm again.
-      if (dry) lossPending ||= plant.restless;
-      if (lossPending ? !plant.restless : !dry) {
-        assertAlike(show(skipping), want, `step ${k}, after steps that were not packed`);
-        seen.skipped += lossPending;
-        lossPending = false;
+    const seen = { aged: 0, inStep: 0, after: 0, skipped: 0 };
+    /** What the last packing of `skipping` met: whether the plant was calm, and its organs. */
+    let atPacking = { calm: false, leaves: [], pieces: [], flowers: [] };
+    const organsOf = ({ leaves, pieces, flowers }) =>
+      ({ leaves: [...leaves], pieces: [...pieces], flowers: [...flowers] });
+    let healthy = 0;
+    for (let k = 0; k < 400 && seen.skipped < 5; k++) {
+      const before = { calm: !plant.restless, ...organsOf(plant) };
+      step(1);
+      const isOnlyOlder = before.calm && !plant.restless && isSameCount(before, plant);
+      seen.aged += isOnlyOlder;
+      // Hurts it only where nothing but age changed since `skipping` was packed, in the step before: then the loss
+      // alone tells its records from older ones.
+      healthy = isOnlyOlder ? healthy + 1 : 0;
+      const isHurt = healthy >= 3 && atPacking.calm && isSameCount(atPacking, before);
+      if (isHurt) {
+        hurt(plant);
+        seen.inStep++;
       }
-      const wilted = [...plant.leaves, ...plant.flowers, ...plant.pieces]
-        .some(({ health }) => health > 0 && health < 1);
-      seen.recovered += restless && !plant.restless && wilted;
-      seen.aged += !restless && !plant.restless;
-      restless = plant.restless;
+      assertAlike(show(packed), show(api.createGrassField(MAX_TEXTURE)), `step ${k}, hurt: ${isHurt}`);
+      if (isHurt) {
+        // The step with the loss is not packed into `skipping`; in the next one the plant is calm.
+        step(1);
+        assertAlike(show(packed), show(api.createGrassField(MAX_TEXTURE)), `step ${k}, after the loss`);
+        seen.after++;
+        seen.skipped += !plant.restless && isSameCount(atPacking, plant);
+        healthy = 0;
+      }
+      assertAlike(show(skipping), show(api.createGrassField(MAX_TEXTURE)), `step ${k} of the field that skips`);
+      atPacking = { calm: !plant.restless, ...organsOf(plant) };
     }
-    assert.ok(Object.values(seen).every((n) => n > 0), JSON.stringify(seen));
+    assert.ok(seen.skipped >= 5 && seen.after >= 5 && seen.aged > 10,
+      `the case did not occur: ${JSON.stringify(seen)}`);
   });
 
 test('a plant that takes over the row of an equal one is posed anew', async () => {

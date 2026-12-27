@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GF`. Scope: a first flowering species, Virginia stock, that lives by the economy of the grass and shares the meadow with it. It is the template for flowering species, as the grass is for the others. Decisions are numbered `GF1`, `GF2` and so on.
 
-**Status (2026-12-27):** Phases 1 and 2 merged. Phase 3 under way on `gf-3-look`, from `6e54dc6`.
+**Status (2026-12-27):** Phases 1 and 2 merged. Phase 3 built and reviewed on `gf-3-look`, from `6e54dc6`; its merge waits for the user.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour.
@@ -22,7 +22,7 @@ A plant has one goal: to reproduce. Open flowers meet that need, so energy is wo
 - **Worktree base:** `.claude/settings.local.json` sets `worktree.baseRef: "head"`. An agent's worktree starts from the HEAD of the folder the orchestrator's shell is in.
 - **Ports:** `3000 + 100 * phase + wp`; 3000 is the orchestrator's. Start a hub with `PORT=<port> node server.js` from `cobeart-app/` and stop it by PID.
 - **Worktrees:** run `npm ci` in the worktree's `cobeart-app/` before tests or a hub. `dev/out/` is gitignored.
-- **Browser checks:** use `playwright-core` from the npx cache with headless Chromium and `--use-angle=gl-egl --ignore-gpu-blocklist`. For speed figures set `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` and check that the GPU name is the RTX 4070; the laptop's default is Intel. Screenshots go under the repo's `.playwright-mcp/`. The user judges looks and frame rate in Electron (`npm start`). Target: Chromium only.
+- **Browser checks:** use `playwright-core` from the npx cache with headless Chromium and `--ignore-gpu-blocklist`: `--use-angle=vulkan` for pictures (`gl-egl` drops the colour of whole draws at random on this machine), `--use-angle=gl-egl` for speed. For speed figures set `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` and check that the GPU name is the RTX 4070; the laptop's default is Intel. Screenshots go under the repo's `.playwright-mcp/`. The user judges looks and frame rate in Electron (`npm start`). Target: Chromium only.
 - **Growth fingerprint:** `/home/david-james/Desktop/CoBeART/implementation/glade/flowering_tools/growth.sh <glade folder> <out file>` runs 46 glades, 40 of them with random settings, in 8 processes (16 s). `diff` two out files: equal means equal ground, light, plants, projects and leaf records. It reads named values only, so new engine fields change nothing, unlike `phase3_tools/fingerprint.mjs`, which hashes every key.
 - **Speed today:** a step in the full standing glade takes 3.8 to 3.9 ms on average (`node dev/step-bench.mjs`), and about 228 fps in the app window.
 - **Files no WP edits:** `ROADMAP.md`, `BRIEF.md`, `CLAUDE.md`.
@@ -403,7 +403,10 @@ WPs are written at its start. Contents:
 - **Several species in one pool,** one light map and one ground. The light map has one `extinction` today, taken from the grass values. Drinking, seeds, spacing and drawing take a plant's own species.
 - **The share slider** (GF2), and the panel, presets and `D` dump with values for each species.
 - **To check:** whether one species crowds out the other, over several minutes and shares, in both modes. A share of 0 gives today's grass exactly.
-- **Speed** (GF4), with the mix that costs most.
+- **Speed** (GF4), with the mix that costs most. After Phase 3 the walking stock has the least room: about 5 to 6 ms of simulation and 1.4 to 2 ms of `packDueLeaves` per frame. More room has to come from the simulation step.
+- **What Phase 3 leaves ready:** `SPECIES`, `SPECIES_LOOK`, `partShape`, one plant table with tint, and one renderer per species over shared `PlantData`. **What takes a single species still:** `createPlantRenderer.draw` draws every group, so groups need a split by species; `packDueLeaves`, `writePlantTable` (one fade clock from the leaf's `fade_s`) and `createState` (one `extinction`).
+- **Renames first,** as one mechanical commit: `GrassField` and its functions, `GRASS_WIND` and `packDueLeaves` serve every species (`PlantField` is taken in `wind.mjs`).
+- **Open for the grill:** an opening flower shades more than it is drawn (at 0.45 of the opening the light map has 0.43 of the radius, the bake 0.13; equal from 0.9 on; `flowerPoints` and `stalkEnd` in `engine/blade.mjs`). Correcting it follows GF17 but changes growth, so it needs tuning.
 
 **For the user at the gate:** the mixed meadow in both modes.
 
@@ -459,3 +462,20 @@ Built on `gf-2-life` from `aa395f0`, one commit or more per package, and fixes o
   - Breaking lines one by one found four rules without a test that reading the tests had not.
 - **Fixer models:** two briefs went through Jev, both `judge` (substance 0.00 and 0.08, reach about 0.6). Own choice Sonnet for both, both right the first time. The other fixes: Sonnet for values and speed, Opus for the engine-wide refactor, all without a second round.
 - **For Phase 4:** walking stock is at its speed limit alone. Its cost is spread evenly and 84% of its turns are full decisions, so more speed needs fewer decisions, not cheaper ones; letting plants rest a little more often did not help. The page and the bench each keep a list of species; the world needs one, in `species/`.
+
+### Phase 3: Shapes and drawing (2026-12-27)
+
+Built on `gf-3-look` from `6e54dc6`: 3.1 `76bad31`, 3.2 `e7d47cc`, 3.3 `27d615a`, 3.4 `3205a19`, 3.5 `9a2a365` and `1a36a58`, 3.6 `1dd72bd`; fixes of the reviews `c2fc083`, `8b93a4e`, `bdadb2d`, `b7c43ff`, `b4ea823`. The next phase starts from the head of `main` after the merge.
+
+- **Results:** the world and the plant page draw the stock with real leaves, stems, buds and flowers in wind. The grass is the same bit for bit (`fbcf5280e89a38f9`, 46 runs) and pixel for pixel; 525 JavaScript tests, 243 and 99 Python tests, fitness 0 violations. On the graphics card organs stand within 0.1 mm of the records, joints in wind open by at most 0.15 mm.
+- **The stock with wide leaves** (40 lone plants, standing and walking): 4.4 and 4.2 stems, 17.7 and 17.3 leaves, 14.5 and 13.9 flowers. In a total lack of water of 4 s 37 of 40 standing plants die, before 26.
+- **Speed:** step of the stock 6.3 ms walking and 2.4 standing on average, slowest 5 s 9.5 and 6.5. Full standing meadow (36,000 flowers, 95,000 stem pieces, 49,000 leaves) at 60 fps and about 4 ms GPU on the RTX 4070, measured by the agent of 3.6.
+- **The user's judgement** (2026-12-27, from screenshots of both modes instead of a look in Glade): "The look is good from what I can tell, I'm impressed!"
+- **Modules new:** `species/index.mjs` (the one list); `render/organ/`: `part-layout.mjs` (records and readers), `part-groups.mjs` (groups and appending), `part-glsl.mjs`, `plant-data.mjs`, `plant-renderer.mjs`, `species-look.mjs`, flower and stem renderers; `dev/organ/leaf_bake.py`, `flower_mesh.py` and the stock's bakes.
+- **Reviews:** correctness 1 round without defects, structure (6 of 7 taken, the renames left for Phase 4), optimization (packing about a quarter faster with identical records), final correctness (1 small defect, fixed).
+- **Known and accepted:** a preset switch during a drought can close 1 to 4 of 3,700 wilting flowers in one frame; from above the flowers of a stem form a ring around a dark middle, which comes from the plant's structure; the throat is a plain disc and petals are more alike than in the photo.
+- **Lessons:**
+  - A test that depends on tuned values can pass without reaching its case. Set the case up by hand and count it.
+  - An agent's list of owned files must include the typedefs of what it changes.
+  - Copying a value to a variable in GLSL can change the rounding of positions; compare pictures of the grass after every shader refactor.
+- **Fixer models** (own choice; Jev): coverage fix Sonnet (sonnet, reach 0.09), right but its case still hung on tuning; render refactor Opus (opus, 0.97), engine refactor Sonnet (opus, 0.95), packing Opus (opus, 0.97), stem fading Sonnet (judge, 0.53), all right the first time.

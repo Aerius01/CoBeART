@@ -1,6 +1,7 @@
 // Consumer side of the single-flower bake (../../dev/organ/bake_stock_flower.py): its checks and the parameters the
 // flower shader needs. Pure module: no DOM, no WebGL.
 
+import { checkBlocks } from '../vat.mjs';
 import { CALYX_DEPTH, UNFOLDS } from './part-layout.mjs';
 
 /** @typedef {import('../vat.mjs').Vat} Vat */
@@ -41,15 +42,7 @@ export function checkFlowerVat(vat, species) {
     throw new Error(`flower bake: frame is ${JSON.stringify(vat.frame)}, expected {up: '+Z', unit: 'flower radius'}; ` +
       REBAKE);
   }
-  for (const [name, wanted] of Object.entries(FLOWER_BLOCKS)) {
-    const block = vat.blocks.get(name);
-    if (!block) throw new Error(`flower bake: block '${name}' is missing; ${REBAKE}`);
-    const got = [block.domain, block.timing, block.components, block.storage];
-    if (got.some((value, k) => value !== wanted[k])) {
-      throw new Error(`flower bake: block '${name}' is ${got.join(' ')} (domain timing components storage), expected ` +
-        `${wanted.join(' ')}; ${REBAKE}`);
-    }
-  }
+  checkBlocks(vat, FLOWER_BLOCKS, 'flower bake', REBAKE);
   const { openingStages } = flowerParams(vat);
   const { stageTimes } = vat;
   const isLookedUp = stageTimes.length === openingStages + 2 && stageTimes[openingStages + 1] === WILTED_TIME &&

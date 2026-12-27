@@ -11,7 +11,9 @@ import { LEAF_FLOATS } from './leaf-layout.mjs';
 import {
   LEAF_FRAGMENT_SHADER, LEAF_LOCATIONS, LEAF_TEXTURE_UNITS, LEAF_VARYINGS, leafVertexShader,
 } from './leaf-shader.mjs';
-import { createOrganProgram, createOrganTextures, createVertexArrays } from './organ-program.mjs';
+import {
+  createOrganProgram, createOrganTextures, createVertexArrays, drawGroups, groupDraws,
+} from './organ-program.mjs';
 import { LIFT_FLOATS } from './part-layout.mjs';
 
 /** @typedef {import('../vat.mjs').Vat} Vat */
@@ -118,18 +120,19 @@ export function createLeafRenderer(gl, { vat, textures }, data, { lifted }) {
     vertexAttribute(gl, mesh.s, LEAF_LOCATIONS.s, 'float');
     vertexAttribute(gl, mesh.uv, LEAF_LOCATIONS.uv, 'float', 2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
-  }, ({ leaves, lifts }) => {
-    instanceAttributes(gl, leaves.buffer, LEAF_LOCATIONS.record0, LEAF_FLOATS);
+  }, ({ records, lifts }) => {
+    instanceAttributes(gl, records.buffer, LEAF_LOCATIONS.record0, LEAF_FLOATS);
     if (lifted) instanceAttributes(gl, lifts.buffer, LEAF_LOCATIONS.lift, LIFT_FLOATS);
   });
-  const draws = () => data.groups().map((group, g) => {
-    const { leaves, lifts } = group;
-    if (lifted && lifts.count !== leaves.count) {
-      throw new Error(`leaf renderer: group ${g} has ${lifts.count} lifts for ${leaves.count} leaves; write one per ` +
-        'leaf of a species with stems (poseStepParts)');
-    }
-    return { count: leaves.count, bind: () => vertexArrays.bind(group, g) };
-  });
+  const draws = () => {
+    data.groups().forEach(({ records, lifts }, g) => {
+      if (lifted && lifts.count !== records.count) {
+        throw new Error(`leaf renderer: group ${g} has ${lifts.count} lifts for ${records.count} leaves; write one ` +
+          'per leaf of a species with stems (poseStepParts)');
+      }
+    });
+    return groupDraws(data, 'records', vertexArrays);
+  };
 
   return {
     vertexCount,
@@ -141,12 +144,7 @@ export function createLeafRenderer(gl, { vat, textures }, data, { lifted }) {
       gl.disable(gl.BLEND);
       program.use(d);
       own.bind();
-      for (const { bind, count } of draws()) {
-        if (count === 0) continue;
-        bind();
-        gl.drawElementsInstanced(gl.TRIANGLES, vat.indices.length, gl.UNSIGNED_INT, 0, count);
-      }
-      gl.bindVertexArray(null);
+      drawGroups(gl, draws(), vat.indices.length, gl.UNSIGNED_INT);
     },
 
     capture(d) {

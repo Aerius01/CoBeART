@@ -144,6 +144,32 @@ export function createVertexArrays(gl, bindMesh, bindRecords) {
 }
 
 /**
+ * The draws of an organ whose instances are the records under `key`, one per group.
+ * @param {PlantData} data
+ * @param {import('./part-groups.mjs').RecordKey} key
+ * @param {ReturnType<typeof createVertexArrays>} vertexArrays
+ * @returns {{bind: () => void, count: number}[]}
+ */
+export const groupDraws = (data, key, vertexArrays) => data.groups().map((group, g) =>
+  ({ count: group[key].count, bind: () => vertexArrays.bind(group, g) }));
+
+/**
+ * One instanced draw per entry of `draws` that has instances, with the program in use.
+ * @param {WebGL2RenderingContext} gl
+ * @param {readonly {bind: () => void, count: number}[]} draws
+ * @param {number} indexCount of the mesh of an instance
+ * @param {number} indexType
+ */
+export function drawGroups(gl, draws, indexCount, indexType) {
+  for (const { bind, count } of draws) {
+    if (count === 0) continue;
+    bind();
+    gl.drawElementsInstanced(gl.TRIANGLES, indexCount, indexType, 0, count);
+  }
+  gl.bindVertexArray(null);
+}
+
+/**
  * The textures of an organ, each at its unit.
  * @typedef {object} OrganTextures
  * @property {(unit: number, target: number) => WebGLTexture} create a new one, bound, as createDataTexture makes it

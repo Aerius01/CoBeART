@@ -10,7 +10,7 @@ const { loadEngine, makeFlowering, createBed, feed, seededRandom } = require('./
 const load = async () => ({
   ...await loadEngine(),
   ...await import('../public/worlds/glade/engine/pose-parts.mjs'),
-  ...await import('../public/worlds/glade/render/field.mjs'),
+  ...await import('../public/worlds/glade/render/organ/part-groups.mjs'),
   ...await import('../public/worlds/glade/render/organ/leaf-layout.mjs'),
   ...await import('../public/worlds/glade/render/organ/part-layout.mjs'),
   ...await import('../public/worlds/glade/species/stock.mjs'),

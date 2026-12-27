@@ -33,10 +33,10 @@ import { createGpuTimer } from '../render/gl.mjs';
 import {
   LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writeLeaf, writePlacement,
 } from '../render/organ/leaf-layout.mjs';
+import { createGroup } from '../render/organ/part-groups.mjs';
 import { createPlantData } from '../render/organ/plant-data.mjs';
 import { createPlantRenderer } from '../render/organ/plant-renderer.mjs';
 import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
-import { createGroup } from '../render/field.mjs';
 import { createGrass, grassDefaults } from '../species/grass.mjs';
 import { obliqueMatrix, topDownMatrix } from '../render/view.mjs';
 

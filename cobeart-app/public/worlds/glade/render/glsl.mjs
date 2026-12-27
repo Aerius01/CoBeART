@@ -1,4 +1,5 @@
 // Text chunks inserted into the organ shaders (organ/). Pure module: strings only.
+import { PLANT_TEXELS } from './organ/leaf-layout.mjs';
 import { ELONGATION_AGE } from '../engine/blade.mjs';
 
 /** TAU and the snorm16 divisor of octDecode. */
@@ -197,6 +198,16 @@ uniform float u_flutter;      // rad at full drive
 uniform float u_flutterHz;
 uniform vec2 u_flip;          // wind speeds (m/s) where flipping starts and is complete
 uniform float u_dryWindResponse; // drive factor of a dead leaf (health 0)
+`;
+
+/** The plant table and plantCell(row): the first texel of the plant in table row `row`, given as records hold it. */
+export const GLSL_PLANT_CELL = /* glsl */ `uniform sampler2D u_plants; // RGBA32F, the plant table (organ/leaf-layout.mjs)
+uniform int u_plantsPerRow;
+
+ivec2 plantCell(float row) {
+  int plant = int(row + 0.5);
+  return ivec2((plant % u_plantsPerRow) * ${PLANT_TEXELS}, plant / u_plantsPerRow);
+}
 `;
 
 /**

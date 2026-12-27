@@ -19,6 +19,9 @@ import { LEAF_FLOATS } from '../../engine/pose.mjs';
  */
 export { LEAF_FLOATS };
 
+/** The slots of a leaf record that hold births: its own and those of the three leaves that hold the blade up. */
+export const LEAF_BIRTHS = /** @type {const} */ ([6, 17, 21, 25]);
+
 /**
  * Leaf records drawn in one call, the part of a PartGroup (part-layout.mjs) that every species has.
  * @typedef {object} LeafGroup

@@ -280,6 +280,25 @@ function checkFinite(block, vertexCount, organCount, stageCount) {
 }
 
 /**
+ * Throws an Error naming the block unless `vat` has every block of `wanted` as given there.
+ * @param {Vat} vat
+ * @param {Readonly<Record<string, readonly (string | number)[]>>} wanted by name: [domain, timing, components, storage]
+ * @param {string} label names the bake in errors
+ * @param {string} fix what to do about a faulty one
+ */
+export function checkBlocks(vat, wanted, label, fix) {
+  for (const [name, want] of Object.entries(wanted)) {
+    const block = vat.blocks.get(name);
+    if (!block) throw new Error(`${label}: block '${name}' is missing; ${fix}`);
+    const got = [block.domain, block.timing, block.components, block.storage];
+    if (got.some((value, k) => value !== want[k])) {
+      throw new Error(`${label}: block '${name}' is ${got.join(' ')} (domain timing components storage), expected ` +
+        `${want.join(' ')}; ${fix}`);
+    }
+  }
+}
+
+/**
  * Decodes a block: f16 to floats, oct16 to unit xyz triples, f32 and u32 as stored.
  * @param {VatBlock} block
  * @returns {Float32Array | Uint32Array}

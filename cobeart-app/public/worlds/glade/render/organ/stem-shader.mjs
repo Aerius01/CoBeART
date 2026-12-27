@@ -5,9 +5,10 @@
 // With CAPTURE defined the vertex shader also writes what it read and the placed ends for transform feedback.
 
 import {
-  GLSL_ANGLE_CONSTANTS, GLSL_LIFT, GLSL_ROTATE_ABOUT, GLSL_SMOOTHSTEP, GLSL_TIPPED, GLSL_WIND, GLSL_WIND_UNIFORMS,
+  GLSL_ANGLE_CONSTANTS, GLSL_LIFT, GLSL_PLANT_CELL, GLSL_ROTATE_ABOUT, GLSL_SMOOTHSTEP, GLSL_TIPPED, GLSL_WIND,
+  GLSL_WIND_UNIFORMS,
 } from '../glsl.mjs';
-import { GLSL_FLOWER_STAND, GLSL_PART_RECORD } from './flower-shader.mjs';
+import { GLSL_FLOWER_STAND, GLSL_PART_RECORD } from './part-glsl.mjs';
 
 const SIDES = 4;
 /** The ring at the foot of the tube, then the one at its end. */
@@ -66,6 +67,7 @@ ${GLSL_WIND}
 ${GLSL_SMOOTHSTEP}
 ${GLSL_LIFT}
 ${GLSL_TIPPED}
+${GLSL_PLANT_CELL}
 ${GLSL_PART_RECORD}
 #ifdef STALK
 ${GLSL_FLOWER_STAND}

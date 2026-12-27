@@ -7,9 +7,9 @@
 
 import {
   GLSL_ANGLE_CONSTANTS, GLSL_CHORD_CHANGE, GLSL_DECLINE_BASE, GLSL_IGN, GLSL_LEAF_LOOK, GLSL_LEAF_POSE, GLSL_LIFT,
-  GLSL_ROTATE_ABOUT, GLSL_VAT_FETCH, GLSL_WIND, GLSL_WIND_UNIFORMS,
+  GLSL_PLANT_CELL, GLSL_ROTATE_ABOUT, GLSL_VAT_FETCH, GLSL_WIND, GLSL_WIND_UNIFORMS,
 } from '../glsl.mjs';
-import { PLANT_TEXELS } from './leaf-layout.mjs';
+import { BIRTH_TOLERANCE } from './part-layout.mjs';
 
 /** Attribute locations shared by the shader and the renderer. */
 export const LEAF_LOCATIONS = Object.freeze({
@@ -60,8 +60,6 @@ uniform float u_stageFirst;          // P
 uniform float u_stagesPerP;
 uniform int u_stageLast;
 uniform float u_sheathLength;        // model metres, the reference leaf's full sheath length
-uniform sampler2D u_plants;          // RGBA32F, the plant table (leaf-layout.mjs)
-uniform int u_plantsPerRow;
 
 ${GLSL_WIND_UNIFORMS}
 out vec3 v_normal;
@@ -84,6 +82,7 @@ out vec3 tf_base;
 ${GLSL_ANGLE_CONSTANTS}
 ${GLSL_ROTATE_ABOUT}
 ${GLSL_WIND}
+${GLSL_PLANT_CELL}
 ${GLSL_DECLINE_BASE}
 ${GLSL_LEAF_LOOK}
 ${GLSL_LEAF_POSE}
@@ -101,20 +100,16 @@ ${GLSL_CHORD_CHANGE}
 ${GLSL_VAT_FETCH}
 const vec3 SIDE = vec3(0.0, 1.0, 0.0); // the reference leaf's arch axis
 const vec3 UP = vec3(0.0, 0.0, 1.0);
-// A birth and the clock that reaches it are rounded apart, by far less than this (P).
-const float CLOCK_TOLERANCE = 1e-5;
 
 void main() {
-  // The plant's table entry.
-  int plant = int(i_encloserA.w + 0.5);
-  ivec2 cell = ivec2((plant % u_plantsPerRow) * ${PLANT_TEXELS}, plant / u_plantsPerRow);
+  ivec2 cell = plantCell(i_encloserA.w);
   vec4 poseClock = texelFetch(u_plants, cell + ivec2(2, 0), 0); // clock, alpha, fade clock
   float clock = poseClock.x;
   float alpha = poseClock.y;
   float fadeClock = poseClock.z;
 
   float age = clock - i_shape.z;
-  bool born = age >= -CLOCK_TOLERANCE;
+  bool born = age >= -${BIRTH_TOLERANCE.toExponential()};
   float health = clamp(mix(i_state.x, i_state.y, alpha), 0.0, 1.0);
   float opacity = born ? 1.0 - fadeAt(i_state.z, fadeClock) : 0.0;
 

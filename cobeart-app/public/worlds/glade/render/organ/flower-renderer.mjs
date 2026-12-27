@@ -6,10 +6,12 @@ import { createStaticBuffer, instanceAttributes, vertexAttribute } from '../gl.m
 import { decodeBlock } from '../vat.mjs';
 import { flowerParams } from './flower-bake.mjs';
 import {
-  FLOWER_FRAGMENT_SHADER, FLOWER_LOCATIONS, FLOWER_STAND_UNIFORMS, FLOWER_TEXTURE_UNITS, FLOWER_VARYINGS,
-  PART_RECORD_UNIFORMS, flowerVertexShader,
+  FLOWER_FRAGMENT_SHADER, FLOWER_LOCATIONS, FLOWER_TEXTURE_UNITS, FLOWER_VARYINGS, flowerVertexShader,
 } from './flower-shader.mjs';
-import { createOrganProgram, createOrganTextures, createVertexArrays } from './organ-program.mjs';
+import {
+  createOrganProgram, createOrganTextures, createVertexArrays, drawGroups, groupDraws,
+} from './organ-program.mjs';
+import { FLOWER_STAND_UNIFORMS, PART_RECORD_UNIFORMS, setFlowerStandUniforms } from './part-glsl.mjs';
 import { FLOWER_RECORD_FLOATS } from './part-layout.mjs';
 
 /** @typedef {import('./organ-program.mjs').OrganUniforms} OrganUniforms */
@@ -28,20 +30,6 @@ import { FLOWER_RECORD_FLOATS } from './part-layout.mjs';
  * @property {(uniforms: OrganUniforms) => FlowerCapture} capture
  * @property {() => void} dispose
  */
-
-/**
- * Sets the uniforms of a flower's record and stand on the program in use.
- * @param {WebGL2RenderingContext} gl
- * @param {Record<string, WebGLUniformLocation | null>} u
- * @param {import('./part-layout.mjs').PartShape} shape
- */
-export function setFlowerStandUniforms(gl, u, { radius, openingAge, wiltAge, flowerFadeAge, flowerFadeRate }) {
-  gl.uniform1f(u.fadeRate, flowerFadeRate);
-  gl.uniform1f(u.radius, radius);
-  gl.uniform1f(u.openingAge, openingAge);
-  gl.uniform1f(u.wiltAge, wiltAge);
-  gl.uniform1f(u.flowerFadeAge, flowerFadeAge);
-}
 
 /**
  * @param {WebGL2RenderingContext} gl
@@ -76,6 +64,7 @@ export function createFlowerRenderer(gl, { vat, petal }, data) {
       gl.uniform1i(u.openingStages, openingStages);
     },
     setDraw(u, { shape }) {
+      gl.uniform1f(u.fadeRate, shape.flowerFadeRate);
       setFlowerStandUniforms(gl, u, shape);
       gl.uniform1f(u.colourAge, shape.colourAge);
     },
@@ -91,8 +80,7 @@ export function createFlowerRenderer(gl, { vat, petal }, data) {
     vertexAttribute(gl, mesh.uv, FLOWER_LOCATIONS.uv, 'float', 2);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
   }, ({ flowers }) => instanceAttributes(gl, flowers.buffer, FLOWER_LOCATIONS.record0, FLOWER_RECORD_FLOATS));
-  const draws = () => data.groups().map((group, g) =>
-    ({ count: group.flowers.count, bind: () => vertexArrays.bind(group, g) }));
+  const draws = () => groupDraws(data, 'flowers', vertexArrays);
 
   return {
     vertexCount,
@@ -103,12 +91,7 @@ export function createFlowerRenderer(gl, { vat, petal }, data) {
       gl.disable(gl.BLEND);
       program.use(d);
       own.bind();
-      for (const { bind, count } of draws()) {
-        if (count === 0) continue;
-        bind();
-        gl.drawElementsInstanced(gl.TRIANGLES, vat.indices.length, gl.UNSIGNED_INT, 0, count);
-      }
-      gl.bindVertexArray(null);
+      drawGroups(gl, draws(), vat.indices.length, gl.UNSIGNED_INT);
     },
 
     capture(d) {

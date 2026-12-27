@@ -2,25 +2,16 @@
 // texture and the records of each group (part-layout.mjs) in buffers. It knows no shader and draws nothing.
 
 import { createDataTexture } from '../gl.mjs';
-import { FLOWER_RECORD_FLOATS, LIFT_FLOATS, STEM_RECORD_FLOATS } from './part-layout.mjs';
-import { LEAF_FLOATS } from './leaf-layout.mjs';
+import { RECORD_KINDS } from './part-groups.mjs';
 
 /** The texture unit of the plant table in every organ's program. */
 export const PLANT_UNIT = 3;
 
-/** Per kind of record its floats and where a group holds and counts it. */
-const KINDS = /** @type {const} */ ({
-  leaves: { array: 'records', counted: 'leafCount', floats: LEAF_FLOATS },
-  lifts: { array: 'lifts', counted: 'liftCount', floats: LIFT_FLOATS },
-  stems: { array: 'stems', counted: 'stemCount', floats: STEM_RECORD_FLOATS },
-  flowers: { array: 'flowers', counted: 'flowerCount', floats: FLOWER_RECORD_FLOATS },
-});
-/** @typedef {keyof typeof KINDS} RecordKind */
-
 /**
  * The records of one group on the graphics card. The buffers stay the same objects for good, so a vertex array may
  * point to them.
- * @typedef {Record<RecordKind, {buffer: WebGLBuffer, count: number}> & {version: number}} GroupBuffers
+ * @typedef {Record<import('./part-groups.mjs').RecordKey, {buffer: WebGLBuffer, count: number}> & {version: number}
+ *   } GroupBuffers
  */
 
 /**
@@ -47,13 +38,13 @@ export function createPlantData(gl) {
   let groupCount = 0;
 
   const createUpload = () => /** @type {GroupBuffers} */ ({
-    ...Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, { buffer: gl.createBuffer(), count: 0 }])),
+    ...Object.fromEntries(Object.keys(RECORD_KINDS).map((key) => [key, { buffer: gl.createBuffer(), count: 0 }])),
     version: NaN,
   });
 
   const uploadGroup = (upload, group, g) => {
-    for (const [kind, { array, counted, floats }] of Object.entries(KINDS)) {
-      const records = group[array];
+    for (const [key, { count: counted, floats }] of Object.entries(RECORD_KINDS)) {
+      const records = group[key];
       const count = group[counted];
       if (!Number.isInteger(count) || count < 0 || count * floats > records.length) {
         throw new Error(`plant data: ${counted} ${count} of group ${g} does not fit ${records.length} floats; pass ` +
@@ -61,10 +52,10 @@ export function createPlantData(gl) {
       }
       // To bufferData a length of 0 means up to the end of the array.
       if (count > 0) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, upload[kind].buffer);
+        gl.bindBuffer(gl.ARRAY_BUFFER, upload[key].buffer);
         gl.bufferData(gl.ARRAY_BUFFER, records, gl.DYNAMIC_DRAW, 0, count * floats);
       }
-      upload[kind].count = count;
+      upload[key].count = count;
     }
     upload.version = group.version;
   };
@@ -104,7 +95,7 @@ export function createPlantData(gl) {
 
     dispose() {
       gl.deleteTexture(texture);
-      for (const upload of uploads) for (const kind of Object.keys(KINDS)) gl.deleteBuffer(upload[kind].buffer);
+      for (const upload of uploads) for (const key of Object.keys(RECORD_KINDS)) gl.deleteBuffer(upload[key].buffer);
     },
   };
 }

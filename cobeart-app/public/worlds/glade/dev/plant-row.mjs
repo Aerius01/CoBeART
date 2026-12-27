@@ -5,10 +5,9 @@
 import { addCanopy, createLightMap, createOwnIndex } from '../engine/light.mjs';
 import { demand } from '../engine/needs.mjs';
 import { createPlant, leafCount, livingSize, plantString, stepPlant } from '../engine/plant.mjs';
-import { poseLeaves, writePoseClock } from '../engine/pose.mjs';
-import { poseStepParts } from '../engine/pose-parts.mjs';
-import { reserveRecords } from '../render/field.mjs';
+import { writePoseClock } from '../engine/pose.mjs';
 import { PLANT_CLOCK, PLANT_FLOATS } from '../render/organ/leaf-layout.mjs';
+import { appendPlant, emptyGroup } from '../render/organ/part-groups.mjs';
 import { PLANT_TINT, plantTint } from '../render/organ/part-layout.mjs';
 import { openProjects } from '../engine/projects.mjs';
 import { nextFlower } from '../engine/reproduction.mjs';
@@ -209,22 +208,10 @@ export const alphaOf = (row, entry) => Math.min(1, Math.max(0, stepsAt(row, entr
  * @param {Float32Array} table the data of the plant table
  */
 export function poseRow(row, species, group, table) {
-  group.leafCount = 0;
-  group.liftCount = 0;
-  group.stemCount = 0;
-  group.flowerCount = 0;
+  emptyGroup(group);
   row.plants.forEach((entry, i) => {
     const { plant } = entry;
-    const lifts = species.organs.stem === undefined ? 0 : leafCount(plant);
-    reserveRecords(group, 'records', leafCount(plant));
-    reserveRecords(group, 'lifts', lifts);
-    reserveRecords(group, 'stems', plant.pieces.length);
-    reserveRecords(group, 'flowers', plant.flowers.length);
-    poseStepParts(plant, species, i, group);
-    group.leafCount = poseLeaves(plant, species, i, group.records, group.leafCount);
-    group.liftCount += lifts;
-    group.stemCount += plant.pieces.length;
-    group.flowerCount += plant.flowers.length;
+    appendPlant(group, plant, species, i);
     writePoseClock(plant.clock - plant.shownClock, plant.lastClock, plant.lastDt / species.organs.leaf.fade_s,
       alphaOf(row, entry), table, i * PLANT_FLOATS + PLANT_CLOCK);
     table[i * PLANT_FLOATS + PLANT_TINT] = plantTint(entry.seed);

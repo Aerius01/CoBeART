@@ -1,16 +1,15 @@
 // Per-plant wind state, plant table and the records of leaves, stem pieces and flowers of the live plants (BRIEF.md
 // "Rendering"). Pure module: no DOM or WebGL, so node --test can import it. The functions that take a field mutate only
 // that field.
-import { leafCount } from '../engine/plant.mjs';
-import { poseLeaves, writePoseClock } from '../engine/pose.mjs';
-import { poseStepParts } from '../engine/pose-parts.mjs';
+import { writePoseClock } from '../engine/pose.mjs';
 import { dueGroup, engineInterval } from '../sim/plants.mjs';
 import {
   LEAF_FLOATS, PLANT_CLOCK, PLANT_FLOATS, createPlantTable, leafTop, writePlacement,
 } from './organ/leaf-layout.mjs';
 import {
-  FLOWER_RECORD_FLOATS, LIFT_FLOATS, PLANT_TINT, STEM_RECORD_FLOATS, plantTint,
-} from './organ/part-layout.mjs';
+  RECORD_KINDS, appendPlant, createGroup, createRecords, emptyGroup, hasParts, liftsOf, reserveRecords,
+} from './organ/part-groups.mjs';
+import { PLANT_TINT, plantTint } from './organ/part-layout.mjs';
 import { GRASS_WIND, moveGusts, mulberry32, settlePlants, stepPlants } from './wind.mjs';
 
 /** Longest wind step in s, so a stalled frame cannot throw the springs. */
@@ -25,7 +24,6 @@ export const WIND_FADE_S = 1;
 const WIND_GAIN_EPSILON = 1e-9;
 
 const INITIAL_CAPACITY = 1024;
-const INITIAL_GROUP_CAPACITY = 512;
 /** The depth range is rounded up to this step in mm, so that the view matrix changes rarely. */
 const HEIGHT_STEP_MM = 100;
 const FREQ_MIN = 0.85;
@@ -69,7 +67,7 @@ const MM_PER_M = 1000;
  *   freeRows: number[],
  *   table: import('./organ/leaf-layout.mjs').PlantTable,
  *   groups: import('./organ/part-layout.mjs').PartGroup[],
- *   spare: Record<RecordKey, Float32Array>,
+ *   spare: Record<import('./organ/part-groups.mjs').RecordKey, Float32Array>,
  *   version: number,
  *   packedTick: number,
  *   packedSpecies: import('../engine/species.mjs').Species | null,
@@ -125,28 +123,6 @@ function allocate(capacity, maxTextureSize) {
     table: { ...createPlantTable(capacity, maxTextureSize), used: 0 },
   };
 }
-
-/** The arrays of a group with their floats per record, where it counts them and the slots that hold births. */
-const RECORD_KINDS = /** @type {const} */ ({
-  records: { floats: LEAF_FLOATS, count: 'leafCount', births: [6, 17, 21, 25] },
-  lifts: { floats: LIFT_FLOATS, count: 'liftCount', births: [3] },
-  stems: { floats: STEM_RECORD_FLOATS, count: 'stemCount', births: [3, 7] },
-  flowers: { floats: FLOWER_RECORD_FLOATS, count: 'flowerCount', births: [3, 7] },
-});
-/** @typedef {keyof typeof RECORD_KINDS} RecordKey */
-/** Those only a species with stem pieces or flowers has. */
-const PART_KEYS = /** @type {const} */ (['lifts', 'stems', 'flowers']);
-
-/** The arrays of a group that has no records yet. Those of parts get room with the first one. */
-const createRecords = () => ({
-  records: new Float32Array(INITIAL_GROUP_CAPACITY * LEAF_FLOATS), lifts: new Float32Array(0),
-  stems: new Float32Array(0), flowers: new Float32Array(0),
-});
-
-/** @returns {import('./organ/part-layout.mjs').PartGroup} an empty one */
-export const createGroup = () => ({
-  ...createRecords(), leafCount: 0, liftCount: 0, stemCount: 0, flowerCount: 0, version: 0,
-});
 
 /**
  * An empty field with the wind not yet blowing.
@@ -307,23 +283,6 @@ function dueGroups({ groups: { length: interval }, packedTick }, tick, stale) {
   return Array.from({ length: steps }, (_, k) => dueGroup(tick - k, interval));
 }
 
-/**
- * Makes room in `group` for `count` more records of the kind `key`, by doubling.
- * @param {import('./organ/part-layout.mjs').PartGroup} group changed in place
- * @param {RecordKey} key
- * @param {number} count
- */
-export function reserveRecords(group, key, count) {
-  const { floats, count: counted } = RECORD_KINDS[key];
-  const needed = (group[counted] + count) * floats;
-  if (needed <= group[key].length) return;
-  let length = group[key].length || INITIAL_GROUP_CAPACITY * floats;
-  while (length < needed) length *= 2;
-  const records = new Float32Array(length);
-  records.set(group[key]);
-  group[key] = records;
-}
-
 /** How far above its base the records `first` to `end` reach, in model metres. */
 function highestTop(records, first, end, reference) {
   let top = 0;
@@ -334,44 +293,28 @@ function highestTop(records, first, end, reference) {
 }
 
 /**
- * Appends the parts of the plant in table row `row` to its group, posed anew, and how its leaves move.
- * @returns {number} how far above its base they reach, model metres
- */
-function appendPosedParts(shown, group, row, plant, species) {
-  const lifts = species.organs.stem === undefined ? 0 : leafCount(plant);
-  reserveRecords(group, 'lifts', lifts);
-  reserveRecords(group, 'stems', plant.pieces.length);
-  reserveRecords(group, 'flowers', plant.flowers.length);
-  const top = poseStepParts(plant, species, row, group);
-  shown.firstStem[row] = group.stemCount;
-  shown.stemCount[row] = plant.pieces.length;
-  shown.firstFlower[row] = group.flowerCount;
-  shown.flowerCount[row] = plant.flowers.length;
-  shown.grownAt[row] = lastGrownAt(plant, species);
-  group.liftCount += lifts;
-  group.stemCount += plant.pieces.length;
-  group.flowerCount += plant.flowers.length;
-  return top;
-}
-
-/**
- * Appends the leaf records of the plant in table row `row` to its group, posed anew.
+ * Appends the records of the plant in table row `row` to its group, posed anew.
  * @param {ShownPlants} shown changed in place
  * @param {import('./organ/part-layout.mjs').PartGroup} group changed in place
  * @param {number} row
  * @param {import('../engine/plant.mjs').Plant} plant
  * @param {import('../engine/species.mjs').Species} species
- * @param {number} partTop how far above its base its stem pieces and flowers reach, model metres
+ * @param {boolean} withParts whether the species has stem pieces or flowers
  */
-function appendPosedLeaves(shown, group, row, plant, species, partTop) {
-  const first = group.leafCount;
-  reserveRecords(group, 'records', leafCount(plant));
-  const end = poseLeaves(plant, species, row, group.records, first);
+function appendPosed(shown, group, row, plant, species, withParts) {
+  const { leafCount: first, stemCount: firstStem, flowerCount: firstFlower } = group;
+  const partTop = appendPlant(group, plant, species, row);
   shown.first[row] = first;
-  shown.count[row] = end - first;
+  shown.count[row] = group.leafCount - first;
   shown.shownClock[row] = plant.shownClock;
-  shown.top[row] = Math.max(partTop, highestTop(group.records, first, end, species.organs.leaf.reference));
-  group.leafCount = end;
+  shown.top[row] =
+    Math.max(partTop, highestTop(group.records, first, group.leafCount, species.organs.leaf.reference));
+  if (!withParts) return;
+  shown.firstStem[row] = firstStem;
+  shown.stemCount[row] = group.stemCount - firstStem;
+  shown.firstFlower[row] = firstFlower;
+  shown.flowerCount[row] = group.flowerCount - firstFlower;
+  shown.grownAt[row] = lastGrownAt(plant, species);
 }
 
 /**
@@ -436,7 +379,7 @@ function appendAged(shown, group, row, old, plant, species) {
   shown.shownClock[row] = plant.shownClock;
   const count = shown.count[row];
   ageRecords(group, 'records', shown.first[row], count, ago);
-  if (species.organs.stem !== undefined) ageRecords(group, 'lifts', shown.first[row], count, ago);
+  ageRecords(group, 'lifts', shown.first[row], liftsOf(species, count), ago);
   ageRecords(group, 'stems', shown.firstStem[row], shown.stemCount[row], ago);
   ageRecords(group, 'flowers', shown.firstFlower[row], shown.flowerCount[row], ago);
 }
@@ -446,14 +389,14 @@ function appendKept(shown, group, row, old, species, withParts) {
   const first = shown.first[row];
   shown.first[row] = appendCopy(group, 'records', old, first, shown.count[row]);
   if (!withParts) return;
-  if (species.organs.stem !== undefined) appendCopy(group, 'lifts', old, first, shown.count[row]);
+  appendCopy(group, 'lifts', old, first, liftsOf(species, shown.count[row]));
   shown.firstStem[row] = appendCopy(group, 'stems', old, shown.firstStem[row], shown.stemCount[row]);
   shown.firstFlower[row] = appendCopy(group, 'flowers', old, shown.firstFlower[row], shown.flowerCount[row]);
 }
 
-/** Exchanges the arrays of `group` under `keys` with the spare ones, in place. */
-function swapRecords(group, spare, keys) {
-  for (const key of keys) {
+/** Exchanges the arrays of `group` with the spare ones, in place. */
+function swapRecords(group, spare) {
+  for (const key of Object.keys(RECORD_KINDS)) {
     const old = group[key];
     group[key] = spare[key];
     spare[key] = old;
@@ -473,15 +416,10 @@ function swapRecords(group, spare, keys) {
 function packGroup(field, g, plants, species, stale) {
   const { count, id, row, shown, groups, spare } = field;
   const group = groups[g];
-  const { stem, flower } = species.organs;
-  const withParts = stem !== undefined || flower !== undefined;
+  const withParts = hasParts(species);
   // From here on `spare` holds the former records.
-  swapRecords(group, spare, ['records']);
-  if (withParts) swapRecords(group, spare, PART_KEYS);
-  group.leafCount = 0;
-  group.liftCount = 0;
-  group.stemCount = 0;
-  group.flowerCount = 0;
+  swapRecords(group, spare);
+  emptyGroup(group);
   group.version = field.version;
   for (let i = 0; i < count; i++) {
     if (id[i] % groups.length !== g) continue;
@@ -493,8 +431,7 @@ function packGroup(field, g, plants, species, stale) {
     } else if (withParts && !stale && onlyAged(shown, r, plant)) {
       appendAged(shown, group, r, spare, plant, species);
     } else {
-      const partTop = withParts ? appendPosedParts(shown, group, r, plant, species) : 0;
-      appendPosedLeaves(shown, group, r, plant, species, partTop);
+      appendPosed(shown, group, r, plant, species, withParts);
     }
     if (withParts) {
       shown.calm[r] = plant.restless ? 0 : 1;

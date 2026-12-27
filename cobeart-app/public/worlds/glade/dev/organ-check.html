@@ -37,12 +37,12 @@
 // air; and in a strong wind the parts must stay joined. Sets window.__organCheck = {ok, groups, browningMax,
 // opacityMax, rideMax_mm, parts} (or {ok: false, error}).
 import { decodeBlock } from '../render/vat.mjs';
-import { createGroup } from '../render/field.mjs';
 import { leafStagePair, stageLookup } from '../render/organ/leaf-bake.mjs';
 import {
   LEAF_FLOATS, PLANT_CLOCK, PLANT_FLOATS, createPlantTable, writeLeaf, writePlacement,
 } from '../render/organ/leaf-layout.mjs';
 import { createLeafRenderer } from '../render/organ/leaf-renderer.mjs';
+import { createGroup } from '../render/organ/part-groups.mjs';
 import {
   FLOWER_RECORD_FLOATS, STEM_RECORD_FLOATS, partShape, readFlower, readLeafBase, readStem,
 } from '../render/organ/part-layout.mjs';

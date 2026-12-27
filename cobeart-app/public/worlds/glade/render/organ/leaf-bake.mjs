@@ -1,5 +1,6 @@
 // Consumer side of the single-leaf bake and its textures: the checks, the parameters the leaf shader needs, the
 // stage lookup and the stage texture. Pure module: no DOM, no WebGL, testable in node.
+import { checkBlocks } from '../vat.mjs';
 
 /** @typedef {import('../vat.mjs').Vat} Vat */
 /** @typedef {import('../vat.mjs').VatBlock} VatBlock */
@@ -49,16 +50,7 @@ export function checkLeafVat(vat, species) {
   if (vat.organCount !== 1) {
     throw new Error(`leaf bake: organ_count is ${vat.organCount}, expected 1 (one leaf); ${REBAKE}`);
   }
-  for (const [name, [domain, timing, components, storage]] of Object.entries(LEAF_BLOCKS)) {
-    const block = vat.blocks.get(name);
-    if (!block) throw new Error(`leaf bake: block '${name}' is missing; ${REBAKE}`);
-    const got = [block.domain, block.timing, block.components, block.storage];
-    const want = [domain, timing, components, storage];
-    if (got.some((value, k) => value !== want[k])) {
-      throw new Error(`leaf bake: block '${name}' is ${got.join(' ')} (domain timing components storage), expected ` +
-        `${want.join(' ')}; ${REBAKE}`);
-    }
-  }
+  checkBlocks(vat, LEAF_BLOCKS, 'leaf bake', REBAKE);
 }
 
 /**

@@ -12,7 +12,7 @@ const load = async () => ({
   ...await import('../public/worlds/glade/engine/seeds.mjs'),
   ...await import('../public/worlds/glade/engine/string.mjs'),
   ...await import('../public/worlds/glade/engine/light.mjs'),
-  ...await import('../public/worlds/glade/render/field.mjs'),
+  ...await import('../public/worlds/glade/render/organ/part-groups.mjs'),
   ...await import('../public/worlds/glade/species/grass.mjs'),
   ...await import('../public/worlds/glade/dev/plant-row.mjs'),
   ...await import('../public/worlds/glade/dev/plant-view.mjs'),

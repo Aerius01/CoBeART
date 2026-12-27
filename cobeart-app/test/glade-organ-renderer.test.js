@@ -48,7 +48,7 @@ async function createRecorded(calls) {
   const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
   const { createPlantData } = await import('../public/worlds/glade/render/organ/plant-data.mjs');
   const { createPlantRenderer } = await import('../public/worlds/glade/render/organ/plant-renderer.mjs');
-  const { createGroup } = await import('../public/worlds/glade/render/field.mjs');
+  const { createGroup } = await import('../public/worlds/glade/render/organ/part-groups.mjs');
   const gl = fakeGl(calls);
   const data = createPlantData(gl);
   data.setPlants({ width: 6, rows: 1, used: 1, plantsPerRow: 2, data: new Float32Array(24) });

@@ -6,6 +6,7 @@
 // variant, angle offset, sheath offset.
 
 const { smoothstep, standsOf } = require('./glade-engine-lives.js');
+const { BIRTH_TOLERANCE } = require('../../public/worlds/glade/render/organ/part-layout.mjs');
 
 const RECORD_FLOATS = 28;
 const POSED_FLOATS = 16;
@@ -14,9 +15,7 @@ const HALF_PI = Math.PI / 2;
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const mix = (a, b, t) => a * (1 - t) + b * t;
 
-/** The shader's CLOCK_TOLERANCE, P. */
-const BIRTH_TOLERANCE = 1e-5;
-/** The reference leaf of the bake, whose full sheath is the shader's u_stemHeight. */
+/** The reference leaf of the bake, whose full sheath is the shader's u_sheathLength. */
 const SHEATH_M = Math.fround(0.08);
 const ELONGATION_AGE = 2;
 

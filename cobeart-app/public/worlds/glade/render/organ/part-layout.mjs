@@ -74,6 +74,9 @@ export const UNFOLDS = 0.45;
  */
 export const FLOWER_RECORD_FLOATS = STEP_FLOWER_FLOATS;
 
+/** The slots of the record of a stem piece or flower that hold births: its own and that in its lift. */
+export const PART_BIRTHS = /** @type {const} */ ([3, 7]);
+
 /**
  * The lift of a leaf, one vec4 in an array beside the leaf records, record by record: that of the base in slots 0 to 2
  * of its leaf record (leaf-layout.mjs), all 0 for a leaf that does not move. A group whose `liftCount` is 0 has none,
@@ -82,7 +85,10 @@ export const FLOWER_RECORD_FLOATS = STEP_FLOWER_FLOATS;
  */
 export { LIFT_FLOATS };
 
-/** Phyllochrons by which a clock may fall short of a birth it reaches, as both are rounded; as in leaf-shader.mjs. */
+/** The slot of a leaf's lift that holds a birth. */
+export const LIFT_BIRTHS = /** @type {const} */ ([3]);
+
+/** Phyllochrons by which a clock may fall short of a birth it reaches, as both are rounded. */
 export const BIRTH_TOLERANCE = 1e-5;
 
 /**

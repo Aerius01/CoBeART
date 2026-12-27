@@ -527,3 +527,30 @@ test('the energy of blind seeds that find no room is in the books of the step', 
   }
   assert.ok(blind > 20, `${blind} blind seeds`);
 });
+
+test('a seed that no longer pays for a seedling of its species is lost with its energy', async () => {
+  const sim = await loadSim();
+  const { createStock, stockDefaults } = await import('../public/worlds/glade/species/stock.mjs');
+  const cheap = { ...stockDefaults(), seed_store: 0, seed_range_mm: 300 };
+  const params = { ...await presetWith('standing', { min_spacing_mm: 0, lambda_max: 1 }), species: 'stock' };
+  const [small, large] = [createStock(cheap), createStock({ ...cheap, leaf_mm: 200 })];
+  const { state, scratch } = sim.resetState(params, square(1000));
+  sim.appendPlant(state, small, 0, 0, 100);
+  const parent = state.plants.plant[0];
+  // The plant grows and pays a seed at the small size; nothing is sown meanwhile.
+  for (let k = 0; k < 60 * 60 && !sim.hasRipeSeed(parent); k++) {
+    state.grid.density.fill(params.water_cap);
+    sim.feed(state, params, small, scratch.plants);
+  }
+  assert.ok(sim.hasRipeSeed(parent), 'no ripe seed within 60 s');
+  const paid = sim.paidForSeed(parent);
+  assert.ok(paid < large.seedling.leaf_area + 1, `${paid} paid, ${large.seedling.leaf_area} of leaf now`);
+  // One turn in every step, so the parent is due.
+  params.dt = EVERY_STEP;
+  const books = follow(sim, state);
+  const stats = sim.step(state, null, params, large, scratch);
+  books.check(stats, 'the step');
+  assert.equal(stats.sown, 0);
+  assert.ok(stats.energyLost >= paid - 1e-9, `${stats.energyLost} lost, ${paid} paid`);
+  assert.ok(!sim.hasRipeSeed(parent));
+});

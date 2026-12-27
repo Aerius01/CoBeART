@@ -1,9 +1,9 @@
 // Glade world wiring (BRIEF.md "Runtime"): frame messages, the fixed-step loop, rendering, the panel and keys.
 // Simulation and rendering live in sim/ and render/; this file only connects them.
-import { PRESETS, defaultParams, switchedParams, validateParams } from './params.mjs';
+import { PARAMS, PRESETS, defaultParams, switchedParams, validateParams } from './params.mjs';
 import { engineIntervalS } from './sim/plants.mjs';
 import { resetState, resolveFoot, step } from './sim/step.mjs';
-import { createGrass } from './species/grass.mjs';
+import { SPECIES } from './species/index.mjs';
 import {
   WIND_MAX_DT_S, clearGrassField, createGrassField, packDueLeaves, stepGrassWind, syncGrassField,
   writePlantTable,
@@ -30,6 +30,9 @@ function showError(err) {
   box.textContent = String(/** @type {Error} */ (err)?.stack ?? err);
 }
 
+/** @param {Readonly<import('./params.mjs').GladeParams>} params @returns the chosen species, built from its values */
+const chosenSpecies = (params) => SPECIES[params.species].create(params[params.species]);
+
 /** @param {EventTarget | null} target */
 const isFormField = (target) => target instanceof Element && target.closest('input, select, textarea') !== null;
 
@@ -39,7 +42,7 @@ async function start() {
 
   /** @type {Readonly<import('./params.mjs').GladeParams>} */
   let params = defaultParams();
-  let species = createGrass(params.grass);
+  let species = chosenSpecies(params);
   let sim = resetState(params, arena);
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
   const assets = await loadLeafAssets(new URL(ASSETS_PATH, import.meta.url));
@@ -64,12 +67,13 @@ async function start() {
   let lastWarnMs = -Infinity;
 
   /**
-   * Makes `nextParams` the live params; the species is rebuilt when its values change, and every living plant goes on
-   * with it.
+   * Makes `nextParams` the live params; the species is rebuilt when the choice or the chosen species' values change,
+   * and every living plant goes on with it.
    * @param {Readonly<import('./params.mjs').GladeParams>} nextParams
    */
   const commit = (nextParams) => {
-    if (nextParams.grass !== params.grass) species = createGrass(nextParams.grass);
+    const isSame = nextParams.species === params.species && nextParams[nextParams.species] === params[params.species];
+    if (!isSame) species = chosenSpecies(nextParams);
     params = nextParams;
   };
 
@@ -112,7 +116,7 @@ async function start() {
     onPreset: (name) => switchPreset(name),
     getParams: () => params,
     apply(next, key) {
-      if (key === 'h') {
+      if (PARAMS.find((spec) => spec.key === key)?.kind === 'structural') {
         commitReset(next);
         return;
       }
@@ -244,6 +248,7 @@ async function start() {
   window.__glade = {
     get params() { return params; },
     get state() { return sim.state; },
+    get species() { return species; },
     get view() { return view; },
     get wind() { return wind; },
     get field() { return field; },

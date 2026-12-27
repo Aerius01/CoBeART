@@ -2,7 +2,7 @@
 // Pure module: no DOM, window or WebGL, so node --test can import it.
 // sim/field.mjs must import only types from this module, or the two form an ES module cycle.
 import { K_MAX, substeps } from './sim/field.mjs';
-import { GRASS_RATES, createGrass, grassDefaults } from './species/grass.mjs';
+import { SPECIES } from './species/index.mjs';
 
 /**
  * Contract roles, a literal copy of contract/frame.schema.json $defs/role (the browser cannot read the contract).
@@ -22,12 +22,14 @@ export const ROLES = Object.freeze([
  * }} ParamSpec
  * @typedef {'left_hand' | 'right_hand' | 'head' | 'chest_front' | 'chest_back' | 'left_foot' | 'right_foot' | 'stick'} Role
  * @typedef {{
- *   foot_role: Role, h: number, R: number, water_input: number, foot_timeout_ms: number, water_cap: number,
+ *   species: import('./species/index.mjs').SpeciesName, foot_role: Role, h: number, R: number, water_input: number,
+ *   foot_timeout_ms: number, water_cap: number,
  *   ground_half_life_s: number, D: number, D_spill: number, water_spawn_min: number, lambda_max: number,
  *   min_spacing_mm: number, plant_scale: number, size_jitter: number, wind_speed_mps: number,
  *   wind_direction_deg: number, gust_mps: number, dt: number, max_steps_per_frame: number, seed: number,
- *   grass: Readonly<import('./species/grass.mjs').GrassValues>
- * }} GladeParams  one value per PARAMS entry, keyed by `key`, plus the values of the grass species
+ *   grass: Readonly<import('./species/grass.mjs').GrassValues>,
+ *   stock: Readonly<import('./species/stock.mjs').StockValues>
+ * }} GladeParams  one value per PARAMS entry, keyed by `key`, plus the values of every species, keyed by its name
  * @typedef {{ x: readonly number[], y: readonly number[], z: readonly number[] }} Arena  arena bounds in mm
  */
 
@@ -37,8 +39,13 @@ export const MAX_CELL_SUBSTEPS = 2_000_000;
 /** @type {(spec: ParamSpec) => Readonly<ParamSpec>} */
 const param = (spec) => Object.freeze(spec);
 
-/** One entry per parameter in the BRIEF.md table, in table order. */
+const SPECIES_NAMES = /** @type {readonly import('./species/index.mjs').SpeciesName[]} */ (
+  Object.freeze(Object.keys(SPECIES)));
+
+/** One entry per parameter in the BRIEF.md table, in table order, after the species (the panel lists them so). */
 export const PARAMS = Object.freeze([
+  param({ key: 'species', type: 'enum', default: 'grass', min: null, max: null, step: null, unit: '',
+    kind: 'structural', options: SPECIES_NAMES, description: 'species of the whole meadow' }),
   param({ key: 'foot_role', type: 'enum', default: 'right_hand', min: null, max: null, step: null, unit: '',
     kind: 'live', options: ROLES,
     description: 'tracked body that carries the water field (left_foot for live testing)' }),
@@ -60,7 +67,7 @@ export const PARAMS = Object.freeze([
     kind: 'live', description: 'spill (excess above water_cap) diffusion coefficient' }),
   param({ key: 'water_spawn_min', type: 'number', default: 40, min: 1, max: 4000, step: 1, unit: 'water/m²',
     kind: 'live',
-    description: 'spawn threshold; below water_cap, and ground at it must pay grass.seed_water per cell' }),
+    description: 'spawn threshold; below water_cap, and ground at it must pay each species\' seed_water per cell' }),
   param({ key: 'lambda_max', type: 'number', default: 400, min: 1, max: 5000, step: 1, unit: 'spawns/(m²·s)',
     kind: 'live', description: 'rate of automatic seeds at water_cap, beside those of the plants' }),
   param({ key: 'min_spacing_mm', type: 'number', default: 75, min: 0, max: 400, step: 1, unit: 'mm',
@@ -104,12 +111,13 @@ export class GladeParamError extends Error {
 
 /** @typedef {'walking' | 'standing'} PresetName */
 
-/** The grass values of a preset: the species defaults with its rates. */
-const presetGrass = (name) => Object.freeze({ ...grassDefaults(), ...GRASS_RATES[name] });
+/** The values of every species in a preset: its defaults with its rates. */
+const presetSpecies = (name) => Object.fromEntries(Object.entries(SPECIES).map(
+  ([species, { defaults, rates }]) => [species, Object.freeze({ ...defaults(), ...rates[name] })]));
 
-const WALKING = Object.freeze(/** @type {GladeParams} */ ({
-  ...Object.fromEntries(PARAMS.map((spec) => [spec.key, spec.default])), grass: presetGrass('walking'),
-}));
+const WALKING = Object.freeze(/** @type {GladeParams} */ (/** @type {unknown} */ ({
+  ...Object.fromEntries(PARAMS.map((spec) => [spec.key, spec.default])), ...presetSpecies('walking'),
+})));
 
 /**
  * Operator-switched parameter sets (GL grill G40, G44): walking is the PARAMS defaults, standing overrides only what
@@ -119,7 +127,7 @@ const WALKING = Object.freeze(/** @type {GladeParams} */ ({
 export const PRESETS = Object.freeze({
   walking: WALKING,
   standing: Object.freeze({
-    ...WALKING, water_input: 3000, ground_half_life_s: 15, lambda_max: 15, grass: presetGrass('standing'),
+    ...WALKING, water_input: 3000, ground_half_life_s: 15, lambda_max: 15, ...presetSpecies('standing'),
   }),
 });
 
@@ -182,8 +190,8 @@ function nearbyDivisors(h, spanX, spanY) {
 }
 
 /**
- * Throws GladeParamError unless `p` holds exactly the PARAMS keys and `grass`, each valid and all cross rules
- * satisfied. A grass value the species rejects throws its SpeciesError.
+ * Throws GladeParamError unless `p` holds exactly the PARAMS keys and the values of every species, each valid and all
+ * cross rules satisfied, whichever species is chosen. A value a species rejects throws its SpeciesError.
  * @param {Record<string, unknown>} p
  * @param {Arena} arena
  */
@@ -192,7 +200,7 @@ export function validateParams(p, arena) {
     throw new GladeParamError('params', p, 'must be an object holding every Glade parameter');
   }
   for (const key of Object.keys(p)) {
-    if (key !== 'grass' && !SPEC_BY_KEY.has(key)) {
+    if (!Object.hasOwn(SPECIES, key) && !SPEC_BY_KEY.has(key)) {
       throw new GladeParamError(key, p[key], 'is not a Glade parameter; remove it');
     }
   }
@@ -202,10 +210,12 @@ export function validateParams(p, arena) {
     }
     checkEntry(spec, p[spec.key]);
   }
-  if (!('grass' in p)) {
-    throw new GladeParamError('grass', undefined, 'is missing; it holds the values of the grass species');
+  for (const [name, { create }] of Object.entries(SPECIES)) {
+    if (!(name in p)) {
+      throw new GladeParamError(name, undefined, `is missing; it holds the values of the ${name} species`);
+    }
+    create(/** @type {Record<string, number>} */ (p[name]));
   }
-  createGrass(/** @type {GladeParams['grass']} */ (p.grass));
 
   const v = /** @type {GladeParams} */ (/** @type {unknown} */ (p));
   const spanX = arena.x[1] - arena.x[0];
@@ -219,10 +229,12 @@ export function validateParams(p, arena) {
     throw new GladeParamError('water_spawn_min', v.water_spawn_min, `must be below water_cap (${v.water_cap})`);
   }
   const cellPayable = v.water_spawn_min * (v.h * v.h) / 1e6;
-  if (cellPayable < v.grass.seed_water) {
-    throw new GladeParamError('grass.seed_water', v.grass.seed_water, 'exceeds what one cell at ' +
-      `water_spawn_min can pay (water_spawn_min * h² = ${cellPayable} water); lower grass.seed_water or raise ` +
-      'water_spawn_min or h');
+  for (const name of SPECIES_NAMES) {
+    const seedWater = v[name].seed_water;
+    if (cellPayable < seedWater) {
+      throw new GladeParamError(`${name}.seed_water`, seedWater, 'exceeds what one cell at water_spawn_min can pay ' +
+        `(water_spawn_min * h² = ${cellPayable} water); lower ${name}.seed_water or raise water_spawn_min or h`);
+    }
   }
   const cells = (spanX / v.h) * (spanY / v.h);
   for (const key of /** @type {const} */ (['D', 'D_spill'])) {

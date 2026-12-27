@@ -2,11 +2,11 @@
 // The controls are bound to a candidate copy, since lil-gui writes into its object on every drag tick; a value
 // reaches the live params only after validateParams accepts it. Live keys commit on change while valid and snap
 // back on finish when invalid; structural keys (they reset the glade) commit on finish only.
-// The grass species' values sit in a folder `grass`, one closed subfolder per group. The readout (plants, leaves,
+// Each species' values sit in a folder of its name, one closed subfolder per group. The readout (plants, leaves,
 // frame rate, GPU time) shows and hides with the panel.
 import GUI from './vendor/lil-gui.esm.min.js';
 import { PARAMS, validateParams } from './params.mjs';
-import { GRASS_VALUES } from './species/grass.mjs';
+import { SPECIES } from './species/index.mjs';
 
 /** Number ranges wider than this get a plain number box instead of a slider (e.g. `seed`). */
 const MAX_SLIDER_SPAN = 1e6;
@@ -48,7 +48,9 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
   // Controls write into these copies on every drag tick; the committed params are frozen.
   /** @type {Record<string, unknown>} */
   const candidate = { ...getParams() };
-  const grassCandidate = /** @type {Record<string, number>} */ ({ ...getParams().grass });
+  const speciesNames = /** @type {import('./species/index.mjs').SpeciesName[]} */ (Object.keys(SPECIES));
+  const speciesCandidates = /** @type {Record<import('./species/index.mjs').SpeciesName, Record<string, number>>} */ (
+    Object.fromEntries(speciesNames.map((name) => [name, { ...getParams()[name] }])));
 
   /** @param {unknown} err */
   const showError = (err) => {
@@ -75,13 +77,19 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
     restore: () => { candidate[key] = getParams()[key]; },
   });
 
-  /** @param {string} key a GRASS_VALUES key @returns {Field} */
-  const grassField = (key) => ({
-    key: `grass.${key}`,
-    committed: () => getParams().grass[key],
-    wanted: () => grassCandidate[key],
-    next: () => ({ ...getParams(), grass: Object.freeze({ ...getParams().grass, [key]: grassCandidate[key] }) }),
-    restore: () => { grassCandidate[key] = getParams().grass[key]; },
+  /**
+   * @param {import('./species/index.mjs').SpeciesName} name
+   * @param {string} key a key of the species' values
+   * @returns {Field}
+   */
+  const speciesField = (name, key) => ({
+    key: `${name}.${key}`,
+    committed: () => getParams()[name][key],
+    wanted: () => speciesCandidates[name][key],
+    next: () => ({
+      ...getParams(), [name]: Object.freeze({ ...getParams()[name], [key]: speciesCandidates[name][key] }),
+    }),
+    restore: () => { speciesCandidates[name][key] = getParams()[name][key]; },
   });
 
   /**
@@ -167,13 +175,15 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
     connect(controller, paramField(spec.key), !structural);
   }
 
-  const grassFolder = gui.addFolder('grass');
-  for (const [group, specs] of Object.entries(Object.groupBy(GRASS_VALUES, (spec) => spec.group))) {
-    const folder = grassFolder.addFolder(group).close();
-    for (const spec of specs) {
-      const controller = folder.add(grassCandidate, spec.key, spec.min, spec.max, spec.step);
-      controller.domElement.title = `${spec.description}${spec.unit ? ` (${spec.unit})` : ''}`;
-      connect(controller, grassField(spec.key), true);
+  for (const name of speciesNames) {
+    const speciesFolder = gui.addFolder(name);
+    for (const [group, specs] of Object.entries(Object.groupBy(SPECIES[name].values, (spec) => spec.group))) {
+      const folder = speciesFolder.addFolder(group).close();
+      for (const spec of specs) {
+        const controller = folder.add(speciesCandidates[name], spec.key, spec.min, spec.max, spec.step);
+        controller.domElement.title = `${spec.description}${spec.unit ? ` (${spec.unit})` : ''}`;
+        connect(controller, speciesField(name, spec.key), true);
+      }
     }
   }
 
@@ -193,7 +203,7 @@ export function createPanel({ readout, getParams, apply, arena, presetNames, ini
     },
     reload(presetName) {
       Object.assign(candidate, getParams());
-      Object.assign(grassCandidate, getParams().grass);
+      for (const name of speciesNames) Object.assign(speciesCandidates[name], getParams()[name]);
       committedPreset = presetName;
       presetState.preset = presetName;
       for (const controller of gui.controllersRecursive()) controller.updateDisplay();

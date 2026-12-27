@@ -61,11 +61,14 @@ test('createState builds an empty 120 x 120 grid and pool, seeded from params.se
   assert.deepEqual([...s.rng], [...seedRng(1)]);
 });
 
-test('createState builds an empty light map over the arena with the extinction of the grass', async () => {
+test('createState builds an empty light map over the arena with the extinction of the chosen species', async () => {
   const { grass } = (await loadParams()).defaultParams();
   const { light } = await freshState({ grass: { ...grass, extinction: 0.8 } });
   assert.deepEqual([light.nx, light.ny, light.x0, light.y0, light.extinction], [240, 240, -3000, -3000, 0.8]);
   assert.ok(light.shade.every((a) => a === 0));
+  const { stock } = (await loadParams()).defaultParams();
+  const flowers = await freshState({ species: 'stock', stock: { ...stock, extinction: 0.6 } });
+  assert.equal(flowers.light.extinction, 0.6);
 });
 
 test('createState validates its params', async () => {

@@ -7,8 +7,7 @@ import { decay, deposit, diffuse, spill } from '../sim/field.mjs';
 import { engineInterval, feed, isDue } from '../sim/plants.mjs';
 import { sow, spawn } from '../sim/seeding.mjs';
 import { resetState, step } from '../sim/step.mjs';
-import { createGrass } from '../species/grass.mjs';
-import { STOCK_RATES, createStock, stockDefaults } from '../species/stock.mjs';
+import { SPECIES } from '../species/index.mjs';
 
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000], z: [0, 2500] };
 const MEASURED_S = 3;
@@ -16,14 +15,10 @@ const STRETCH_S = 5;
 const STRETCHES_FROM_S = 10;
 const PROGRESS_S = 5;
 
-/** By name how to make the species at a preset, as the params hold the values of the grass only, and the seconds to a
- * full glade. */
-const SPECIES = {
-  grass: { create: (preset) => createGrass(PRESETS[preset].grass), seconds: { standing: 30, walking: 30 } },
-  stock: {
-    create: (preset) => createStock({ ...stockDefaults(), ...STOCK_RATES[preset] }),
-    seconds: { standing: 80, walking: 30 },
-  },
+/** By species and preset the seconds to a full glade. */
+const SECONDS = {
+  grass: { standing: 30, walking: 30 },
+  stock: { standing: 80, walking: 30 },
 };
 /** By preset where the foot is after `t` seconds. */
 const FEET = {
@@ -39,10 +34,10 @@ if (!Object.hasOwn(FEET, preset)) {
   throw new Error(`preset is ${preset}; choose one of ${Object.keys(FEET).join(', ')}`);
 }
 
-const params = PRESETS[preset];
-const species = SPECIES[name].create(preset);
+const params = { ...PRESETS[preset], species: name };
+const species = SPECIES[name].create(params[name]);
 const { state, scratch } = resetState(params, ARENA);
-const steps = Math.round(SPECIES[name].seconds[preset] / params.dt);
+const steps = Math.round(SECONDS[name][preset] / params.dt);
 const measured = Math.round(MEASURED_S / params.dt);
 const footAt = (k) => FEET[preset](k * params.dt);
 

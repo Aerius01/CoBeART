@@ -15,8 +15,7 @@ import { hasRipeSeed, paidForSeed, releaseSeed, seedWaitsFor } from '../engine/s
 import { flowerOf } from '../engine/species.mjs';
 import { isAlive, isLivingShoot } from '../engine/string.mjs';
 import { PLANT_STEPS_PER_S } from '../sim/plants.mjs';
-import { GRASS_RATES, GRASS_VALUES, createGrass, grassDefaults } from '../species/grass.mjs';
-import { STOCK_RATES, STOCK_VALUES, createStock, stockDefaults } from '../species/stock.mjs';
+import { SPECIES } from '../species/index.mjs';
 
 /** Plant time between two engine steps, s. */
 export const STEP_S = 1 / PLANT_STEPS_PER_S;
@@ -28,22 +27,10 @@ export const PLACE = Object.freeze({ x: 0, y: 0, rotation: 0, mmPerModelMetre: 1
 
 /** @typedef {import('../engine/species.mjs').Species} Species */
 
-/**
- * A species the page can show.
- * @typedef {object} PageSpecies
- * @property {string} name
- * @property {readonly {key: string, group: string, min: number, max: number, step: number, unit?: string,
- *   description: string}[]} values its sliders
- * @property {Readonly<Record<'walking' | 'standing', Readonly<Record<string, number>>>>} rates its preset buttons
- * @property {() => Record<string, number>} defaults
- * @property {(values: Record<string, number>) => Species} create
- */
+/** @typedef {import('../species/index.mjs').SpeciesEntry & {name: string}} PageSpecies a species the page can show */
 
 /** @type {PageSpecies[]} */
-export const PAGE_SPECIES = [
-  { name: 'grass', values: GRASS_VALUES, rates: GRASS_RATES, defaults: grassDefaults, create: createGrass },
-  { name: 'stock', values: STOCK_VALUES, rates: STOCK_RATES, defaults: stockDefaults, create: createStock },
-];
+export const PAGE_SPECIES = Object.entries(SPECIES).map(([name, entry]) => ({ name, ...entry }));
 
 /**
  * @param {string} name

@@ -93,7 +93,7 @@ export function createState(params, arena) {
   const ny = (arena.y[1] - arena.y[0]) / h;
   return {
     grid: { nx, ny, h, x0: arena.x[0], y0: arena.y[0], density: new Float64Array(nx * ny) },
-    light: createLightMap(arena, params.grass.extinction),
+    light: createLightMap(arena, params[params.species].extinction),
     plants: allocatePool(INITIAL_CAPACITY),
     capacity: INITIAL_CAPACITY,
     count: 0,

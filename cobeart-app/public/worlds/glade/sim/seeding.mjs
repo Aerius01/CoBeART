@@ -1,7 +1,8 @@
 // Glade seeds: the plants' own and the automatic ones, where they find room, and how a plant enters the pool
 // (BRIEF.md section 4). Operators change the state they are handed in place.
 import { createPlant } from '../engine/plant.mjs';
-import { hasRipeSeed, releaseSeed } from '../engine/seeds.mjs';
+import { FIRST_UNIT_WORTH } from '../engine/roots.mjs';
+import { hasRipeSeed, paidForSeed, releaseSeed } from '../engine/seeds.mjs';
 import { reproduces } from '../engine/species.mjs';
 import { dueGroup, engineInterval } from './plants.mjs';
 import { nextFloat, nextU32, seedRng } from './rng.mjs';
@@ -189,8 +190,9 @@ function takeRoot(state, species, cell, px, py, paid) {
  * seed tries one place, uniform over the disc of `seeds.range_mm` around it, in slot order. The two draws of a try come
  * from the state's stream. A seed that lands in the arena and finds room leaves its parent, whose payment the seedling
  * holds in full (GM32). At any other try the seed stays and nothing is lost, unless the species has `reproduction`: its
- * plants send their seeds out blindly, and such a seed is lost with its energy (GF10). Follows `feed`. Writes `state`
- * and `scratch`.
+ * plants send their seeds out blindly, and such a seed is lost with its energy (GF10). A seed whose energy no longer
+ * pays for a seedling, as the species has become dearer since its first payment, is lost the same way without a try.
+ * Follows `feed`. Writes `state` and `scratch`.
  * @param {import('./state.mjs').GladeState} state
  * @param {import('../params.mjs').GladeParams} params
  * @param {import('../engine/species.mjs').Species} species
@@ -205,6 +207,8 @@ export function sow(state, params, species, scratch) {
   const { grid, rng } = state;
   const { nx, ny, h, x0, y0 } = grid;
   const isBlind = reproduces(species);
+  // The least createPlant takes from a parent.
+  const leastPaid = species.seedling.leaf_area + FIRST_UNIT_WORTH;
   const n = engineInterval(params.dt);
   const due = dueGroup(state.tick, n);
   const parents = state.count;
@@ -212,6 +216,10 @@ export function sow(state, params, species, scratch) {
     if (state.plants.id[i] % n !== due) continue;
     const parent = state.plants.plant[i];
     if (!hasRipeSeed(parent)) continue;
+    if (paidForSeed(parent) < leastPaid) {
+      energyLost += releaseSeed(parent);
+      continue;
+    }
     // The root makes the places uniform over the area.
     const distance = species.seeds.range_mm * Math.sqrt(nextFloat(rng, rng));
     const angle = 2 * Math.PI * nextFloat(rng, rng);

@@ -25,7 +25,8 @@ import { createState } from './state.mjs';
  * @property {number} energyMade by photosynthesis
  * @property {number} energySeeded all that new plants without a parent hold, which comes from nowhere
  * @property {number} energyUsed for upkeep
- * @property {number} energyLost with leaves, projects and plants that died, and with blind seeds that found no room
+ * @property {number} energyLost with leaves, projects and plants that died, with blind seeds that found no room,
+ *   and with seeds that no longer paid for a seedling
  * @property {number} spawned plants appended this step, from both kinds of seeds
  * @property {number} sown those of them from plants' seeds; what they hold was their parents'
  */
@@ -54,7 +55,7 @@ export function createStepScratch(state) {
  * @param {import('./state.mjs').GladeState} state
  * @param {import('./field.mjs').Foot} foot
  * @param {import('../params.mjs').GladeParams} params
- * @param {import('../engine/species.mjs').Species} species built from `params.grass`
+ * @param {import('../engine/species.mjs').Species} species built from the values of `params.species`
  * @param {StepScratch} scratch
  * @returns {StepStats}
  */

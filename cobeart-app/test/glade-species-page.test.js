@@ -495,3 +495,10 @@ test('a turn that paid for a seed shows no wait, also when it spent all that was
   }
   assert.ok(seen.paid > 0 && seen.spentAll > 0 && seen.waited > 0, JSON.stringify(seen));
 });
+
+test('the page shows the species of the shared list', async () => {
+  const { PAGE_SPECIES, speciesNamed } = await import('../public/worlds/glade/dev/plant-row.mjs');
+  const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
+  assert.deepEqual(PAGE_SPECIES, Object.entries(SPECIES).map(([name, entry]) => ({ name, ...entry })));
+  assert.equal(speciesNamed('stock').create, SPECIES.stock.create);
+});

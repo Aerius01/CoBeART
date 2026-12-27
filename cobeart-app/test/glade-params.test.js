@@ -30,14 +30,14 @@ test('foot_role options match the contract role enum', async () => {
   assert.deepEqual(PARAMS.find((s) => s.key === 'foot_role').options, ROLES);
 });
 
-test('PARAMS covers the brief table without the grass values; only h is structural', async () => {
+test('PARAMS covers the brief table without the species values; only species and h are structural', async () => {
   const { PARAMS } = await loadParams();
   assert.deepEqual(PARAMS.map((s) => s.key), [
-    'foot_role', 'h', 'R', 'water_input', 'foot_timeout_ms', 'ground_half_life_s', 'water_cap', 'D', 'D_spill',
-    'water_spawn_min', 'lambda_max', 'min_spacing_mm', 'plant_scale', 'size_jitter', 'wind_speed_mps',
+    'species', 'foot_role', 'h', 'R', 'water_input', 'foot_timeout_ms', 'ground_half_life_s', 'water_cap', 'D',
+    'D_spill', 'water_spawn_min', 'lambda_max', 'min_spacing_mm', 'plant_scale', 'size_jitter', 'wind_speed_mps',
     'wind_direction_deg', 'gust_mps', 'dt', 'max_steps_per_frame', 'seed',
   ]);
-  assert.deepEqual(PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key), ['h']);
+  assert.deepEqual(PARAMS.filter((s) => s.kind === 'structural').map((s) => s.key), ['species', 'h']);
   for (const spec of PARAMS) {
     assert.ok(['number', 'int', 'enum'].includes(spec.type), spec.key);
     assert.ok(spec.description.length > 0, spec.key);
@@ -180,8 +180,8 @@ test('both presets are complete, frozen, valid and share every structural value'
   assert.equal(defaultParams(), PRESETS.walking);
   for (const [name, preset] of Object.entries(PRESETS)) {
     assert.ok(Object.isFrozen(preset), name);
-    assert.deepEqual(Object.keys(preset), [...PARAMS.map((s) => s.key), 'grass'], name);
-    assert.ok(Object.isFrozen(preset.grass), name);
+    assert.deepEqual(Object.keys(preset), [...PARAMS.map((s) => s.key), 'grass', 'stock'], name);
+    assert.ok(Object.isFrozen(preset.grass) && Object.isFrozen(preset.stock), name);
     validateParams(preset, ARENA);
   }
   for (const spec of PARAMS.filter((s) => s.kind === 'structural')) {
@@ -236,4 +236,47 @@ test('a faulty grass value passes the species error through; missing grass is na
   const { grass, ...without } = p;
   assert.ok(grass);
   await assertParamError(() => validateParams(without, ARENA), 'grass', 'missing');
+});
+
+test('species is a structural choice among the species, grass at the start', async () => {
+  const { PARAMS, PRESETS, defaultParams, validateParams } = await loadParams();
+  const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
+  const spec = PARAMS[0];
+  assert.deepEqual([spec.key, spec.type, spec.kind, spec.default], ['species', 'enum', 'structural', 'grass']);
+  assert.deepEqual(spec.options, Object.keys(SPECIES));
+  assert.deepEqual([defaultParams().species, PRESETS.standing.species], ['grass', 'grass']);
+  await assertParamError(() => validateParams({ ...defaultParams(), species: 'rose' }, ARENA), 'species', 'stock');
+});
+
+test('each preset holds the stock defaults with its rates', async () => {
+  const { PRESETS } = await loadParams();
+  const { STOCK_RATES, stockDefaults } = await import('../public/worlds/glade/species/stock.mjs');
+  for (const name of ['walking', 'standing']) {
+    assert.deepEqual(PRESETS[name].stock, { ...stockDefaults(), ...STOCK_RATES[name] }, name);
+  }
+});
+
+test('the values of every species are checked, whichever is chosen', async () => {
+  const { defaultParams, validateParams } = await loadParams();
+  const { SpeciesError } = await import('../public/worlds/glade/engine/species.mjs');
+  const p = defaultParams();
+  for (const [species, other] of [['grass', 'stock'], ['stock', 'grass']]) {
+    const bad = (values) => ({ ...p, species, [other]: { ...p[other], ...values } });
+    await assertParamError(() => validateParams(bad({ seed_water: 0.2 }), ARENA), `${other}.seed_water`,
+      'water_spawn_min');
+    assert.throws(() => validateParams(bad({ r: 1 }), ARENA),
+      (err) => err instanceof SpeciesError && err.field === 'r' && err.message.includes(other));
+    const { [other]: dropped, ...without } = bad({});
+    assert.ok(dropped);
+    await assertParamError(() => validateParams(without, ARENA), other, 'missing');
+  }
+});
+
+test('a preset switch keeps the species and brings its values of the new preset', async () => {
+  const { PRESETS, switchedParams } = await loadParams();
+  const current = Object.freeze({ ...PRESETS.walking, species: 'stock' });
+  const result = switchedParams(PRESETS.standing, current);
+  assert.equal(result.species, 'stock');
+  assert.equal(result.stock, PRESETS.standing.stock);
+  assert.equal(result.grass, PRESETS.standing.grass);
 });

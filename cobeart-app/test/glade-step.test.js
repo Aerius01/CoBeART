@@ -191,3 +191,48 @@ test('resting plants keep both books through live changes of values and presets'
   }
   assert.ok(rested > 0.05 * turns, `${rested} of ${turns} turns rested`);
 });
+
+/** The stock as the world builds it from the params, at a preset. */
+async function stockGlade(preset) {
+  const sim = await loadSim();
+  const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
+  const params = { ...sim.PRESETS[preset], species: 'stock' };
+  return { sim, params, species: SPECIES[params.species].create(params[params.species]) };
+}
+
+/** Standing the foot rests in the middle, walking it circles. */
+const stockFoot = (preset, t) => (preset === 'standing' ? { x: 0, y: 0, z: FOOT_Z } :
+  { x: 500 * Math.cos(t), y: 500 * Math.sin(t), z: FOOT_Z });
+
+for (const preset of ['walking', 'standing']) {
+  test(`${preset}: the books of a stock glade balance over 20 s`, async () => {
+    const { sim, params, species } = await stockGlade(preset);
+    const { state, scratch } = sim.resetState(params, PATCH);
+    const books = follow(sim, state);
+    for (let k = 1; k <= 1200; k++) {
+      books.check(sim.step(state, stockFoot(preset, k * params.dt), params, species, scratch), `step ${k}`);
+    }
+    console.log(`stock ${preset}: ${state.count} plants, worst imbalance ${books.worst().toExponential(1)}`);
+    assert.ok(state.count > 20, `${state.count} plants`);
+  });
+
+  test(`${preset}: a stock glade built through the params is that of the stock at the preset's rates`, async () => {
+    const { sim, params, species } = await stockGlade(preset);
+    const { STOCK_RATES, createStock, stockDefaults } = await import('../public/worlds/glade/species/stock.mjs');
+    const direct = createStock({ ...stockDefaults(), ...STOCK_RATES[preset] });
+    const grown = (of) => {
+      const { state, scratch } = sim.resetState(params, PATCH);
+      for (let k = 1; k <= 600; k++) sim.step(state, stockFoot(preset, k * params.dt), params, of, scratch);
+      return state;
+    };
+    const [a, b] = [grown(species), grown(direct)];
+    assert.ok(a.count > 10, `${a.count} plants`);
+    assert.equal(a.count, b.count);
+    // What a plant holds and is made of, not its scratch arrays, whose unused ends are not its state.
+    const read = ({ water, energy, units, time, dead, symbols }) => ({ water, energy, units, time, dead, symbols });
+    for (let i = 0; i < a.count; i++) {
+      assert.deepStrictEqual(read(a.plants.plant[i]), read(b.plants.plant[i]), `plant ${i}`);
+    }
+    assert.deepStrictEqual(a.grid.density, b.grid.density);
+  });
+}

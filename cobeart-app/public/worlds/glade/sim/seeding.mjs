@@ -218,7 +218,7 @@ export function sow(state, params, speciesList, scratch) {
     const parent = state.plants.plant[i];
     const kind = state.plants.kind[i];
     const species = speciesList[kind];
-    if (species.seeds.worth === 0 || !hasRipeSeed(parent)) continue;
+    if (!hasRipeSeed(parent)) continue;
     const paid = releaseSeed(parent);
     if (paid < leastPaid(species)) {
       energyLost += paid;

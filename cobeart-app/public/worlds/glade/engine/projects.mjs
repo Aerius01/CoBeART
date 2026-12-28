@@ -12,7 +12,7 @@ import { ROOT_PHYLLOCHRONS, rootWorth } from './roots.mjs';
 import { hasRipeSeed, spareForSeeds } from './seeds.mjs';
 import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, closeProject } from './slots.mjs';
 import { placesOn } from './stems.mjs';
-import { priceOf, reproduces, stemOf } from './species.mjs';
+import { priceOf, stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').Project} Project */
@@ -37,8 +37,8 @@ import { priceOf, reproduces, stemOf } from './species.mjs';
  * @property {number} ratio return as of the plant's last step: worth over the price of what was left to pay, for a
  *   stem piece with the organ it is for. Only a project above 1 is paid, and of a place's options only the best; for a
  *   leaf or flower, or a stem piece for one, at or below 1 this is an upper bound, as `light` is. Of the flowers not
- *   begun yet only the best is paid too. 0 for a ripe seed, which has nothing left to pay, and for any seed of a
- *   species with `reproduction`, which is paid without a return: seedWaitsFor of seeds.mjs tells whether.
+ *   begun yet only the best is paid too. 0 for a seed, which is paid without a return: seedWaitsFor of seeds.mjs tells
+ *   whether.
  * @property {number | null} light what its leaf would catch, in fully lit full-size leaves, less what it would take
  *   from the plant's own leaves. That part is left out where the project is not worth paying even without it. For a
  *   flower, which catches none, minus what it would take; for a stem piece that of the organ it is for; for the root
@@ -347,24 +347,10 @@ export function valueProjects(plant, species, around, prices) {
   }
   const ofRoot = offerOwn(plant, plant.root, ROOT_PHYLLOCHRONS * phyllochron,
     (delay) => rootWorth(species, around, prices, delay), prices);
-  const ofSeed = offerSeed(plant, species, prices);
   if (choices > 0) keepBestOptions(values);
   if (hasOthers) keepOneNewFlower(plant);
   offers.length = offered;
-  return ofSeed > 1 || ofRoot > 1 || worthy;
-}
-
-/**
- * Offers the seed, whose worth no delay changes, unless there is none, it is ripe or it has no worth of its own, which
- * paySeed pays. Returns its ratio.
- */
-function offerSeed(plant, species, prices) {
-  if (plant.seed === null) return 0;
-  if (reproduces(species) || hasRipeSeed(plant)) {
-    plant.values[plant.seed.slot * VALUE_STRIDE + RATIO] = 0;
-    return 0;
-  }
-  return offerOwn(plant, plant.seed, species.phyllochron_s, () => species.seeds.worth, prices);
+  return ofRoot > 1 || worthy;
 }
 
 /** Settles a place on the option it pays and gives up the others, into which nothing was paid. */
@@ -423,14 +409,14 @@ export function invest(plant, dt) {
 }
 
 /**
- * Pays the seed of a species with `reproduction`, which needs no return, as the worth of the open flowers counts on it
+ * Pays the seed, which needs no return, as the worth of the open flowers counts on it
  * (GF9): as fast as these can make seeds, and from what the plant can spare. This comes before `invest` (GF50): a
  * growing plant spends all it has on new organs, and would make no seeds until it is full-grown. The upkeep of the turn
  * is paid already, and that of the next `reserve_s` stays, so a seed never leaves the plant short of it. A plant holds
  * one seed at a time, so it finishes at most one per turn; the pace its flowers had left when that was paid counts for
  * the next one, up to a whole seed.
  * @param {Plant} plant changed in place
- * @param {Species} species with `reproduction`
+ * @param {Species} species
  * @param {number} open openFlowerSize of the plant
  * @param {number} upkeep of the plant, energy per s
  * @param {number} dt s

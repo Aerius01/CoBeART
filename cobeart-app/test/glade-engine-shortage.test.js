@@ -1,4 +1,4 @@
-// Shortage in species with the need to reproduce, in public/worlds/glade/engine/: usual prices, who is served first,
+// Shortage, in public/worlds/glade/engine/: usual prices, who is served first,
 // withering and death, and life without leaves.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -193,7 +193,7 @@ test('in a shortage nothing goes without while something worth less per unit is 
           // Nothing is left for photosynthesis, so that no leaf makes any energy.
           { water: engine.steadyWater(plant, species) * DT, energy: roots + share * (need - roots) });
         const books = { waterUsed: 0, energyMade: 0, energyUsed: 0 };
-        assert.equal(spending.spendByWorth(plant, species, bed, plant.prices, DT, books), true);
+        assert.equal(spending.spend(plant, species, bed, plant.prices, DT, books), true);
         const missed = [...(ofWater ? spending.missedWater : spending.missedEnergy)].slice(0, organs.length);
         const served = organs.map((organ, k) => ({ organ, missed: missed[k], worth: worths.get(organ) }))
           .filter(({ organ }) => organ.death === null);
@@ -266,10 +266,6 @@ test('usual prices start at the first ones, are the mean of a young life, and go
     assert.equal(plant.usual, own ??= plant.usual, 'one object for life');
   }
   assert.ok(rested > 50 && moved > 0.1, `${rested} turns at rest, moved by ${moved}`);
-  // A species without the need has none.
-  const grass = engine.createPlant(fixedSpecies([MAIN, L()], {}), 1);
-  feed(engine, grass, fixedSpecies([MAIN, L()], {}), bed);
-  assert.equal(grass.usual, null);
 });
 
 test('what a plant takes from its own leaves is judged where a growing organ will stand', async () => {
@@ -426,7 +422,7 @@ test('the roots get their upkeep before any organ', async () => {
     flows: { ...flows, income: 1e-12 } } } };
   plant.energy = 0.05 * DT;
   const books = { waterUsed: 0, energyMade: 0, energyUsed: 0 };
-  spending.spendByWorth(plant, dark, bed, plant.prices, DT, books);
+  spending.spend(plant, dark, bed, plant.prices, DT, books);
   close(books.energyUsed, 0.05 * DT, 'the upkeep of the roots');
   assert.deepEqual([...spending.missedEnergy].slice(0, 2), [1, 1], 'nothing is left for leaf and piece');
 });

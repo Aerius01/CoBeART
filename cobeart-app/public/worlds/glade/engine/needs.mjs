@@ -3,7 +3,7 @@
 
 import { price } from './economy.mjs';
 import { uptakeOf } from './roots.mjs';
-import { flowerOf, stemOf } from './species.mjs';
+import { stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./plant.mjs').Plant} Plant */
@@ -25,7 +25,7 @@ export function demand(plant, species, dt) {
 /** @type {Readonly<import('./economy.mjs').OrganFlows>} */
 const NO_FLOWS = Object.freeze({ water: 0, upkeep: 0 });
 /** The flows of the plant's flowers per size, 0 if it has none alive. */
-const flowerFlows = ({ index }, species) => (index.flowerSize > 0 ? flowerOf(species).flows : NO_FLOWS);
+const flowerFlows = ({ index }, species) => (index.flowerSize > 0 ? species.organs.flower.flows : NO_FLOWS);
 
 /** The same of its stem pieces. */
 const stemFlows = ({ index }, species) => (index.stemSize > 0 ? stemOf(species).flows : NO_FLOWS);

@@ -1,7 +1,7 @@
 // A plant's roots (GM14, GM31, GM33): invisible units that raise how fast it takes up water and widen the ground it
 // draws from. The engine knows no ground cells; the simulation says what the ground can supply. One root project is
-// open at a time, kept in a slot (slots.mjs). In a species with `reproduction` they use water too, and wither from the
-// outermost unit inwards when they miss some or their upkeep (GF61, losses.mjs).
+// open at a time, kept in a slot (slots.mjs). They use water too, and wither from the outermost unit inwards when they
+// miss some or their upkeep (GF61, losses.mjs).
 // Pure module apart from the plant it changes.
 
 import { presentValues } from './economy.mjs';

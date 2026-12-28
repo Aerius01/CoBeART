@@ -1,7 +1,6 @@
 // What a plant pays to stay alive, and what its leaves make of it (GM4, GM5): the water of its organs, photosynthesis
-// and the upkeep in energy, and in a shortage who goes without. The grass serves its youngest leaves first and lets all
-// bear a missing upkeep alike; a plant with the need to reproduce serves its roots (GF61) and then its organs by worth
-// (GF11, serving.mjs).
+// and the upkeep in energy, and in a shortage who goes without: the roots are served first (GF61) and then the organs
+// by worth (GF11, serving.mjs).
 // Pure module apart from the plant it changes. losses.mjs lets wilt what missed something.
 
 import { SHARE_TOLERANCE } from './economy.mjs';
@@ -9,7 +8,6 @@ import { paysPhoto, rootWater, steadyWater, upkeepOf } from './needs.mjs';
 import { caught, potential } from './plant-light.mjs';
 import { orderByWorth, organAt } from './serving.mjs';
 import { SIZE, VALUE_STRIDE } from './slots.mjs';
-import { reproduces } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./economy.mjs').Prices} Prices */
@@ -20,8 +18,7 @@ import { reproduces } from './species.mjs';
 // Scratch, which carries nothing from one step to the next.
 /**
  * What the last payment left short: for each entry (organAt of serving.mjs) the share of its water that was missing,
- * and after `spendByWorth` that of its upkeep. This fills the entry after the last organ too, with what the roots
- * missed.
+ * and that of its upkeep. `spend` fills the entry after the last organ too, with what the roots missed.
  */
 export let missedWater = new Float64Array(64);
 export let missedEnergy = new Float64Array(64);
@@ -36,33 +33,9 @@ function reserveScratch(count) {
 const shareMissed = (need, paid) => (need - paid > SHARE_TOLERANCE * need ? (need - paid) / need : 0);
 
 /**
- * Pays the water every leaf always needs, the youngest first, and notes what each missed.
- * @param {Plant} plant changed in place
- * @param {Species} species without `reproduction`
- * @param {number} dt s
- * @param {StepResult} books changed in place
- * @returns {boolean} whether any missed some
- */
-export function payWater(plant, species, dt, books) {
-  const { values, index: { slots, youngest } } = plant;
-  const { water } = species.organs.leaf.flows;
-  reserveScratch(youngest.length);
-  let short = false;
-  for (const k of youngest) {
-    const need = water * values[slots[k] * VALUE_STRIDE + SIZE] * dt;
-    const paid = Math.min(need, plant.water);
-    plant.water -= paid;
-    books.waterUsed += paid;
-    missedWater[k] = shareMissed(need, paid);
-    if (missedWater[k] > 0) short = true;
-  }
-  return short;
-}
-
-/**
  * Lets each leaf photosynthesize, in the given order, if that is worth its extra water, the water is there and the
- * store can still take the energy (GM4, GM5). With the need to reproduce the last one makes the part that still fits,
- * so that a store that seeds are paid from fills to the top, as it does at rest. Notes the plant's `income` and `need`.
+ * store can still take the energy (GM4, GM5). The last one makes the part that still fits, so that a store that seeds
+ * are paid from fills to the top, as it does at rest. Notes the plant's `income` and `need`.
  * @param {Plant} plant changed in place, its water already paid
  * @param {Species} species
  * @param {Prices} prices
@@ -70,7 +43,7 @@ export function payWater(plant, species, dt, books) {
  * @param {number} dt s
  * @param {StepResult} books changed in place
  */
-export function photosynthesize(plant, species, prices, order, dt, books) {
+function photosynthesize(plant, species, prices, order, dt, books) {
   const { flows } = species.organs.leaf;
   const { values, index: { slots } } = plant;
   // What the store can take once the upkeep of this step has left it.
@@ -83,7 +56,7 @@ export function photosynthesize(plant, species, prices, order, dt, books) {
     if (!paysPhoto(prices, flows, potential[k], extra)) continue;
     let energy = flows.income * caught[k] * dt;
     if (made + energy > room) {
-      if (!reproduces(species) || made >= room) continue;
+      if (made >= room) continue;
       extra *= (room - made) / energy;
       energy = room - made;
     }
@@ -106,14 +79,11 @@ export function photosynthesize(plant, species, prices, order, dt, books) {
  * @param {Species} species
  * @param {number} dt s
  * @param {StepResult} books changed in place
- * @returns {number} the missing share, which all leaves of a species without `reproduction` bear alike
  */
-export function payUpkeep(plant, species, dt, books) {
-  const need = upkeepOf(plant, species) * dt;
-  const paid = Math.min(need, plant.energy);
+function payUpkeep(plant, species, dt, books) {
+  const paid = Math.min(upkeepOf(plant, species) * dt, plant.energy);
   plant.energy -= paid;
   books.energyUsed += paid;
-  return shareMissed(need, paid);
 }
 
 /** The field of `species.organs` for an organ of that kind. */
@@ -140,14 +110,14 @@ function serve(plant, species, order, resource, store, missed, dt) {
  * store cannot cover all are the organs put in order. The roots come first (GF61), as all else lives by the water they
  * take up.
  * @param {Plant} plant changed in place, with its usual prices
- * @param {Species} species with `reproduction`
+ * @param {Species} species
  * @param {Surroundings} around as for orderByWorth
  * @param {Prices} prices of this turn, by which photosynthesis pays
  * @param {number} dt s
  * @param {StepResult} books changed in place
  * @returns {boolean} whether any organ or the roots missed some water or upkeep
  */
-export function spendByWorth(plant, species, around, prices, dt, books) {
+export function spend(plant, species, around, prices, dt, books) {
   const { pieces, index: { leaves, flowers, leafArea, youngest } } = plant;
   const count = leaves.length + flowers.length + pieces.length;
   reserveScratch(count + 1);

@@ -147,14 +147,6 @@ export function barePieces(plant) {
 
 /**
  * @param {Plant} plant
- * @returns {boolean} whether it has the need to reproduce and so serves its organs by worth (GF11): then any of them
- *   can wither and end before an older one. In any other plant those of a shoot end from the oldest on. False until
- *   its first decision, which gives it its usual prices; before that it loses nothing
- */
-export const livesByWorth = ({ usual }) => usual !== null;
-
-/**
- * @param {Plant} plant
  * @returns {boolean} whether a leaf, flower or stem piece of it lives, by its index (GF36). `plant.dead` tells whether
  *   the plant does, which can outlive all of them (GF60)
  */

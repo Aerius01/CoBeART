@@ -17,7 +17,7 @@ const T = { kind: 'T', length_m: 0.1, thickness_m: 0.002, azimuth: 0, splay: 0.2
 const ROOT_WATER = 0.003;
 
 /**
- * A plant of `symbols` with the need to reproduce. Its places A and B build nothing, X a leaf, for which it keeps the
+ * A plant of `symbols`. Its places A and B build nothing, X a leaf, for which it keeps the
  * stem piece below.
  */
 function planted(engine, symbols, values = {}) {
@@ -179,19 +179,6 @@ test('a plant without roots or a tip is dead, and leaves the glade in the same s
   assert.ok(steps > 30, `gone after ${steps} steps`);
 });
 
-test('without the need to reproduce the tip goes with the last leaf, and roots never wither', async () => {
-  const engine = await loadEngine();
-  const species = fixedSpecies([MAIN, L(), BUD, APEX], { seedWater: 0.1, rootUpkeep: 0.05 });
-  species.rules.A = species.rules.B = () => null;
-  const plant = engine.createPlant(species, 1);
-  const bed = createBed(engine, species);
-  feed(engine, plant, species, bed);
-  Object.assign(plant, { water: 0, energy: 0 });
-  plant.leaves[0].health = 0.01;
-  step(engine, plant, species, bed);
-  assert.deepEqual([plant.dead, plant.rootHealth, engine.plantString(plant)], [true, 1, 'S0 L1']);
-});
-
 test('a tip is told from the last bud of a shoot whose tip went into a stem', async () => {
   const engine = await loadEngine();
   // As the tuft of the stock: its tip ends in a stem, and a bud is left as its last place.
@@ -253,14 +240,14 @@ test('one root unit more is worth the water it brings less what it uses', async 
   }
 });
 
-test('the water of roots is required, and refused where roots do not wither; drawn is optional', async () => {
+test('the water of roots is required; drawn is optional', async () => {
   const engine = await loadEngine();
-  const withRoots = (roots, species = makeFlowering()) => ({ ...species, roots: { ...species.roots, ...roots } });
+  const species = makeFlowering();
+  const withRoots = (roots) => ({ ...species, roots: { ...species.roots, ...roots } });
   engine.validateSpecies(withRoots({ water: 0.01 }));
   for (const water of [undefined, -1, NaN]) {
     assert.throws(() => engine.validateSpecies(withRoots({ water })), /roots\.water/);
   }
-  assert.throws(() => engine.validateSpecies(withRoots({ water: 0.01 }, makeSpecies())), /roots\.water/);
   for (const drawn of [undefined, true, false, 'yes', 1]) {
     const species = makeFlowering({}, drawn === undefined ? {} : { drawn });
     if (typeof drawn === 'string' || drawn === 1) assert.throws(() => engine.validateSpecies(species), /flower\.drawn/);

@@ -50,15 +50,15 @@ const shootSymbol = (order, base, azimuth, splay) => ({ kind: 'S', order, base, 
 
 /**
  * Apex `A` always offers the next leaf; bud `B` offers a side shoot once its shoot has three younger leaves. `values`
- * replaces single species values; `photoShare` is the part of the water only photosynthesis uses. Its plants make no
- * seeds unless `seedWorth` is given.
+ * replaces single species values; `photoShare` is the part of the water only photosynthesis uses. No rule offers a
+ * flower, so its plants make no seeds.
  */
 function makeSpecies(values = {}) {
   const {
     uptake = 0.15, water = 0.0075, photoShare = 0.6, reserve = 0.1, wiltWater = 1, income = 1.225, upkeep = 0.07,
     store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3,
     phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3, rootUpkeep = 0, rootWater = 0,
-    reach = 56, costPower = 3, seedWorth = 0, seedRange = 1200, energyFloor = 0.3, leafSize = 1,
+    reach = 56, costPower = 3, seedRange = 1200, energyFloor = 0.3, leafSize = 1,
     areaFactor = 1,
   } = values;
   return {
@@ -67,7 +67,8 @@ function makeSpecies(values = {}) {
     roots: { uptake, upkeep: rootUpkeep, water: rootWater, reach_mm: reach, cost_power: costPower },
     energy: { store_max: store, wilt_s: wiltEnergy },
     seedling: { water: seedWater, energy: seedEnergy, leaf_area: sizeOfRank(1) },
-    seeds: { worth: seedWorth, range_mm: seedRange },
+    seeds: { range_mm: seedRange },
+    reproduction: { ...REPRODUCTION },
     decisions: {
       rates: { base, hunger }, horizon_s: horizon, value_min: { water: 0.02, energy: energyFloor },
       scarcity: { water: 0.5, energy: 0 }, recover_share: recover, candidates, leaf_size: leafSize,
@@ -78,6 +79,7 @@ function makeSpecies(values = {}) {
         fade_s: fade, variants: ['pointed', 'split_tip', 'frayed', 'torn'],
         reference: { sheath_m: 0.08, blade_m: 0.2, elongation_age: 2, area_factor: areaFactor },
       },
+      flower: { ...FLOWER },
     },
     axiom: () => ({
       action: 'germinate',
@@ -123,11 +125,10 @@ const flowerSymbol = (draw, rank, size) => ({
   kind: 'F', rank, size, azimuth: 0, splay: 0, turn: 2 * Math.PI * draw(), stalk_m: 0, phase: draw(),
 });
 
-/** Gives the species flowers and the need to reproduce, `flower` and `reproduction` replace usual values. */
+/** Sets what the species says of flowers and of reproduction: `flower` and `reproduction` replace usual values. */
 function addFlower(species, flower = {}, reproduction = {}) {
   species.organs.flower = { ...FLOWER, ...flower };
   species.reproduction = { ...REPRODUCTION, ...reproduction };
-  delete species.seeds.worth;
   return species;
 }
 
@@ -208,7 +209,10 @@ const ROOF_INDEX = 160;
 /** Shuts the light out with a layer of leaf above everything (`on` false takes it away). */
 const setRoof = (engine, { map }, on) => engine.addCanopy(map, on ? ROOF_INDEX : -ROOF_INDEX);
 
-/** Shades the columns of a placed leaf or flower of the plant with a leaf area index right above it. */
+/**
+ * Shades the columns of a placed leaf or flower of the plant with a leaf area index right above it. Returns a function
+ * that takes that shade away again.
+ */
 function coverOrgan(engine, { map }, { blades }, { slot }, index = ROOF_INDEX) {
   const cover = blades.slice(slot * engine.BLADE_STRIDE, (slot + 1) * engine.BLADE_STRIDE);
   const columns = [...cover.subarray(0, 4)].map((cell) => Math.floor(cell / 25));
@@ -217,6 +221,7 @@ function coverOrgan(engine, { map }, { blades }, { slot }, index = ROOF_INDEX) {
     cover[4 + i] = Math.round((index * engine.SHADE_PER_LAI) / 2 / columns.filter((c) => c === columns[i]).length);
   }
   engine.enterBlade(map, cover, 0, 1);
+  return () => engine.enterBlade(map, cover, 0, -1);
 }
 
 const isBare = ({ map }) => map.shade.every((a) => a === 0);
@@ -318,7 +323,7 @@ function markChanges(engine, seen, before, plant, result) {
  * Lives plants of `species` through LIFE and calls `check` after every step. Throws unless these lives changed leaves
  * in every way there is.
  */
-function checkEveryStep(engine, check, species = makeSpecies()) {
+function checkEveryStep(engine, check, species = makeSpecies({ reserve: 1e-3, rootWater: 0.003 })) {
   const seen = {
     born: false, wilted: false, droppedWithSymbols: false, droppedBare: false, fadedFromShoot: false,
     shootEmptied: false, died: false,

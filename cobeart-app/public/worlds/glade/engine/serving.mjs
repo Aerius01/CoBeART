@@ -1,4 +1,4 @@
-// Whom a plant with the need to reproduce serves first when its water or its energy cannot cover all (GF11, GF27): its
+// Whom a plant serves first when its water or its energy cannot cover all (GF11, GF27): its
 // leaves, flowers and stem pieces in the order of what they are worth for what they use. Reckoned only in such a turn.
 // Pure module: apart from its scratch it changes nothing.
 //
@@ -21,7 +21,7 @@ import { leftFor } from './projects.mjs';
 import { bloomFlow, bloomSize, needForOption, needToBloom } from './reproduction.mjs';
 import { seedCostOf } from './seeds.mjs';
 import { LIGHT, VALUE_STRIDE } from './slots.mjs';
-import { flowerOf, stemOf } from './species.mjs';
+import { stemOf } from './species.mjs';
 import { isAlive } from './string.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -83,7 +83,7 @@ function worthPerUse(species, { water, energy }, scarce, { kind, size }, light, 
     waterUse = flows.water * size + (pays ? extra : 0);
     upkeep = flows.upkeep * size;
   } else {
-    const { flows } = flowerOf(species);
+    const { flows } = species.organs.flower;
     const forSeeds = species.reproduction.seed_rate * seedCostOf(species);
     gain = (light * bloomFlow(species, energy.interest) - energy.value * forSeeds) * size;
     waterUse = flows.water * size;
@@ -148,7 +148,7 @@ function valueProspects(plant, species, { map }, scarce, bloom, projects) {
  * upkeep, is short. Of two worth the same the piece comes before what stands on it, and then the younger leaf or flower
  * first.
  * @param {Plant} plant with its usual prices
- * @param {Species} species with `reproduction`
+ * @param {Species} species
  * @param {Surroundings} around with the plant's blades in its map, which is left as it was, as last read by readLight
  * @param {Scarce} scarce
  * @returns {readonly number[]} entries as organAt takes them, valid until the next call

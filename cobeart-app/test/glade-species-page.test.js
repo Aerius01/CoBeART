@@ -369,21 +369,12 @@ test('the page holds the grass and the stock, and names what it can show for ano
   assert.throws(() => m.speciesNamed('daisy'), /species is daisy; choose one of grass, stock/);
 });
 
-/** A plant of a species of leaves alone, without the need to reproduce, after 5 s. */
-function leafRow(m) {
-  const species = makeSpecies();
-  const row = m.createRow(species, { seed: 1, count: 1 });
-  m.advanceRow(row, species, 5, { supply: 1, autoRestart: false });
-  return { read: () => m.readout(row, species, 0) };
-}
-
-test('the readout counts flowers and stem pieces only where a species has them', async () => {
+test('the readout counts flowers, and stem pieces only where a species has them', async () => {
   const { m, species, row, run } = await setUp(1);
   run(5);
   const grass = m.readout(row, species, 0);
   assert.deepEqual([grass.stems, grass.pieces], [null, null]);
   assert.ok(grass.flowers.living > 0, 'ears are flowers');
-  assert.equal(leafRow(m).read().flowers, null);
   const stock = makeStemmed();
   const stocks = m.createRow(stock, { seed: 1, count: 1 });
   for (let i = 0; i < 600; i++) m.advanceRow(stocks, stock, 0.05, { supply: 1, autoRestart: false });
@@ -449,9 +440,6 @@ test('the readout tells what a flower is worth, the usual prices and why a seed 
   assert.deepEqual([seed.action, seed.ratio], ['seed', null]);
   assert.equal(m.projectCells(seed)[1], '-');
   assert.equal(grown.seedWaits, null);
-  // A species without the need to reproduce has none of this.
-  const r = leafRow(m).read();
-  assert.deepEqual([r.bloom, r.usual, r.seedWaits], [null, null, null]);
 });
 
 test('a leafless plant starves while its roots wither, and grows again with water', async () => {

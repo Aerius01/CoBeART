@@ -1,24 +1,23 @@
 // What a plant loses (GM5, GM13, GE30, GF23, GF24, GF27): organs that wilt and die of shortage, organs it drops because
 // they are worth less than what comes back of them, the places that go with them, and its death. Energy that does not
 // come back is booked as lost. What is lost withers and fades on in fading.mjs.
-// Without `reproduction` a shoot loses its oldest leaf first and never drops its last one (`wilt`, `dropLeaves`). With
-// it each organ stands for itself (`wither`, `dropByWorth`), the tip of a shoot outlives its leaves (GF60), and the
-// roots wither too (GF61).
+// Each organ stands for itself (`wither`, `dropLeavesAndFlowers`, `dropPieces`), the tip of a shoot outlives its leaves
+// (GF60), and the roots wither too (GF61).
 // Pure module apart from the plant and the light map it changes.
 
 import { presentValues, stemBurden, yieldWorth } from './economy.mjs';
 import { healthAfter } from './fading.mjs';
-import { BLADE_STRIDE, bladeArea, enterBlade, takenFromOwn } from './light.mjs';
+import { BLADE_STRIDE, bladeArea, enterBlade } from './light.mjs';
 import { barePieces, bears, hasLivingOrgan, indexOrgans, indexPlant, rewrite } from './plant-index.mjs';
-import { fullAreaOf, litOnceGrown, potential, readLight, takenOnceGrown } from './plant-light.mjs';
+import { litOnceGrown, potential, readLight, takenOnceGrown } from './plant-light.mjs';
 import { loseOwnProjects, prospectAtPrices, prospectAsValued } from './projects.mjs';
 import { bloomSize, flowerWorth, needToBloom } from './reproduction.mjs';
 import { loseRoots, loseUnit } from './roots.mjs';
-import { SIZE, VALUE_STRIDE, closeProject, releaseSlot } from './slots.mjs';
+import { closeProject, releaseSlot } from './slots.mjs';
 import { organAt } from './serving.mjs';
 import { isOnPieceOf, placesOn, shootOf } from './stems.mjs';
 import { isAlive, isLivingShoot, retain, speciesSymbolsAfter } from './string.mjs';
-import { DROPPED_LAST, JUST_DROPPED, reproduces, stemOf } from './species.mjs';
+import { DROPPED_LAST, JUST_DROPPED, stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').Leaf} Leaf */
@@ -55,13 +54,10 @@ function losePlace(plant, species, symbol, books) {
 /** The energy paid for a leaf, flower or stem piece. */
 const paidFor = (organ) => (organ.kind === 'L' ? organ.size : organ.cost);
 
-/** Whether `place` outlives the organs of its shoot: the tip does in a species with `reproduction` (GF60). */
-const outlives = (species, place) => reproduces(species) && place.isTip;
-
 /**
  * Takes a leaf or flower out of the economy at once: its shade, what comes back of its cost, and its places but the tip
- * of its shoot, unless it stands on a stem piece of its shoot, whose places are the piece's (GF24). The symbols this
- * loses are added to `removed`; removeSymbols must follow.
+ * of its shoot (GF60), unless it stands on a stem piece of its shoot, whose places are the piece's (GF24). The symbols
+ * this loses are added to `removed`; removeSymbols must follow.
  */
 function endOrgan(plant, species, map, organ, removed, books) {
   organ.death = plant.time;
@@ -71,7 +67,7 @@ function endOrgan(plant, species, map, organ, removed, books) {
   salvage(plant, species, paidFor(organ), books);
   if (organ.below !== null && isOnPieceOf(shootOf(plant, organ).symbol, organ.below)) return;
   for (const symbol of speciesSymbolsAfter(plant.symbols, organ)) {
-    if (outlives(species, symbol)) continue;
+    if (symbol.isTip) continue;
     losePlace(plant, species, symbol, books);
     removed.push(symbol);
   }
@@ -125,35 +121,6 @@ function weaken(plant, organ, lost) {
 }
 
 /**
- * In each shoot the oldest living leaf wilts by the largest share of water any of them missed and by the share of
- * energy the plant missed (GE30). At health 0 it dies.
- * @param {Plant} plant changed in place
- * @param {Species} species without `reproduction`
- * @param {LightMap} map changed in place
- * @param {ArrayLike<number>} missed the share of its water each living leaf missed, by its entry in the index
- * @param {number} missedEnergy
- * @param {number} dt s
- * @param {StepResult} books changed in place
- */
-export function wilt(plant, species, map, missed, missedEnergy, dt, books) {
-  const { leaves, starts } = plant.index;
-  const removed = [];
-  for (let s = 0; s < starts.length - 1; s++) {
-    let missedWater = 0;
-    for (let k = starts[s]; k < starts[s + 1]; k++) missedWater = Math.max(missedWater, missed[k]);
-    if (missedWater === 0 && missedEnergy === 0) continue;
-    const oldest = leaves[starts[s]];
-    if (!weaken(plant, oldest, dt * (missedWater / species.water.wilt_s + missedEnergy / species.energy.wilt_s))) {
-      continue;
-    }
-    endOrgan(plant, species, map, oldest, removed, books);
-    oldest.fadeStart = plant.time;
-    books.deaths++;
-  }
-  if (books.deaths > 0) removeSymbols(plant, removed);
-}
-
-/**
  * The outermost root unit withers by the shares of their water and upkeep that the roots missed, and goes at health 0,
  * from which on the next one bears what they miss (GF61). The last one withers only on a plant without a living leaf,
  * flower or stem piece, and leaves it without roots, for retire to end.
@@ -171,7 +138,7 @@ function witherRoots(plant, species, missedWater, missedEnergy, dt, books) {
  * Each leaf, flower and stem piece wilts by the share of its own water and of its own upkeep that it missed (GF27), and
  * the roots by theirs. At health 0 it dies, a stem piece once nothing living stands on it.
  * @param {Plant} plant changed in place
- * @param {Species} species with `reproduction`
+ * @param {Species} species
  * @param {LightMap} map changed in place
  * @param {ArrayLike<number>} missedWater by entry as organAt of serving.mjs takes it, after them that of the roots
  * @param {ArrayLike<number>} missedEnergy the same
@@ -200,8 +167,8 @@ export function wither(plant, species, map, missedWater, missedEnergy, dt, books
  * Whether a plant dies: without a living leaf, flower or stem piece, unless it has roots and a tip from which it can
  * grow again (GF60, GF61).
  */
-const dies = (plant, species) => !hasLivingOrgan(plant) &&
-  !(plant.units > 0 && plant.shoots.some(({ others }) => others.some((place) => outlives(species, place))));
+const dies = (plant) => !hasLivingOrgan(plant) &&
+  !(plant.units > 0 && plant.shoots.some(({ others }) => others.some((place) => place.isTip)));
 
 /**
  * Sets the dead organs of a shoot apart from the tip that outlives them, in a shoot of their own at the same place:
@@ -224,13 +191,13 @@ function setApart(plant, shoot, tip) {
  * @param {StepResult} books changed in place
  */
 export function retire(plant, species, books) {
-  const isDying = dies(plant, species);
+  const isDying = dies(plant);
   const removed = [];
   let parted = false;
   const ended = plant.shoots.filter((shoot) => isDying || !isLivingShoot(shoot));
   for (const { symbol: shoot, leaves, flowers, others } of ended) {
     for (const place of others) {
-      if (isDying || !outlives(species, place)) {
+      if (isDying || !place.isTip) {
         losePlace(plant, species, place, books);
         removed.push(place);
       } else if (leaves.length + flowers.length > 0) {
@@ -271,46 +238,8 @@ function dropOrgan(plant, species, map, organ, removed, books) {
 }
 
 /**
- * Drops the oldest living leaf of each shoot where keeping it is worth less than what comes back of it. The last one
- * stays (GM13): it holds the shoot's tip, whose worth no organ carries. A leaf born when this step began has no blade
- * yet to judge it by. One still inside an older sheath, or so small that its areas round to 0, looks worthless and
- * goes, as the growth of the grass must stay as it is.
- * @param {Plant} plant changed in place
- * @param {Species} species without `reproduction`
- * @param {Surroundings} around its `own` filled with the plant's blades
- * @param {Prices} prices
- * @param {StepResult} books changed in place
- */
-export function dropLeaves(plant, species, around, prices, books) {
-  const { map, own } = around;
-  const { flows } = species.organs.leaf;
-  const { blades, values, index: { leaves, slots, starts } } = plant;
-  const full = fullAreaOf(species, around);
-  const worth = presentValues(prices, 0);
-  const unseen = plant.clock - plant.lastClock;
-  // What the store can still take of what comes back (GM29); what is dropped first fills it first.
-  let room = Math.max(0, species.energy.store_max - plant.energy);
-  const dropped = [];
-  for (let s = 0; s < starts.length - 1; s++) {
-    const oldest = starts[s];
-    if (starts[s + 1] - oldest < 2) continue;
-    const size = values[slots[oldest] * VALUE_STRIDE + SIZE];
-    const light = potential[oldest] - takenFromOwn(own, map, blades, slots[oldest] * BLADE_STRIDE, oldest) / full;
-    const back = Math.min(species.decisions.recover_share * size, room);
-    if (yieldWorth(worth, flows, light, size) >= back * prices.energy.value || leaves[oldest].birth >= unseen) continue;
-    dropped.push(leaves[oldest]);
-    room -= back;
-  }
-  if (dropped.length === 0) return;
-  const removed = [];
-  for (const leaf of dropped) dropOrgan(plant, species, map, leaf, removed, books);
-  removeSymbols(plant, removed);
-  readLight(plant, species, around);
-}
-
-/**
  * What leastWorthKeeping returns, one object for all calls: the organ to drop, null for none, and the `room` that
- * dropByWorth returns once there is none. The fraction makes V8 store a double.
+ * dropLeavesAndFlowers returns once there is none. The fraction makes V8 store a double.
  * @type {{organ: Leaf | Flower | null, room: number}}
  */
 const verdict = { organ: null, room: 0.5 };
@@ -381,7 +310,7 @@ function leastWorthKeeping(plant, species, around, now) {
  * and at those of the moment, none protected (GF27). Each that goes gives light to the others and makes the flowers
  * left worth more, so they are judged anew after each. The plant dies if nothing is left that could grow.
  * @param {Plant} plant changed in place, with its usual prices (GF34)
- * @param {Species} species with `reproduction`
+ * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
  * @param {Prices} now
  * @param {StepResult} books changed in place
@@ -389,7 +318,7 @@ function leastWorthKeeping(plant, species, around, now) {
  *   the prices of the moment. Infinity if each is worth all that could come back of it, 0 if usual prices alone keep
  *   one, which go on changing in a resting plant
  */
-export function dropByWorth(plant, species, around, now, books) {
+export function dropLeavesAndFlowers(plant, species, around, now, books) {
   for (;;) {
     const { organ, room } = leastWorthKeeping(plant, species, around, now);
     if (organ === null) return room;
@@ -415,7 +344,7 @@ const isWorthless = (species, piece, prospect, prices, back) =>
  * as leaves and flowers. Only the last living piece of a shoot can be bare, so stems go from their ends inwards, one
  * piece per shoot and decision, and with it those below that had withered already.
  * @param {Plant} plant changed in place, its projects valued at `now`
- * @param {Species} species with `reproduction`
+ * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
  * @param {Prices} now
  * @param {StepResult} books changed in place

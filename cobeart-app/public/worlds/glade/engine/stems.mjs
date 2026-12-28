@@ -114,7 +114,7 @@ export function standOn(shoot, below, clock, elongationAge, out) {
  * @param {Stand} out
  * @returns {number} its length then, m
  */
-export function pieceAt(piece, clock, elongationAge, out) {
+function pieceAt(piece, clock, elongationAge, out) {
   const { base } = standOn(piece.shoot, piece.below, clock, elongationAge, out);
   for (let i = 0; i < 3; i++) out.base[i] = base[i];
   out.azimuth = piece.azimuth;

@@ -3,8 +3,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  L, DT, loadEngine, makeSpecies, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves, close, held,
-  checkBooks, forgetRest, decidedIn,
+  L, DT, loadEngine, makeSpecies, addFlower, fixedSpecies, flowerSymbol, shootSymbol, createBed, step, feed, allLeaves,
+  close, held, checkBooks, forgetRest, decidedIn,
 } = require('./helpers/glade-engine-species.js');
 const { makeStemmed } = require('./helpers/glade-engine-lives.js');
 const { loadSim, presetWith, follow } = require('./helpers/glade-sim');
@@ -13,20 +13,33 @@ const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 const seedsOf = (engine, plant) => engine.openProjects(plant).filter(({ action }) => action === 'seed');
 const seedOf = (engine, plant) => seedsOf(engine, plant)[0];
 
-/** A plant of one leaf at no place to build at, which can pay only roots, that bring nothing, and seeds. */
-function seeder(engine, values = {}) {
-  const defaults = { seedWater: 0.1, seedEnergy: 2, seedWorth: 3.6 };
-  const species = fixedSpecies([MAIN, L()], { ...defaults, ...values });
-  return { species, plant: engine.createPlant(species, 1), bed: createBed(engine, species, { extinction: 0 }) };
+/** Seeds per s of the one flower of a seeder: one per phyllochron of the test species. */
+const RATE = 1 / 0.33;
+
+/**
+ * A plant of one leaf and one open flower at no place to build at, which can pay only roots, that bring nothing, and
+ * seeds. Nothing is kept back from these.
+ */
+function seeder(engine) {
+  const species = addFlower(fixedSpecies([MAIN, L(), { kind: 'X' }], { seedWater: 0.1, seedEnergy: 2 }),
+    { opening_age: 1e-9 }, { least: 1, seed_rate: RATE, reserve_s: 0 });
+  species.rules.X = () => null;
+  const plant = engine.createPlant(species, 1);
+  const place = plant.symbols.find(({ kind }) => kind === 'X');
+  const symbols = [{ kind: '[' }, shootSymbol(1, [0, -0.3, 0], 0, 0), flowerSymbol(() => 0, 1, 1), { kind: ']' }];
+  engine.buildAt(plant, [{ place, symbols, cost: FLOWER_COST }]);
+  return { species, plant, bed: createBed(engine, species, { extinction: 0 }) };
 }
 
 /** Its price: the store of a seedling, its first leaf and its first root unit. */
 const PRICE = 2 + 1 + 1;
+/** What its flower cost. */
+const FLOWER_COST = 4;
 
-test('a seed costs all its seedling holds, returns its worth, is paid over a phyllochron and then waits', async () => {
+test('a seed costs all its seedling holds, is paid at the pace of the open flowers and then waits', async () => {
   const engine = await loadEngine();
   const { species, plant, bed } = seeder(engine);
-  const rate = PRICE / species.phyllochron_s;
+  const rate = PRICE * RATE;
   const dt = 0.05;
   const rng = [...plant.rng];
   plant.energy = 15;
@@ -37,57 +50,36 @@ test('a seed costs all its seedling holds, returns its worth, is paid over a phy
     const result = feed(engine, plant, species, bed, 1, dt);
     checkBooks(engine, plant, before, result, result.water, `step ${steps}`);
     const seed = seedOf(engine, plant);
-    assert.deepEqual([seed.cost, seed.light], [PRICE, null]);
-    close(seed.ratio, 3.6 / ((PRICE - paid) * plant.prices.energy.value), `return with ${paid} paid`);
+    assert.deepEqual([seed.cost, seed.light, seed.ratio], [PRICE, null, 0]);
     close(seed.paid - paid, Math.min(rate * dt, PRICE - paid), 'payment');
     steps++;
   }
-  assert.equal(steps, Math.ceil(species.phyllochron_s / dt));
+  assert.equal(steps, Math.ceil(1 / (RATE * dt)));
 
-  // Ripe, it takes no more and no second one opens; the store fills to its cap, where photosynthesis stops.
+  // Ripe, it takes no more and no second one opens; the store fills to its cap and stays there.
   let full = 0;
   for (let k = 0; k < 200; k++) {
     const { energy } = plant;
-    // Every turn a full decision: a resting turn makes its upkeep again even at a full store.
     forgetRest(plant);
     const result = feed(engine, plant, species, bed);
     close(plant.energy, energy + result.energyMade - result.energyUsed, 'nothing is paid', 1e-11);
     assert.deepEqual(seedsOf(engine, plant), [{ action: 'seed', cost: PRICE, paid: PRICE, ratio: 0, light: null }]);
     assert.ok(plant.energy <= species.energy.store_max + 1e-9, `${plant.energy} stored`);
-    if (result.energyMade === 0) full++;
+    if (species.energy.store_max - plant.energy < 1e-9) full++;
   }
-  assert.ok(full > 10, `${full} steps without photosynthesis`);
-  close(engine.plantEnergy(plant), plant.energy + 1 + 1 + PRICE, 'the plant holds it');
+  assert.ok(full > 10, `${full} steps at a full store`);
+  close(engine.plantEnergy(plant), plant.energy + 1 + 1 + FLOWER_COST + PRICE, 'the plant holds it');
 
   const free = plant.freeSlots.length;
   assert.equal(engine.releaseSeed(plant), PRICE);
   assert.equal(plant.freeSlots.length, free + 1, 'its slot is free again');
   assert.deepEqual([plant.seed, engine.hasRipeSeed(plant)], [null, false]);
-  close(engine.plantEnergy(plant), plant.energy + 1 + 1, 'and it has left');
+  close(engine.plantEnergy(plant), plant.energy + 1 + 1 + FLOWER_COST, 'and it has left');
   assert.throws(() => engine.releaseSeed(plant), /no ripe seed/);
   feed(engine, plant, species, bed);
   assert.ok(seedOf(engine, plant).paid > 0 && !engine.hasRipeSeed(plant), 'the next one opens');
   assert.throws(() => engine.releaseSeed(plant), /no ripe seed/);
   assert.deepEqual([...plant.rng], rng, 'none of this draws from the stream of the plant');
-});
-
-test('a seed is paid before or after a root by its return, and not at all when worth less than its price', async () => {
-  const engine = await loadEngine();
-  for (const [worth, first] of [[50, 'seed'], [14, 'root']]) {
-    const { species, plant, bed } = seeder(engine, { seedWorth: worth, uptake: 0.055, seedWater: 0 });
-    // Less than either could take in this step.
-    plant.energy = 0.3;
-    step(engine, plant, species, bed, { water: 0.0075 * DT, supply: 0.001, supplyOneMore: 0.055 });
-    const open = Object.fromEntries(engine.openProjects(plant).map((project) => [project.action, project]));
-    assert.ok(open.root.ratio > 1 && open.seed.ratio > 1, 'both are worth paying');
-    const last = first === 'seed' ? 'root' : 'seed';
-    assert.ok(open[first].ratio > open[last].ratio, JSON.stringify(open));
-    assert.ok(open[first].paid > 0 && open[last].paid === 0, JSON.stringify(open));
-  }
-  const { species, plant, bed } = seeder(engine, { seedWorth: 0.1 });
-  plant.energy = 15;
-  for (let k = 0; k < 20; k++) feed(engine, plant, species, bed);
-  assert.equal(seedOf(engine, plant).paid, 0);
 });
 
 test('a seed paid into keeps its cost, and its seedling holds that, whatever seed_store is then', async () => {
@@ -115,25 +107,26 @@ test('a seed paid into keeps its cost, and its seedling holds that, whatever see
 
 test('an unpaid seed takes the cost of the present values at the next step, a paid one keeps its own', async () => {
   const engine = await loadEngine();
-  // Worth less than its price, so it is not paid.
-  const { species, plant, bed } = seeder(engine, { seedWorth: 0.1 });
+  const { species, plant, bed } = seeder(engine);
   plant.energy = 15;
-  /** A step with a seedling store of `store` and seeds worth `worth`; no energy moves but what it books. */
-  const at = (store, worth) => {
-    const of = { ...species, seedling: { ...species.seedling, energy: store }, seeds: { ...species.seeds, worth } };
+  /** A step with a seedling store of `store`, `reserve` s of upkeep kept from seeds; no energy moves but as booked. */
+  const at = (store, reserve) => {
+    const of = { ...species, seedling: { ...species.seedling, energy: store },
+      reproduction: { ...species.reproduction, reserve_s: reserve } };
     const before = held(engine, plant);
     const result = feed(engine, plant, of, bed);
-    checkBooks(engine, plant, before, result, result.water, `store ${store}, worth ${worth}`);
+    checkBooks(engine, plant, before, result, result.water, `store ${store}, reserve ${reserve}`);
     const { cost, paid } = seedOf(engine, plant);
     return [cost, paid];
   };
-  assert.deepEqual(at(2, 0.1), [PRICE, 0]);
-  assert.deepEqual(at(15, 0.1), [17, 0]);
-  assert.deepEqual(at(0, 0.1), [2, 0]);
-  assert.deepEqual(at(2, 0.1), [PRICE, 0]);
-  const [cost, paid] = at(2, 3.6);
+  // Nothing is spare beyond so large a reserve.
+  assert.deepEqual(at(2, 1000), [PRICE, 0]);
+  assert.deepEqual(at(15, 1000), [17, 0]);
+  assert.deepEqual(at(0, 1000), [2, 0]);
+  assert.deepEqual(at(2, 1000), [PRICE, 0]);
+  const [cost, paid] = at(2, 0);
   assert.ok(cost === PRICE && paid > 0 && paid < PRICE, `${paid} of ${cost}`);
-  assert.equal(at(15, 3.6)[0], PRICE);
+  assert.equal(at(15, 0)[0], PRICE);
 });
 
 test('a seed lost with its parent, unfinished or ripe, is booked and brings nothing back', async () => {
@@ -145,35 +138,20 @@ test('a seed lost with its parent, unfinished or ripe, is booked and brings noth
     const { paid } = seedOf(engine, plant);
     assert.ok(ripe ? paid === PRICE : paid > 0 && paid < PRICE);
     plant.water = 0;
-    allLeaves(plant)[0].health = 0.01;
+    for (const organ of [...plant.leaves, ...plant.flowers]) organ.health = 0.01;
     const before = engine.plantEnergy(plant);
     const { energy } = plant;
     const result = step(engine, plant, species, bed);
     assert.ok(plant.dead);
     close(result.energyLost + result.energyUsed, before, 'all it held', 1e-11);
-    // Its store, what the dead leaf did not give back, the first root unit and the seed.
-    close(result.energyLost + result.energyUsed, energy + 1 + 1 + paid, 'with the seed', 1e-11);
+    // Its store, what the dead leaf and flower did not give back, the first root unit and the seed.
+    close(result.energyLost + result.energyUsed, energy + 1 + FLOWER_COST + 1 + paid, 'with the seed', 1e-11);
     assert.deepEqual([plant.seed, engine.hasRipeSeed(plant), engine.openProjects(plant)], [null, false, []]);
     assert.equal(engine.plantEnergy(plant), 0);
     const slots = plant.values.length / engine.VALUE_STRIDE;
     assert.equal(new Set(plant.freeSlots).size, slots, 'every slot is free again');
     assert.equal(plant.freeSlots.length, slots);
   }
-});
-
-test('a worth of 0 opens no seed, and pauses one under way', async () => {
-  const engine = await loadEngine();
-  const none = seeder(engine, { seedWorth: 0 });
-  for (let k = 0; k < 10; k++) feed(engine, none.plant, none.species, none.bed);
-  assert.deepEqual([none.plant.seed, seedsOf(engine, none.plant)], [null, []]);
-  const { species, plant, bed } = seeder(engine);
-  plant.energy = 15;
-  feed(engine, plant, species, bed);
-  const { paid } = seedOf(engine, plant);
-  assert.ok(paid > 0 && paid < PRICE);
-  const off = { ...species, seeds: { ...species.seeds, worth: 0 } };
-  for (let k = 0; k < 10; k++) feed(engine, plant, off, bed);
-  assert.equal(seedOf(engine, plant).paid, paid);
 });
 
 test('a first leaf not of the stated area is refused, and so is a payment below the body of a seedling', async () => {
@@ -507,7 +485,7 @@ test('under changing values every seedling holds what its own parent paid, and b
     JSON.stringify(seen));
 });
 
-test('a plant with a ripe seed rests, and takes a full decision at the turn after the seed left', async () => {
+test('a plant with a ripe seed rests, and opens and pays the next at rest once the seed left', async () => {
   const engine = await loadEngine();
   const { species, plant, bed } = seeder(engine);
   plant.energy = 15;
@@ -516,7 +494,7 @@ test('a plant with a ripe seed rests, and takes a full decision at the turn afte
   assert.ok(engine.hasRipeSeed(plant));
   assert.equal(decides(), false, 'ripe and well supplied, it rests');
   engine.releaseSeed(plant);
-  assert.equal(decides(), true, 'the next turn decides');
+  assert.equal(decides(), false, 'it rests on');
   assert.ok(seedOf(engine, plant).paid > 0, 'and starts the next seed');
 });
 

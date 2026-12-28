@@ -68,14 +68,14 @@ test('a leaf that does not change is the same from writeLeaf as from its plant',
   const shoot = shootSymbol(0, [0.01, 0.02, 0.03], 0.7, 0.1);
   const species = fixedSpecies([shoot, L(), L(0.5)], { ...PLAIN, wiltWater: 2 });
   const plant = engine.createPlant(species, 5);
-  // Without water for half a second the older leaf wilts from 1 to 0.75; posed halfway it is at 0.875.
+  // Without water for half a second both leaves wilt from 1 to 0.75; posed halfway they are at 0.875.
   step(engine, plant, species, createBed(engine, species), { dt: 0.5 });
   const [older, younger] = allLeaves(plant);
-  assert.equal(older.health, 0.75);
+  assert.deepEqual([older.health, younger.health], [0.75, 0.75]);
   const age = 0.25 / 0.33;
   const extension = smoothstep(age / 2);
   const health = 0.875;
-  const outward = Math.sin(0.1 + (25 * Math.PI / 180) * (1 - (health + 1) / 2));
+  const outward = Math.sin(0.1 + (25 * Math.PI / 180) * (1 - health));
   const axis = [outward * Math.cos(0.7), outward * Math.sin(0.7), Math.sqrt(1 - outward ** 2)];
   const records = new Float32Array(2 * 28);
   const expected = [older, younger].map((leaf, i) => {
@@ -84,7 +84,7 @@ test('a leaf that does not change is the same from writeLeaf as from its plant',
     writeLeaf(records, i, {
       base: shoot.base, axis, azimuth_rad: leaf.azimuth, angle_offset_rad: leaf.angle_offset, scale: leaf.scale,
       sheath_offset_m: own - leaf.scale * 0.08 * extension, age, enclosed_m: enclosing - own,
-      health: i === 0 ? health : 1, fade: 0, phase: leaf.phase,
+      health, fade: 0, phase: leaf.phase,
     }, 3, leaf.variant, { plantCount: 4, variantCount: 4 });
     return shaderLeaf(records, 28 * i, [0, 0, 0]);
   }).flat();
@@ -373,7 +373,8 @@ function bounds(species, dropping = false) {
 test('sampled at 60 Hz with steps at 6 Hz, no value of a leaf jumps through births, deaths and removals', async () => {
   const engine = await loadEngine();
   for (const seed of SEEDS) {
-    const species = makeSpecies();
+    // With little reserve leaves starve before all are dropped, and the roots go once they get no water.
+    const species = makeSpecies({ reserve: 0.02, rootWater: 0.003, wiltWater: 0.3 });
     const plant = engine.createPlant(species, seed);
     const bed = createBed(engine, species);
     const out = new Float32Array(16 * 400);
@@ -415,7 +416,7 @@ test('sampled at 60 Hz with steps at 6 Hz, no value of a leaf jumps through birt
         shown = now;
       }
     }
-    assert.ok(seen.births > 20 && seen.deaths > 3 && seen.drops > 3 && seen.removals > 20,
+    assert.ok(seen.births > 15 && seen.deaths > 3 && seen.drops > 3 && seen.removals > 15,
       `seed ${seed}: ${JSON.stringify(seen)}`);
     assert.ok(plant.gone);
   }

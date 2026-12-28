@@ -146,15 +146,16 @@ test('the upkeep of the roots is paid, priced and leaves its room in the store',
   assert.equal(feed(engine, plant, species, set.bed).energyMade, result.energyMade);
 });
 
-test('without energy the upkeep of roots wilts leaves by the share missed', async () => {
+test('without energy for all, the roots are served first and the leaf goes without its upkeep', async () => {
   const engine = await loadEngine();
   const set = rootedPlant(engine, { rootUpkeep: 0.07, income: 1e-9, photoShare: 0, seedEnergy: 0 });
   const { plant } = set;
   Object.assign(plant, { units: 3, rootEnergy: 36 });
-  // Energy for the leaf's upkeep alone: three quarters of all upkeep go unpaid.
+  // Energy for the upkeep of one root unit of three, and none for the leaf.
   plant.energy = 0.07 * 0.5;
   watered(engine, set, 0, 0, 0.5);
-  close(allLeaves(plant)[0].health, 1 - 0.75 * 0.5 / 20, 'health');
+  close(allLeaves(plant)[0].health, 1 - 0.5 / 20, 'health of the leaf');
+  close(plant.rootHealth, 1 - (2 / 3) * 0.5 / 20, 'health of the roots');
 });
 
 test('a plant asks for the uptake of all its units, and a death takes them with what was paid', async () => {

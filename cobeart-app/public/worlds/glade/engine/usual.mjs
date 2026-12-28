@@ -1,4 +1,4 @@
-// The usual prices of a plant with the need to reproduce (GF34): those of its decisions, smoothed over
+// The usual prices of a plant (GF34): those of its decisions, smoothed over
 // `reproduction.memory_s`, by which it judges what to keep and whom to serve first, so that a short drought does not
 // strip it. Pure module apart from the plant it changes.
 
@@ -16,7 +16,7 @@ function approach(usual, now, share) {
  * in a resting turn, of the last one, which the prices of the turn itself stay close to, or the plant would not rest.
  * They start at the prices of the first decision and, until the plant is `memory_s` old, are the mean over its age.
  * @param {Plant} plant its clocks already moved on by `dt`; its `usual` is changed in place, made at the first call
- * @param {Species} species with `reproduction`
+ * @param {Species} species
  * @param {number} dt s
  */
 export function updateUsual(plant, { reproduction: { memory_s: memory } }, dt) {

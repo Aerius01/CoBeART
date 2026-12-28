@@ -223,9 +223,9 @@ export const DROPPED_LAST = 3;
  *   starts with, the area of the leaf its axiom produces and, if it produces stem pieces, their summed size. Both are
  *   the same for every seed, so that a seed has a price before its plant exists
  * @property {Seeds} seeds
- * @property {Reproduction} [reproduction] of a species with flowers, and only of such a one; stem pieces need it too
+ * @property {Reproduction} reproduction
  * @property {Decisions} decisions
- * @property {{leaf: LeafOrgan, flower?: FlowerOrgan, stem?: StemOrgan}} organs
+ * @property {{leaf: LeafOrgan, flower: FlowerOrgan, stem?: StemOrgan}} organs
  * @property {(draw: () => number) => Build} axiom
  * @property {Record<string, (symbol: SpeciesSymbol, ctx: RuleContext) => Build | Build[] | null>} rules one
  *   per kind of place. Several builds are options with distinct actions, of which the first one paid is built (GF25)
@@ -236,7 +236,7 @@ export const DROPPED_LAST = 3;
  * @typedef {object} Roots
  * @property {number} uptake most water per s a unit takes from the ground
  * @property {number} upkeep energy per s a unit uses to stay alive
- * @property {number} water per s a unit uses to stay alive, 0 without `reproduction`
+ * @property {number} water per s a unit uses to stay alive
  * @property {number} reach_mm radius of ground the first unit draws from; n units reach sqrt(n) times this
  * @property {number} cost_power unit n costs n to this power, in energy
  */
@@ -244,8 +244,6 @@ export const DROPPED_LAST = 3;
 /**
  * The seeds plants make (seeds.mjs).
  * @typedef {object} Seeds
- * @property {number} [worth] of one to its parent, which weighs it against the energy still to pay; 0: no seeds. Only
- *   of a species without `reproduction`
  * @property {number} range_mm how far from its parent a seed can land
  */
 
@@ -301,7 +299,7 @@ const SHAPE = {
   roots: { uptake: atLeast0, upkeep: atLeast0, water: atLeast0, reach_mm: atLeast0, cost_power: atLeast0 },
   energy: { store_max: atLeast0, wilt_s: positive },
   seedling: { water: atLeast0, energy: atLeast0, leaf_area: positive, stem_size: positive },
-  seeds: { worth: atLeast0, range_mm: atLeast0 },
+  seeds: { range_mm: atLeast0 },
   reproduction: {
     wish: positive, steepness: positive, offset: atLeast0, least: share, seed_rate: positive, reserve_s: atLeast0,
     memory_s: positive,
@@ -335,50 +333,10 @@ const SHAPE = {
   axiom: 'function',
   rules: 'rules',
 };
-/** checkReproduction says when `reproduction` and `seeds.worth` are needed. */
-const OPTIONAL_FIELDS = [
-  'organs.flower', 'organs.flower.drawn', 'organs.stem', 'seedling.stem_size', 'reproduction', 'seeds.worth',
-];
+const OPTIONAL_FIELDS = ['organs.flower.drawn', 'organs.stem', 'seedling.stem_size'];
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const show = (value) => (typeof value === 'number' ? String(value) : JSON.stringify(value) ?? String(value));
-
-/**
- * Whether the plants of a species live by the need to reproduce, their only goal (GF5): that gives flowers and leaves
- * their worth, by which a plant spends, drops and pays for seeds. The others, the grass, live by the rules of the GM
- * roadmap until Phase 5 gives them `reproduction` too; then this question goes, and all code for a no.
- * @param {Species} species
- * @returns {boolean}
- */
-export const reproduces = ({ reproduction }) => reproduction !== undefined;
-
-/** Calls `fail` where `reproduction` does not fit the rest of the species. */
-function checkReproduction({ reproduction, roots, seeds, organs: { flower, stem } }, fail) {
-  if (reproduction === undefined) {
-    if (flower !== undefined) {
-      fail('reproduction', 'is missing, but the species has organs.flower, whose worth comes from it; add it or ' +
-        'remove organs.flower');
-    }
-    if (stem !== undefined) {
-      fail('reproduction', 'is missing, but the species has organs.stem, whose pieces are kept and served by the ' +
-        'worth that comes from it; add it, with organs.flower, or remove organs.stem');
-    }
-    if (seeds.worth === undefined) fail('seeds.worth', 'is missing; add it, or give the species reproduction');
-    if (roots.water > 0) {
-      fail('roots.water', `is ${roots.water}, but only roots of a species with reproduction use water; make it 0 or ` +
-        'add reproduction');
-    }
-    return;
-  }
-  if (flower === undefined) {
-    fail('reproduction', 'is stated, but the species has no organs.flower to make seeds; add that or remove ' +
-      'reproduction');
-  }
-  if (seeds.worth !== undefined) {
-    fail('seeds.worth', `is ${seeds.worth}, but seeds of a species with reproduction have no worth of their own; ` +
-      'remove it');
-  }
-}
 
 /**
  * Returns `species` unchanged if it is a valid definition, else throws.
@@ -442,21 +400,7 @@ export function validateSpecies(species) {
   if (!(flows.water + flows.photoWater > 0)) {
     fail('organs.leaf.flows', 'use no water; give water or photoWater above 0');
   }
-  checkReproduction(species, fail);
   return species;
-}
-
-/**
- * What the species says of flowers, for a plant that holds one.
- * @param {Species} species
- * @returns {FlowerOrgan}
- * @throws {SpeciesError} if it has none
- */
-export function flowerOf({ name, organs: { flower } }) {
-  if (flower === undefined) {
-    throw new SpeciesError(name, 'organs.flower', 'is missing; the plant holds a flower or could build one, so add it');
-  }
-  return flower;
 }
 
 /**
@@ -477,11 +421,11 @@ export function stemOf({ name, organs: { stem } }) {
  * @param {Species} species
  * @param {{kind: 'L' | 'F' | 'T', size: number}} organ
  * @returns {number} energy a leaf, flower or stem piece costs at the present values of the species
- * @throws {SpeciesError} if the species has no such organ
+ * @throws {SpeciesError} for a stem piece of a species without stems
  */
 export function priceOf(species, { kind, size }) {
   if (kind === 'L') return size;
-  return (kind === 'F' ? flowerOf(species) : stemOf(species)).cost * size;
+  return (kind === 'F' ? species.organs.flower : stemOf(species)).cost * size;
 }
 
 /**
@@ -607,8 +551,6 @@ export function checkSymbols(species, symbols, field, axiom = false) {
     } else if (kind === 'S' && !axiom && !isOrganKind(symbols[i + 1]?.kind)) {
       fail('produced a side shoot that does not begin with a leaf, flower or stem piece; put its L, F or T right ' +
         'after its S');
-    } else if (kind === 'F' && species.organs.flower === undefined) {
-      fail('produced an F, but the species has no organs.flower; add it');
     } else if (kind === 'T' && species.organs.stem === undefined) {
       fail('produced a T, but the species has no organs.stem; add it');
     } else if (kind !== 'S' && !isOrganKind(kind) &&

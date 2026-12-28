@@ -1,8 +1,8 @@
 // What time alone does to the organs a plant has lost (losses.mjs): the dropped ones wither, all fade, and those that
 // have faded leave the string, with the shoots this empties. Pure module apart from the plant it changes.
 
-import { indexPlant, livesByWorth, rewrite } from './plant-index.mjs';
-import { DROPPED_BEFORE, JUST_DROPPED, NOT_DROPPED, flowerOf, stemOf } from './species.mjs';
+import { indexPlant, rewrite } from './plant-index.mjs';
+import { DROPPED_BEFORE, JUST_DROPPED, NOT_DROPPED, stemOf } from './species.mjs';
 import { dropEmptyShoots, isAlive, retain } from './string.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -26,12 +26,10 @@ export function healthAfter(health, lost) {
 }
 
 /**
- * Adds to `gone` those of `organs`, the leaves or the flowers of one shoot, that began to fade at `last` or before. If
- * they end `inOrder`, from the oldest on, none after a living one is read, as each lies elsewhere in memory.
+ * Adds to `gone` those of `organs`, the leaves or the flowers of one shoot, that began to fade at `last` or before.
  */
-function addFaded(gone, organs, last, inOrder) {
+function addFaded(gone, organs, last) {
   for (let k = 0; k < organs.length; k++) {
-    if (inOrder && isAlive(organs[k])) return;
     if (organs[k].fadeStart <= last) gone.push(organs[k]);
   }
 }
@@ -67,7 +65,7 @@ export function hasFaded(plant, species) {
     return false;
   };
   return isPast(plant.leaves, fadedFrom(plant, species.organs.leaf)) ||
-    (plant.flowering && isPast(plant.flowers, fadedFrom(plant, flowerOf(species)))) ||
+    (plant.flowering && isPast(plant.flowers, fadedFrom(plant, species.organs.flower))) ||
     (plant.stemmed && isPast(plant.pieces, fadedFrom(plant, stemOf(species))));
 }
 
@@ -79,12 +77,11 @@ export function hasFaded(plant, species) {
 export function removeFaded(plant, species) {
   const { shoots, flowering, stemmed } = plant;
   const lastLeaf = fadedFrom(plant, species.organs.leaf);
-  const lastFlower = flowering ? fadedFrom(plant, flowerOf(species)) : -Infinity;
-  const inOrder = !livesByWorth(plant);
+  const lastFlower = flowering ? fadedFrom(plant, species.organs.flower) : -Infinity;
   const gone = [];
   for (let s = 0; s < shoots.length; s++) {
-    addFaded(gone, shoots[s].leaves, lastLeaf, inOrder);
-    if (flowering) addFaded(gone, shoots[s].flowers, lastFlower, inOrder);
+    addFaded(gone, shoots[s].leaves, lastLeaf);
+    if (flowering) addFaded(gone, shoots[s].flowers, lastFlower);
   }
   const organs = gone.length;
   const piecesFaded = stemmed && addLoosePieces(gone, plant, fadedFrom(plant, stemOf(species)));
@@ -106,30 +103,24 @@ export function removeFaded(plant, species) {
   }
   retain(plant.leaves, remains);
   if (flowering) retain(plant.flowers, remains);
-  // Unless organs end in order, a place can outlive the newest leaf or flower of its shoot, and its rule sees another
-  // newest rank. Asking the places again is then all a rebuild of the index would do, as the organs that go were dead
-  // already.
+  // A place can outlive the newest leaf or flower of its shoot, and its rule sees another newest rank. Asking the
+  // places again is then all a rebuild of the index would do, as the organs that go were dead already.
   if (plant.index.appended) indexPlant(plant);
-  else if (!inOrder) plant.index.refusedBy = null;
+  else plant.index.refusedBy = null;
   plant.poseStale = true;
 }
 
 /**
- * Advances what happens to `organs` by time alone: the wilting of the dropped ones and what the last step changed. If
- * they wilt and end `inOrder`, from the oldest on, none after the oldest living one is read.
+ * Advances what happens to `organs` by time alone: the wilting of the dropped ones and what the last step changed.
  * @param {Plant} plant changed in place
  * @param {readonly (Leaf | Flower)[]} organs the leaves or the flowers of one shoot
- * @param {boolean} inOrder
  * @param {number} dt s
  */
-export function ageOrgans(plant, organs, inOrder, dt) {
+export function ageOrgans(plant, organs, dt) {
   for (const organ of organs) {
     if (organ.prevHealth !== organ.health || organ.dropped === JUST_DROPPED) plant.healthStale = true;
     organ.prevHealth = organ.health;
-    if (isAlive(organ)) {
-      if (inOrder) return;
-      continue;
-    }
+    if (isAlive(organ)) continue;
     plant.restless = true;
     if (organ.dropped === NOT_DROPPED) continue;
     if (organ.dropped === JUST_DROPPED) organ.dropped = DROPPED_BEFORE;

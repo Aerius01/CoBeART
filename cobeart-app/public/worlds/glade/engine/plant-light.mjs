@@ -10,7 +10,7 @@ import {
 import { GROWN, VALUE_STRIDE } from './slots.mjs';
 import { anyGrows, createStand, elongationOf, isRising, shootOf, standOn } from './stems.mjs';
 import { isAlive } from './string.mjs';
-import { flowerOf, stemOf } from './species.mjs';
+import { stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
@@ -90,7 +90,7 @@ export const takenLight = (species, around, blades, at) =>
  */
 export function placeGrown(species, { map, place }, shoot, below, organ, enclosing_m, blades, at) {
   const on = below === null ? shoot : standOn(shoot, below, Infinity, stemOf(species).elongation_age, stand);
-  if (organ.kind === 'F') placeFlower(map, place, on, organ, flowerOf(species), Infinity, blades, at);
+  if (organ.kind === 'F') placeFlower(map, place, on, organ, species.organs.flower, Infinity, blades, at);
   else placeBlade(map, place, on, organ, MATURE_AGE, enclosing_m, areaFactorOf(species), blades, at);
 }
 
@@ -110,7 +110,7 @@ export function placeOption(species, around, place, { shoot, builds, serves, enc
 /** Moves the disc of a living flower in the light map to where it is now, and notes whether it still changes. */
 function updateFlower(plant, species, { map, place }, shoot, flower, elongationAge) {
   const { blades, clock } = plant;
-  const organ = flowerOf(species);
+  const organ = species.organs.flower;
   const at = flower.slot * BLADE_STRIDE;
   const age = clock - flower.birth;
   enterBlade(map, blades, at, -1);

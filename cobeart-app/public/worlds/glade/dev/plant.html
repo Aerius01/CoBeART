@@ -184,8 +184,8 @@ async function start() {
     `living leaves  ${r.livingLeaves}`,
     `fading leaves  ${r.fadingLeaves}`,
     `shoots         ${r.shoots}`,
-    ...(r.flowers ? [`${(drawsFlowers(species) ? 'flowers' : 'ears').padEnd(15)}${r.flowers.living} living, ` +
-      `${r.flowers.fading} fading${drawsFlowers(species) ? '' : ', not drawn'}`] : []),
+    `${(drawsFlowers(species) ? 'flowers' : 'ears').padEnd(15)}${r.flowers.living} living, ` +
+      `${r.flowers.fading} fading${drawsFlowers(species) ? '' : ', not drawn'}`,
     ...(r.stems ? [
       `stems          ${r.stems.living}, ${r.stems.blooming} in bloom`,
       `flowers each   ${r.stems.flowersEach.toFixed(1)} per stem in bloom`,

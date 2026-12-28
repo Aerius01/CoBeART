@@ -12,15 +12,12 @@ import {
 import { paySeed } from './projects.mjs';
 import { startSeed } from './seeds.mjs';
 import { SIZE, VALUE_STRIDE } from './slots.mjs';
-import { reproduces } from './species.mjs';
 import { updateUsual } from './usual.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./plant.mjs').Plant} Plant */
 /** @typedef {import('./plant.mjs').Surroundings} Surroundings */
 
-/** The share of its store a plant must hold to rest. One with the need to reproduce needs none, as `rests` says. */
-const REST_STORE_SHARE = 0.95;
 /** How far the mean shade above a resting plant's leaves, or above its projects, may move: leaf area index. */
 const REST_LIGHT_LAI = 0.03;
 /** The same per blade, as a sum over its points in the unit of `map.shade`. */
@@ -41,8 +38,6 @@ const DRINK_TOLERANCE = 1e-6;
  * @typedef {object} RestMemo
  * @property {Species | null} species of that decision; null if the plant may not rest after it
  * @property {number} extinction of its light map
- * @property {import('./slots.mjs').PlantProject | null} seed the one it held, which a release takes away. Not watched
- *   with `reproduction`, whose resting plants open and pay their seeds themselves
  * @property {number} leafShade shadeSum of its leaves
  * @property {number} flowerShade shadeSum of its flowers, whose worth follows how lit they are; 0 without any. Their
  *   sum is apart, as many leaves would hide what a few flowers lose. The need to reproduce has no watch: it follows the
@@ -53,16 +48,14 @@ const DRINK_TOLERANCE = 1e-6;
  * @property {import('./light.mjs').TileBox} tiles where all of these lie in the light map
  * @property {number} lightSeen `changes` of the light map when the sums were last found to hold
  * @property {number} fullWater what its organs and roots could use, as fullWater of needs.mjs. This,
- *   `need` and `upkeep` stay as long as the plant rests with this species, as nothing it has comes or goes
- * @property {number} need water per s its organs and roots use, that which the leaves need on average to
- *   make the upkeep again included
+ *   `upkeep` and `steadyWater` stay as long as the plant rests with this species, as nothing it has comes or goes
  * @property {number} upkeep energy per s
  * @property {number} steadyWater water per s its organs and roots need without photosynthesis
  * @property {number} paying how many of its leaves photosynthesis pays for, at least 1
  * @property {number} income energy per s those make together
  * @property {number} photoWater water per s they use for that
  * @property {number} waterPerEnergy the water each of them uses per unit of energy, summed over them
- * @property {number} dropRoom what dropByWorth of losses.mjs returned; Infinity without `reproduction`
+ * @property {number} dropRoom what dropLeavesAndFlowers of losses.mjs returned
  * @property {number} waterValue what water was worth to it
  * @property {number} energyValue what energy was worth to it
  * @property {number} rootGain water per s one more root unit would have brought
@@ -70,31 +63,27 @@ const DRINK_TOLERANCE = 1e-6;
 
 /** @returns {RestMemo} of a plant that has not decided yet; the fractions make V8 store those fields as doubles */
 export const createRestMemo = () => ({
-  species: null, extinction: 0.5, seed: null, leafShade: 0.5, flowerShade: 0.5, projectShade: 0.5, fullWater: 0.5,
-  need: 0.5, upkeep: 0.5, steadyWater: 0.5, paying: 1, income: 0.5, photoWater: 0.5, waterPerEnergy: 0.5,
+  species: null, extinction: 0.5, leafShade: 0.5, flowerShade: 0.5, projectShade: 0.5, fullWater: 0.5,
+  upkeep: 0.5, steadyWater: 0.5, paying: 1, income: 0.5, photoWater: 0.5, waterPerEnergy: 0.5,
   dropRoom: 0.5, waterValue: 0.5, energyValue: 0.5, rootGain: 0.5,
   tiles: { x0: 0, x1: -1, y0: 0, y1: -1 }, lightSeen: 0,
 });
 
-/** Water per s a resting plant uses while its leaves make `income` per s. */
-const waterUseAt = ({ steadyWater: steady, photoWater, waterPerEnergy, paying }, income) =>
-  steady + Math.min(photoWater, (income * waterPerEnergy) / paying);
-
 /**
- * The same of one with the need to reproduce. Where its leaves make all they can that is just what a decision would
- * use, which the mean falls short of.
+ * Water per s a resting plant uses while its leaves make `income` per s. Where they make all they can that is just what
+ * a decision would use, which the mean falls short of.
  */
-const waterInBloom = (memo, income) =>
-  (income === memo.income ? memo.steadyWater + memo.photoWater : waterUseAt(memo, income));
+const waterUseAt = ({ steadyWater: steady, photoWater, waterPerEnergy, paying, income: most }, income) =>
+  (income === most ? steady + photoWater : steady + Math.min(photoWater, (income * waterPerEnergy) / paying));
 
 /**
- * Energy per s the leaves of a resting plant with the need to reproduce make: all they can, as far as the store has
- * room for it once the upkeep has left. Those of any other plant just make the upkeep again.
+ * Energy per s the leaves of a resting plant make: all they can, as far as the store has room for it once the upkeep
+ * has left.
  */
 const incomeAt = ({ energy, rest: { upkeep, income } }, { energy: { store_max: most } }, dt) =>
   Math.min(income, Math.max(0, upkeep + (most - energy) / dt));
 
-/** Room in the store of such a plant as it judges what to drop, after the upkeep and what its leaves make. */
+/** Room in the store of a resting plant as it judges what to drop, after the upkeep and what its leaves make. */
 const roomAt = ({ energy, rest: { upkeep, income } }, { energy: { store_max: most } }, dt) =>
   Math.max(0, most - energy - (income - upkeep) * dt);
 
@@ -124,7 +113,7 @@ const flowerShade = ({ blades, flowering, index: { flowerSlots } }, map) =>
  */
 export function remember(plant, species, { map, supply, supplyOneMore }, prices, caught, potential, dropRoom) {
   const { flows } = species.organs.leaf;
-  const { values, blades, seed, index: { slots, flowerSlots, projectSlots, otherSlots } } = plant;
+  const { values, blades, index: { slots, flowerSlots, projectSlots, otherSlots } } = plant;
   let income = 0;
   let most = 0;
   let waterPerEnergy = 0;
@@ -142,7 +131,6 @@ export function remember(plant, species, { map, supply, supplyOneMore }, prices,
   const memo = plant.rest;
   memo.species = species;
   memo.extinction = map.extinction;
-  memo.seed = seed;
   memo.leafShade = shadeSum(map, blades, slots);
   memo.flowerShade = flowerShade(plant, map);
   memo.projectShade = projectShade(plant, map);
@@ -156,7 +144,6 @@ export function remember(plant, species, { map, supply, supplyOneMore }, prices,
   memo.income = income;
   memo.photoWater = most;
   memo.waterPerEnergy = waterPerEnergy;
-  memo.need = waterUseAt(memo, upkeep);
   memo.dropRoom = dropRoom;
   memo.waterValue = prices.water.value;
   memo.energyValue = prices.energy.value;
@@ -202,24 +189,19 @@ function shadeHolds(plant, map) {
   return true;
 }
 
-/** Whether a plant without the need to reproduce has a nearly full store and the seed of its last full decision. */
-const isFull = ({ energy, seed, rest: memo }, { energy: { store_max: most } }) =>
-  memo.seed === seed && energy >= REST_STORE_SHARE * most;
-
 /**
- * Whether one with it has nothing to remove or drop: nothing has faded, which goes in a full step as places may be left
- * to see another newest rank, and the store has too little room for what comes back of an organ.
+ * Whether it has nothing to remove or drop: nothing has faded, which goes in a full step as places may be left to see
+ * another newest rank, and the store has too little room for what comes back of an organ.
  */
 const keepsAll = (plant, species, dt) =>
   !(plant.restless && hasFaded(plant, species)) && roomAt(plant, species, dt) <= plant.rest.dropRoom;
 
 /**
- * The quick check of a turn: whether nothing calls for a decision. The store is nearly full, the plant got its water,
- * the ground could supply its roots, flowers, stem pieces and leaves in full photosynthesis, and species, size,
- * seed, light, prices and root gain are as its last full decision found them. Changes nothing but what the memo notes
- * of the light.
- * A plant with the need to reproduce rests at any store, as it may spend for ever on seeds what it could fill it with:
- * its leaves make at least the upkeep and seeds leave that of the next `reserve_s`, so that nothing in it can go short.
+ * The quick check of a turn: whether nothing calls for a decision. The plant got its water, the ground could supply its
+ * roots, flowers, stem pieces and leaves in full photosynthesis, and species, size, light, prices and root gain are as
+ * its last full decision found them. Changes nothing but what the memo notes of the light.
+ * A plant rests at any store, as it may spend for ever on seeds what it could fill it with: its leaves make at least
+ * the upkeep and seeds leave that of the next `reserve_s`, so that nothing in it can go short.
  * Seeds are paid before new organs, but it rests only where none was worth paying, whatever the store then held, and
  * once the store moves enough to matter to what it would build, the price of energy has moved.
  * @param {Plant} plant
@@ -233,22 +215,21 @@ export function rests(plant, species, around, dt) {
   const memo = plant.rest;
   if (memo.species !== species || memo.extinction !== map.extinction ||
       place.mmPerModelMetre !== plant.mmPerModelMetre || supply < memo.fullWater) return false;
-  const blooms = reproduces(species);
-  if (!(blooms ? keepsAll(plant, species, dt) : isFull(plant, species))) return false;
+  if (!keepsAll(plant, species, dt)) return false;
   // It may have asked for less than it now uses, when its reserve was full.
-  const used = (blooms ? waterInBloom(memo, incomeAt(plant, species, dt)) : memo.need) * dt;
+  const used = waterUseAt(memo, incomeAt(plant, species, dt)) * dt;
   if (water < Math.min(demand(plant, species, dt), used) * (1 - DRINK_TOLERANCE) || plant.water + water < used) {
     return false;
   }
   return !waterWorthMoved(plant, species, around, dt) &&
-    !energyWorthMoved(plant, species, blooms ? plant.income : memo.upkeep) && shadeHolds(plant, map);
+    !energyWorthMoved(plant, species, plant.income) && shadeHolds(plant, map);
 }
 
-/** What else a plant with the need to reproduce does at rest: it fills its store, pays for its seeds and remembers. */
-function restInBloom(plant, species, dt, books) {
+/** What a resting plant does with what its leaves make: it fills its store, pays for its seeds and remembers. */
+function storeAndSeed(plant, species, dt, books) {
   const { rest: memo, index: { flowerSize } } = plant;
   plant.income = incomeAt(plant, species, dt);
-  plant.need = waterInBloom(memo, plant.income);
+  plant.need = waterUseAt(memo, plant.income);
   books.energyMade = plant.income * dt;
   plant.energy += books.energyMade - books.energyUsed;
   updateUsual(plant, species, dt);
@@ -259,21 +240,14 @@ function restInBloom(plant, species, dt, books) {
 }
 
 /**
- * A turn without a decision: roots, leaves, flowers and stem pieces use their water, and the leaves make the upkeep
- * again, so that the store stays. With the need to reproduce they make what it can take, and the plant pays for its
- * seeds as a decision would.
+ * A turn without a decision: roots, leaves, flowers and stem pieces use their water, the leaves make what the store can
+ * take, and the plant pays for its seeds as a decision would.
  */
 export function rest(plant, { water }, dt, books) {
-  const { species, need, upkeep } = plant.rest;
+  const { species, upkeep } = plant.rest;
   plant.inflow = inflowAfter(plant, water, dt);
   books.energyUsed = upkeep * dt;
-  if (reproduces(species)) {
-    restInBloom(plant, species, dt, books);
-  } else {
-    plant.need = need;
-    plant.income = upkeep;
-    books.energyMade = books.energyUsed;
-  }
+  storeAndSeed(plant, species, dt, books);
   books.waterUsed = plant.need * dt;
   plant.water += water - books.waterUsed;
 }

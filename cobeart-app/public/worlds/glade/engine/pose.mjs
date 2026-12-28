@@ -10,8 +10,7 @@
 // and writes how they move while the pieces lengthen into records of its own.
 
 import { smoothstep } from './blade.mjs';
-import { livesByWorth } from './plant-index.mjs';
-import { DROPPED_BEFORE, DROPPED_LAST, JUST_DROPPED, NOT_DROPPED, flowerOf } from './species.mjs';
+import { DROPPED_BEFORE, DROPPED_LAST, JUST_DROPPED, NOT_DROPPED } from './species.mjs';
 import { isOnPieceOf } from './stems.mjs';
 import { isAlive } from './string.mjs';
 
@@ -160,33 +159,26 @@ export function snapshotPose(plant) {
   }
 }
 
-/**
- * Writes from `o` on the health and fading of `organs`, in birth order; only up to the oldest living one if `inOrder`.
- */
-function refreshOrgans(pose, o, shoot, organs, inOrder) {
-  for (let k = 0; k < organs.length; k++) {
-    writeHealth(pose, o + k * LEAF_STRIDE, shoot, organs[k]);
-    if (inOrder && isAlive(organs[k])) return;
-  }
+/** Writes from `o` on the health and fading of `organs`, in birth order. */
+function refreshOrgans(pose, o, shoot, organs) {
+  for (let k = 0; k < organs.length; k++) writeHealth(pose, o + k * LEAF_STRIDE, shoot, organs[k]);
 }
 
 /**
  * Brings the health and fading in `plant.pose` up to date; enough while the plant has the same leaves and flowers as
- * when it was built. Unless it lives by worth, those of a shoot wilt and end from the oldest on, so only those up to
- * the oldest living one are read.
+ * when it was built.
  * @param {import('./plant.mjs').Plant} plant
  */
 export function refreshHealth(plant) {
   const { shoots, stemmed, flowersLean, pose } = plant;
-  const inOrder = !livesByWorth(plant);
   let o = 0;
   for (const { symbol, leaves, flowers } of shoots) {
     const shoot = stemmed ? symbol : null;
     o += SHOOT_STRIDE;
-    refreshOrgans(pose, o, shoot, leaves, inOrder);
+    refreshOrgans(pose, o, shoot, leaves);
     o += leaves.length * LEAF_STRIDE;
     if (!flowersLean) continue;
-    refreshOrgans(pose, o, shoot, flowers, inOrder);
+    refreshOrgans(pose, o, shoot, flowers);
     o += flowers.length * LEAF_STRIDE;
   }
 }
@@ -360,7 +352,7 @@ export function poseLeaves(plant, species, row, out, index) {
     species.organs.leaf;
   const lean = (species.shoot_lean_deg * Math.PI) / 180;
   const { pose, clock, shownClock, time } = plant;
-  const flowerFadeSeconds = plant.flowering ? flowerOf(species).fade_s : fadeSeconds;
+  const flowerFadeSeconds = plant.flowering ? species.organs.flower.fade_s : fadeSeconds;
   const last = index + plant.leaves.length;
   if (last * LEAF_FLOATS > out.length) {
     throw new Error(`poseLeaves: record ${last - 1} does not fit ${out.length} floats; allocate ` +

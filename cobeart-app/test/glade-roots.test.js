@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   L, loadEngine, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves, close, held, checkBooks, forgetRest,
+  setRoof,
 } = require('./helpers/glade-engine-species.js');
 const { loadSim, addPlant, presetWith, follow, withoutEars } = require('./helpers/glade-sim');
 
@@ -327,7 +328,7 @@ test('cells stay with their plants through removal and growth of the pool, and f
 /** A species with other root values every time, the extremes of cost and reach among them. */
 const ROOT_SETS = [
   {}, { root_uptake: 0.5, root_upkeep: 0.08 }, { root_reach_mm: 200, root_cost_power: 1 }, { root_upkeep: 0.5 },
-  { root_reach_mm: 0, root_cost_power: 6 }, { root_uptake: 0.001, root_upkeep: 0 },
+  { root_reach_mm: 0, root_cost_power: 6 }, { root_uptake: 0.001, root_upkeep: 0.005 },
   { root_uptake: 3, root_cost_power: 2 },
 ];
 
@@ -453,4 +454,32 @@ test('leaves dropped in one step share the room in the store', async () => {
     if (ample.drops === full.drops + 2) shared++;
   }
   assert.ok(shared > 0, 'no shade at which both leaves are worth something, yet less than what they give back');
+});
+
+test('with the root values at their slider minimum a plant without water or light is still gone in time', async () => {
+  const engine = await loadEngine();
+  const { SPECIES, SPECIES_NAMES } = await loadSim();
+  // In the dark its store is kept empty, as what its dropped leaves give back would pay the upkeep for hours.
+  const cases = { dry: { share: 0 }, dark: { share: 1 } };
+  for (const name of SPECIES_NAMES) {
+    const { values, defaults, rates, create } = SPECIES[name];
+    const least = Object.fromEntries(['root_upkeep', 'root_water']
+      .map((key) => [key, values.find((spec) => spec.key === key).min]));
+    for (const [preset, own] of Object.entries(rates)) {
+      for (const [end, { share }] of Object.entries(cases)) {
+        const species = create({ ...defaults(), ...own, ...least });
+        const plant = engine.createPlant(species, 1);
+        const bed = createBed(engine, species, { widens: true });
+        for (let k = 0; k < 60; k++) feed(engine, plant, species, bed);
+        assert.ok(!plant.dead && plant.units > 0, `${name} ${preset}`);
+        if (end === 'dark') setRoof(engine, bed, true);
+        let steps = 0;
+        for (; !plant.gone && steps < 1800; steps++) {
+          if (end === 'dark') plant.energy = 0;
+          feed(engine, plant, species, bed, share);
+        }
+        assert.ok(plant.gone, `${name} ${preset} ${end}: ${plant.units} root units after ${steps} steps`);
+      }
+    }
+  }
 });

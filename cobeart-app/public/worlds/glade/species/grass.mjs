@@ -26,9 +26,10 @@ import { M_PER_MM, checkValues, defaultsOf, group, presetsOf, rad, spread } from
 export const GRASS_VALUES = Object.freeze([
   ...group('water',
     ['root_uptake', 0.055, 0.001, 5, 0.001, 'water/s', 'most one root unit takes from the ground'],
-    ['root_upkeep', 0.02, 0, 1, 0.005, 'leaf/s', 'energy one root unit uses to stay alive'],
-    ['root_water', 0.0011, 0, 0.2, 0.0001, 'water/s', 'water one root unit uses; more makes plants that have lost ' +
-      'every leaf die earlier in a drought'],
+    // Roots that use nothing would keep a leafless plant for ever.
+    ['root_upkeep', 0.02, 0.005, 1, 0.005, 'leaf/s', 'energy one root unit uses to stay alive'],
+    ['root_water', 0.0011, 0.0001, 0.2, 0.0001, 'water/s', 'water one root unit uses; more makes plants that have ' +
+      'lost every leaf die earlier in a drought'],
     ['root_reach_mm', 56, 0, 400, 1, 'mm', 'how far from a plant its first root unit draws; n units reach sqrt(n) ' +
       'times as far'],
     ['root_cost_power', 3, 1, 10, 0.5, '', 'root unit n costs n to this power; more keeps root systems small'],

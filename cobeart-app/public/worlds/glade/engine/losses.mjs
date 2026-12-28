@@ -25,7 +25,6 @@ import { DROPPED_LAST, JUST_DROPPED, stemOf } from './species.mjs';
 /** @typedef {import('./species.mjs').Leaf} Leaf */
 /** @typedef {import('./species.mjs').Flower} Flower */
 /** @typedef {import('./species.mjs').Stem} Stem */
-/** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 /** @typedef {import('./economy.mjs').Prices} Prices */
 /** @typedef {import('./light.mjs').LightMap} LightMap */
 /** @typedef {import('./plant.mjs').Plant} Plant */

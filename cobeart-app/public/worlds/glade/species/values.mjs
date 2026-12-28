@@ -47,6 +47,49 @@ export function presetsOf(specs, walkingRates) {
   });
 }
 
+/** @typedef {import('../engine/species.mjs').Species} Species */
+
+/**
+ * The parts of a species that every species file takes from its values under the same names.
+ * @param {Readonly<Record<string, number>>} v the checked values
+ * @param {number} leafSize size of the leaf the species counts on when it prices energy
+ * @returns {Pick<Species, 'phyllochron_s' | 'shoot_lean_deg' | 'water' | 'roots' | 'energy' | 'seeds' |
+ *   'reproduction' | 'decisions'>}
+ */
+export const commonOf = (v, leafSize) => ({
+  phyllochron_s: v.phyllochron_s,
+  shoot_lean_deg: v.shoot_lean_deg,
+  water: { reserve_max: v.water_reserve, wilt_s: v.wilt_water_s },
+  roots: {
+    uptake: v.root_uptake, upkeep: v.root_upkeep, water: v.root_water, reach_mm: v.root_reach_mm,
+    cost_power: v.root_cost_power,
+  },
+  energy: { store_max: v.energy_cap, wilt_s: v.wilt_energy_s },
+  seeds: { range_mm: v.seed_range_mm },
+  reproduction: {
+    wish: v.wish, steepness: v.need_steepness, offset: v.need_offset, least: v.need_min, seed_rate: v.seed_rate,
+    reserve_s: v.seed_reserve_s, memory_s: v.memory_s,
+  },
+  decisions: {
+    rates: { base: v.rate_base, hunger: v.rate_hunger },
+    horizon_s: v.horizon_s,
+    value_min: { water: v.water_value_min, energy: v.energy_value_min },
+    scarcity: { water: v.water_scarcity, energy: v.energy_scarcity },
+    recover_share: v.recover_share,
+    candidates: v.candidates,
+    leaf_size: leafSize,
+  },
+});
+
+/**
+ * @param {Readonly<Record<string, number>>} v the checked values
+ * @returns {Species['organs']['leaf']['flows']} what a full-size leaf makes and uses
+ */
+export const leafFlowsOf = (v) => ({
+  income: v.leaf_income, photoWater: v.leaf_water * v.photo_share, water: v.leaf_water * (1 - v.photo_share),
+  upkeep: v.leaf_upkeep,
+});
+
 /**
  * Throws unless `values` holds exactly the keys of `specs`, each finite, in range and whole where it must be, and a
  * new plant's energy (`seed_store`) fits its store (`energy_cap`).

@@ -64,11 +64,12 @@ function addOffer(values, slot, target, build_s) {
   return offer;
 }
 
-/** Offers a project of the plant itself, worth `worthAfter(s until it is paid)`. Returns its ratio. */
-function offerOwn({ values }, project, build_s, worthAfter, prices) {
-  const offer = addOffer(values, project.slot, project, build_s);
-  offer.ratio = projectReturn(worthAfter(offer.left / offer.rate), offer.left, prices.energy.value);
-  values[project.slot * VALUE_STRIDE + RATIO] = offer.ratio;
+/** Offers the root project. Returns its ratio. */
+function offerRoot({ root, values }, species, around, prices) {
+  const offer = addOffer(values, root.slot, root, ROOT_PHYLLOCHRONS * species.phyllochron_s);
+  const worth = rootWorth(species, around, prices, offer.left / offer.rate);
+  offer.ratio = projectReturn(worth, offer.left, prices.energy.value);
+  values[root.slot * VALUE_STRIDE + RATIO] = offer.ratio;
   return offer.ratio;
 }
 
@@ -345,8 +346,7 @@ export function valueProjects(plant, species, around, prices) {
     }
     for (const project of stemProjects) if (offerOption(plant, species, around, prices, project, bloom)) worthy = true;
   }
-  const ofRoot = offerOwn(plant, plant.root, ROOT_PHYLLOCHRONS * phyllochron,
-    (delay) => rootWorth(species, around, prices, delay), prices);
+  const ofRoot = offerRoot(plant, species, around, prices);
   // Without one, nobody pays, and the projects need not be looked at.
   if (ofRoot <= 1 && !worthy) offered = 0;
   if (offered > 0) keepWorthyOptions(values);
@@ -411,12 +411,11 @@ export function invest(plant, dt) {
 }
 
 /**
- * Pays the seed, which needs no return, as the worth of the open flowers counts on it
- * (GF9): as fast as these can make seeds, and from what the plant can spare. This comes before `invest` (GF50): a
- * growing plant spends all it has on new organs, and would make no seeds until it is full-grown. The upkeep of the turn
- * is paid already, and that of the next `reserve_s` stays, so a seed never leaves the plant short of it. A plant holds
- * one seed at a time, so it finishes at most one per turn; the pace its flowers had left when that was paid counts for
- * the next one, up to a whole seed.
+ * Pays the seed, which needs no return, as the worth of the open flowers counts on it (GF9): as fast as these can make
+ * seeds, and from what the plant can spare. This comes before `invest` (GF50): a growing plant spends all it has on new
+ * organs, and would make no seeds until it is full-grown. The upkeep of the turn is paid already, and that of the next
+ * `reserve_s` stays, so a seed never leaves the plant short of it. A plant holds one seed at a time, so it finishes at
+ * most one per turn; the pace its flowers had left when that was paid counts for the next one, up to a whole seed.
  * @param {Plant} plant changed in place
  * @param {Species} species
  * @param {number} open openFlowerSize of the plant

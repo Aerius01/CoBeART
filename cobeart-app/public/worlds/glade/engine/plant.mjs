@@ -26,7 +26,9 @@ import { bodyWorth, leastPaid, openFlowerSize } from './seeds.mjs';
 import { releaseSlot, takeSlot } from './slots.mjs';
 import { missedEnergy, missedWater, spend } from './spending.mjs';
 import { formatString, longestSheath } from './string.mjs';
-import { ENGINE_KINDS, NOT_DROPPED, checkBuild, checkSeedling, checkSymbols, priceOf } from './species.mjs';
+import {
+  ENGINE_KINDS, NOT_DROPPED, checkBuild, checkSeedling, checkSymbols, drawsFlowers, priceOf,
+} from './species.mjs';
 import { updateUsual } from './usual.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -137,8 +139,7 @@ export const livingSize = ({ index }) => index.leafArea;
 function createLeaf({ kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant }, seq, birth, slot) {
   return {
     kind, rank, size, azimuth, angle_offset, scale, sheath_m, phase, variant, seq, birth, slot, enclosing_m: 0,
-    death: null, health: 1, prevHealth: 1, fadeStart: Infinity, wiltRate: 0, dropped: NOT_DROPPED, settled: false,
-    below: null,
+    death: null, health: 1, prevHealth: 1, fadeStart: Infinity, wiltRate: 0, dropped: NOT_DROPPED, below: null,
   };
 }
 // Holds fractions and is made before any plant, so V8 stores these fields as doubles from the start and the first
@@ -158,7 +159,7 @@ function createFlower({ kind, rank, size, azimuth, splay, turn, stalk_m, phase }
   const [axisX, axisY, axisZ] = axisOf(azimuth, splay);
   return {
     kind, rank, size, azimuth, splay, turn, stalk_m, phase, axisX, axisY, axisZ, seq, birth, slot, cost, death: null,
-    health: 1, prevHealth: 1, fadeStart: Infinity, wiltRate: 0, dropped: NOT_DROPPED, below: null, settled: false,
+    health: 1, prevHealth: 1, fadeStart: Infinity, wiltRate: 0, dropped: NOT_DROPPED, below: null,
   };
 }
 
@@ -240,7 +241,7 @@ export function createPlant(species, seed, paid = null) {
   const energy = Math.max(0, spare);
   const plant = {
     symbols: [], shoots: [], leaves: [], flowers: [], flowering: false,
-    flowersLean: species.organs.flower.drawn !== false, pieces: [], stemmed: false,
+    flowersLean: drawsFlowers(species), pieces: [], stemmed: false,
     index: createIndex(), water, energy, units: 1,
     rootHealth: 1, rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, seedPace: 0, inflow: 0, income: 0, need: 0,
     prices: null, usual: null, mmPerModelMetre: 0, shapes: null,

@@ -16,7 +16,7 @@ import { loseOwnProjects, prospectAtPrices, prospectAsValued } from './projects.
 import { bloomSize, flowerWorth, needToBloom } from './reproduction.mjs';
 import { loseRoots, loseUnit } from './roots.mjs';
 import { PAID, SETTLED, SIZE, VALUE_STRIDE, closeProject, releaseSlot } from './slots.mjs';
-import { organAt } from './serving.mjs';
+import { organAt, rootsEntry } from './serving.mjs';
 import { isOnPieceOf, placesOn, shootOf } from './stems.mjs';
 import { dropEmptyShoots, isAlive, isLivingShoot, retain, speciesSymbolsAfter } from './string.mjs';
 import { DROPPED_LAST, JUST_DROPPED, stemOf } from './species.mjs';
@@ -145,7 +145,7 @@ function witherRoots(plant, species, missedWater, missedEnergy, dt, books) {
  */
 export function wither(plant, species, map, missedWater, missedEnergy, dt, books) {
   const { leaves, flowers } = plant.index;
-  const count = leaves.length + flowers.length + plant.pieces.length;
+  const count = rootsEntry(plant);
   const removed = [];
   for (let entry = 0; entry < count; entry++) {
     if (missedWater[entry] === 0 && missedEnergy[entry] === 0) continue;

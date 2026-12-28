@@ -32,7 +32,7 @@ const MM_PER_M = 1000;
 
 /**
  * What the records show of each plant, by its row in the plant table, so that it stays put when pool slots shift.
- * All but `shownClock` and `top` mean nothing while it has no records, and those of stem pieces and flowers for a
+ * All but `shownClock` and `top` mean nothing while it has no records, and those of stem pieces and drawn flowers for a
  * species without such parts.
  * @typedef {object} ShownPlants
  * @property {Uint32Array} first its first leaf record in its group
@@ -42,7 +42,7 @@ const MM_PER_M = 1000;
  * @property {Uint32Array} firstFlower
  * @property {Uint32Array} flowerCount
  * @property {Float64Array} grownAt P on the plant's clock, from which on neither its growth nor its lean changes with
- *   its age. This and the next two are kept only for a species with stem pieces or flowers
+ *   its age. This and the next two are kept only for a species with stem pieces or drawn flowers
  * @property {Uint8Array} calm 1 if nothing it had lost health or was fading when it was packed last
  * @property {Float64Array} time s, the plant's age when it was packed last; NaN before the first time
  * @property {Float64Array} shownClock the plant's `shownClock` when they were posed, by which they are known to be
@@ -351,7 +351,7 @@ function lastGrownAt({ leaves, flowers, pieces }, { organs: { leaf, stem } }) {
 const TIME_TOLERANCE = 1e-6;
 
 /**
- * Whether the plant in table row `row`, of a species with stem pieces or flowers, went through its last full step
+ * Whether the plant in table row `row`, of a species with stem pieces or drawn flowers, went through its last full step
  * unchanged but for its age, so that its former records hold but for the births: the step before was packed, no organ
  * came or went, no leaf or stem piece lengthened, and nothing lost health or faded in either step. An organ goes only
  * after it has faded, so without that equal counts mean the same organs. Reads none of these, which are many and lie

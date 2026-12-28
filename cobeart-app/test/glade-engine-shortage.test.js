@@ -1,5 +1,5 @@
-// Shortage, in public/worlds/glade/engine/: usual prices, who is served first,
-// withering and death, and life without leaves.
+// Shortage, in public/worlds/glade/engine/: usual prices, who is served first, withering and death, and life without
+// leaves.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
@@ -298,7 +298,8 @@ test('what a plant takes from its own leaves is judged where a growing organ wil
       engine.enterBlade(map, blades, at, 1);
       close(got, taken / engine.fullAreaOf(species, bed), `life ${life}, ${organ.kind}${organ.seq}`, 1e-6);
       checked++;
-      if (!organ.settled && Math.abs(got - now) > 0.01) differs++;
+      const settled = plant.values[organ.slot * engine.VALUE_STRIDE + engine.SETTLED] === 1;
+      if (!settled && Math.abs(got - now) > 0.01) differs++;
     }
   }
   assert.ok(checked > 100 && differs > 20, `${checked} checked, ${differs} not as they are now`);

@@ -124,9 +124,9 @@ function updateFlower(plant, species, around, shoot, flower, elongationAge, move
   enterBlade(map, blades, at, -1);
   placeFlower(map, place, standOn(shoot, flower.below, clock, elongationAge, stand), flower, organ, age, blades, at);
   enterBlade(map, blades, at, 1);
-  flower.settled = age >= organ.opening_age && !isRising(flower.below, clock, elongationAge);
-  values[flower.slot * VALUE_STRIDE + SETTLED] = flower.settled ? 1 : 0;
-  if (!flower.settled) plant.settled = false;
+  const isSettled = age >= organ.opening_age && !isRising(flower.below, clock, elongationAge);
+  values[flower.slot * VALUE_STRIDE + SETTLED] = isSettled ? 1 : 0;
+  if (!isSettled) plant.settled = false;
 }
 
 /**
@@ -163,9 +163,9 @@ function updateBlades(plant, species, around) {
       const on = standOn(shoot, below, clock, elongationAge, stand);
       placeBlade(map, place, on, leaf, age, enclosing, areaFactor, blades, at);
       enterBlade(map, blades, at, 1);
-      leaf.settled = age === MATURE_AGE && !isRising(below, clock, elongationAge);
-      values[slot * VALUE_STRIDE + SETTLED] = leaf.settled ? 1 : 0;
-      if (!leaf.settled) plant.settled = false;
+      const isSettled = age === MATURE_AGE && !isRising(below, clock, elongationAge);
+      values[slot * VALUE_STRIDE + SETTLED] = isSettled ? 1 : 0;
+      if (!isSettled) plant.settled = false;
     }
     if (!flowering) continue;
     for (let k = flowerStarts[s]; k < flowerStarts[s + 1]; k++) {
@@ -189,12 +189,14 @@ function updateBlades(plant, species, around) {
  */
 function readRisen(plant, species, around) {
   const { map } = around;
-  const { blades, grownBlades, index: { leaves } } = plant;
+  const { blades, grownBlades, values, index: { leaves } } = plant;
   for (let k = 0; k < leaves.length; k++) {
     const leaf = leaves[k];
     const at = leaf.slot * BLADE_STRIDE;
     // A leaf just built has no blade yet and counts for nothing.
-    if (leaf.below === null || leaf.settled || bladeArea(blades, at) === 0) continue;
+    if (leaf.below === null || values[leaf.slot * VALUE_STRIDE + SETTLED] === 1 || bladeArea(blades, at) === 0) {
+      continue;
+    }
     enterBlade(map, blades, at, -1);
     potential[k] = caughtArea(map, grownBlades, at, false) / fullAreaOf(species, around);
     enterBlade(map, blades, at, 1);
@@ -239,9 +241,9 @@ export function takenOnceGrown({ blades, grownBlades, values }, species, around,
  * @param {import('./species.mjs').Flower} flower placed by updateBlades
  * @returns {number} from 0 to 1
  */
-export function litOnceGrown({ blades, grownBlades }, { map }, flower) {
+export function litOnceGrown({ blades, grownBlades, values }, { map }, flower) {
   const at = flower.slot * BLADE_STRIDE;
-  if (flower.settled) return litShare(map, blades, at, true);
+  if (values[flower.slot * VALUE_STRIDE + SETTLED] === 1) return litShare(map, blades, at, true);
   enterBlade(map, blades, at, -1);
   const lit = litShare(map, grownBlades, at, false);
   enterBlade(map, blades, at, 1);

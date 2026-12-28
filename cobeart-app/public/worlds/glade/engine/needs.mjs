@@ -24,10 +24,7 @@ export function demand(plant, species, dt) {
 
 /** @type {Readonly<import('./economy.mjs').OrganFlows>} */
 const NO_FLOWS = Object.freeze({ water: 0, upkeep: 0 });
-/** The flows of the plant's flowers per size, 0 if it has none alive. */
-const flowerFlows = ({ index }, species) => (index.flowerSize > 0 ? species.organs.flower.flows : NO_FLOWS);
-
-/** The same of its stem pieces. */
+/** The flows of the plant's stem pieces per size, 0 if it has none alive. */
 const stemFlows = ({ index }, species) => (index.stemSize > 0 ? stemOf(species).flows : NO_FLOWS);
 
 /** Water per s its living stem pieces need. */
@@ -36,19 +33,22 @@ const stemWater = (plant, species) => stemFlows(plant, species).water * plant.in
 /** Water per s its roots need. */
 export const rootWater = (plant, species) => species.roots.water * plant.units;
 
+/** Energy per s its roots use to stay alive. */
+export const rootUpkeep = (plant, species) => species.roots.upkeep * plant.units;
+
 /** Energy per s the living leaves, flowers and stem pieces and the roots use to stay alive. */
 export const upkeepOf = (plant, species) => species.organs.leaf.flows.upkeep * plant.index.leafArea +
-  species.roots.upkeep * plant.units + flowerFlows(plant, species).upkeep * plant.index.flowerSize +
+  rootUpkeep(plant, species) + species.organs.flower.flows.upkeep * plant.index.flowerSize +
   stemFlows(plant, species).upkeep * plant.index.stemSize;
 
 /** Water per s the living leaves, flowers and stem pieces and the roots always need. */
 export const steadyWater = (plant, species) => species.organs.leaf.flows.water * plant.index.leafArea +
-  flowerFlows(plant, species).water * plant.index.flowerSize + stemWater(plant, species) + rootWater(plant, species);
+  species.organs.flower.flows.water * plant.index.flowerSize + stemWater(plant, species) + rootWater(plant, species);
 
 /** The same with every leaf in photosynthesis. */
 export const fullWater = (plant, species) => {
   const { water, photoWater } = species.organs.leaf.flows;
-  return (water + photoWater) * plant.index.leafArea + flowerFlows(plant, species).water * plant.index.flowerSize +
+  return (water + photoWater) * plant.index.leafArea + species.organs.flower.flows.water * plant.index.flowerSize +
     stemWater(plant, species) + rootWater(plant, species);
 };
 

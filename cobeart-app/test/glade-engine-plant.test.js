@@ -588,7 +588,10 @@ test('the room in the store counts the upkeep that leaves it in the same step', 
   close(plant.energy, store - upkeep / 2, 'store');
   plant.energy = store - made + 1.5 * upkeep;
   forgetRest(plant);
-  close(feed(engine, plant, species, bed).energyMade, made - 0.5 * upkeep, 'the part that fits');
+  const { flows } = species.organs.leaf;
+  const part = feed(engine, plant, species, bed);
+  close(part.energyMade, made - 0.5 * upkeep, 'the part that fits');
+  close(part.waterUsed, (flows.water + (part.energyMade / made) * flows.photoWater) * DT, 'water for that part');
   close(plant.energy, store, 'full');
 });
 

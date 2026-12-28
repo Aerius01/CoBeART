@@ -4,6 +4,7 @@
 import { leafCount } from '../../engine/plant.mjs';
 import { poseLeaves } from '../../engine/pose.mjs';
 import { poseStepParts } from '../../engine/pose-parts.mjs';
+import { drawsFlowers } from '../../engine/species.mjs';
 import { LEAF_BIRTHS, LEAF_FLOATS } from './leaf-layout.mjs';
 import {
   FLOWER_RECORD_FLOATS, LIFT_BIRTHS, LIFT_FLOATS, PART_BIRTHS, STEM_RECORD_FLOATS,
@@ -71,12 +72,6 @@ export function reserveRecords(group, key, count) {
   records.set(group[key]);
   group[key] = records;
 }
-
-/**
- * Whether plants of the species can have flowers that are drawn. An undrawn one, such as an ear, has no record.
- * @param {Species} species
- */
-export const drawsFlowers = ({ organs: { flower } }) => flower !== undefined && flower.drawn !== false;
 
 /**
  * Whether plants of the species can have stem pieces or drawn flowers.

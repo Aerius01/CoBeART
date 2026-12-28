@@ -53,7 +53,8 @@
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { PLANT_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
 import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../render/organ/leaf-layout.mjs';
-import { createGroup, drawsFlowers } from '../render/organ/part-groups.mjs';
+import { drawsFlowers } from '../engine/species.mjs';
+import { createGroup } from '../render/organ/part-groups.mjs';
 import { FLOWER_RECORD_FLOATS, LIFT_FLOATS, STEM_RECORD_FLOATS } from '../render/organ/part-layout.mjs';
 import { createPlantData } from '../render/organ/plant-data.mjs';
 import { createPlantRenderer, drawPlants } from '../render/organ/plant-renderer.mjs';

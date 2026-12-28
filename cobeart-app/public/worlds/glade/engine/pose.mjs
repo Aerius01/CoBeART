@@ -12,7 +12,6 @@
 import { smoothstep } from './blade.mjs';
 import { DROPPED_BEFORE, DROPPED_LAST, JUST_DROPPED, NOT_DROPPED } from './species.mjs';
 import { isOnPieceOf } from './stems.mjs';
-import { isAlive } from './string.mjs';
 
 /** Floats per leaf record. */
 export const LEAF_FLOATS = 28;
@@ -127,8 +126,8 @@ function snapshotFlowers(pose, o, shoot, flowers) {
  * @param {import('./plant.mjs').Plant} plant
  */
 export function snapshotPose(plant) {
-  const flowering = plant.flowering && plant.flowersLean;
-  const organs = plant.leaves.length + (flowering ? plant.flowers.length : 0);
+  const withFlowers = plant.flowering && plant.flowersLean;
+  const organs = plant.leaves.length + (withFlowers ? plant.flowers.length : 0);
   const size = plant.shoots.length * SHOOT_STRIDE + organs * LEAF_STRIDE;
   if (plant.pose.length !== size) plant.pose = new Float64Array(size);
   const { pose } = plant;
@@ -142,7 +141,7 @@ export function snapshotPose(plant) {
     pose[o + SHOOT_Z] = base[2];
     pose[o + SHOOT_AZIMUTH] = azimuth;
     pose[o + SHOOT_SPLAY] = splay;
-    pose[o + SHOOT_FLOWERS] = flowering ? flowers.length : 0;
+    pose[o + SHOOT_FLOWERS] = withFlowers ? flowers.length : 0;
     o += SHOOT_STRIDE;
     for (const leaf of leaves) {
       pose[o + LEAF_BIRTH] = leaf.birth;
@@ -155,7 +154,7 @@ export function snapshotPose(plant) {
       pose[o + LEAF_ANGLE_OFFSET] = leaf.angle_offset;
       o += LEAF_STRIDE;
     }
-    if (flowering) o = snapshotFlowers(pose, o, shoot, flowers);
+    if (withFlowers) o = snapshotFlowers(pose, o, shoot, flowers);
   }
 }
 
@@ -352,7 +351,7 @@ export function poseLeaves(plant, species, row, out, index) {
     species.organs.leaf;
   const lean = (species.shoot_lean_deg * Math.PI) / 180;
   const { pose, clock, shownClock, time } = plant;
-  const flowerFadeSeconds = plant.flowering ? species.organs.flower.fade_s : fadeSeconds;
+  const flowerFadeSeconds = species.organs.flower.fade_s;
   const last = index + plant.leaves.length;
   if (last * LEAF_FLOATS > out.length) {
     throw new Error(`poseLeaves: record ${last - 1} does not fit ${out.length} floats; allocate ` +

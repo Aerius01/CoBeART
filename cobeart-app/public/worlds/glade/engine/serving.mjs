@@ -1,6 +1,6 @@
-// Whom a plant serves first when its water or its energy cannot cover all (GF11, GF27): its
-// leaves, flowers and stem pieces in the order of what they are worth for what they use. Reckoned only in such a turn.
-// Pure module: apart from its scratch it changes nothing.
+// Whom a plant serves first when its water or its energy cannot cover all (GF11, GF27): its leaves, flowers and stem
+// pieces in the order of what they are worth for what they use. Reckoned only in such a turn. Pure module: apart from
+// its scratch it changes nothing.
 //
 // One measure holds for both resources, at usual prices (GF34). What an organ is worth per unit of the scarce one is
 //   (what it yields per s - what it uses per s of the other resource, at its price) / what it uses per s of this one.
@@ -45,6 +45,9 @@ export function organAt({ pieces, index: { leaves, flowers } }, entry) {
   const k = entry - leaves.length;
   return k < flowers.length ? flowers[k] : pieces[k - flowers.length];
 }
+
+/** The entry after all organs, which stands for the roots. */
+export const rootsEntry = ({ pieces, index: { leaves, flowers } }) => leaves.length + flowers.length + pieces.length;
 
 // Scratch, which carries nothing from one call to the next.
 /** By entry what the organ is worth per unit. */
@@ -156,7 +159,8 @@ function valueProspects(plant, species, { map }, scarce, bloom, projects) {
 export function orderByWorth(plant, species, around, scarce) {
   const { pieces, index: { leaves, flowers, youngest, projects, flowerProjects, stemProjects } } = plant;
   const first = leaves.length + flowers.length;
-  if (first + pieces.length > worth.length) worth = new Float64Array(2 * (first + pieces.length));
+  const count = rootsEntry(plant);
+  if (count > worth.length) worth = new Float64Array(2 * count);
   order.length = 0;
   for (let i = 0; i < pieces.length; i++) {
     if (!isAlive(pieces[i])) continue;

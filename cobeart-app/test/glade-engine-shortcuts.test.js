@@ -97,7 +97,6 @@ test('the grown blade a plant keeps of a leaf or flower is the one it would be g
     for (const organ of [...plant.index.leaves, ...plant.index.flowers]) {
       const { slot, kind, seq, below } = organ;
       const settled = plant.values[slot * VALUE_STRIDE + engine.SETTLED] === 1;
-      assert.equal(settled, organ.settled, `${what}: ${kind}${seq} settled`);
       const area = plant.values[slot * VALUE_STRIDE + engine.GROWN];
       // Born in this step, so not placed yet.
       if (area === 0) continue;

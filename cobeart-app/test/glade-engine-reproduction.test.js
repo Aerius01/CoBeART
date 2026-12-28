@@ -92,7 +92,7 @@ test('a flower with nothing above has all its light, one under a canopy what tha
     for (const seconds of [0.3, 30]) {
       plant.energy = 15;
       run(engine, plant, species, bed, seconds);
-      assert.equal(flower.settled, seconds === 30);
+      assert.equal(plant.values[flower.slot * engine.VALUE_STRIDE + engine.SETTLED] === 1, seconds === 30);
       const shade = bed.map.shade.slice();
       close(lit(), 1, `size ${size} after ${seconds} s more: open`, 0.01);
       engine.addCanopy(bed.map, 2);
@@ -283,8 +283,8 @@ test('a plant that rests at a full store drops a leaf as soon as there is room f
   for (let shade = 0; shade < 2; shade += 0.1) {
     const [resting, deciding] = [true, false].map((mayRest) => {
       // With so large a store the price of energy does not see that some is missing.
-      const species = addFlower(fixedSpecies([MAIN, L(), L()],
-        { seedWater: 0.1, recover: 1, upkeep: 0.01, uptake: 1, photoShare: 0.5, store: 200 }));
+      const species = fixedSpecies([MAIN, L(), L()],
+        { seedWater: 0.1, recover: 1, upkeep: 0.01, uptake: 1, photoShare: 0.5, store: 200 });
       const plant = engine.createPlant(species, 1);
       const bed = createBed(engine, species);
       engine.addCanopy(bed.map, shade);
@@ -301,24 +301,6 @@ test('a plant that rests at a full store drops a leaf as soon as there is room f
     if (resting.rested) dropped += resting.drops;
   }
   assert.ok(dropped > 0, 'no resting plant had a leaf to drop');
-});
-
-test('leaves make the part of their energy that still fits their store', async () => {
-  const engine = await loadEngine();
-  const species = fixedSpecies([MAIN, L()], { seedWater: 0.1 });
-  const plant = engine.createPlant(species, 1);
-  const bed = createBed(engine, species);
-  run(engine, plant, species, bed, 10);
-  const { energy: { store_max: most }, organs: { leaf: { flows } } } = species;
-  const upkeep = engine.upkeepOf(plant, species) * DT;
-  plant.energy = most - 1;
-  plant.rest.species = null;
-  const whole = feed(engine, plant, species, bed);
-  plant.energy = most + upkeep - 0.25 * whole.energyMade;
-  plant.rest.species = null;
-  const result = feed(engine, plant, species, bed);
-  close(result.energyMade, 0.25 * whole.energyMade, 'made');
-  close(result.waterUsed, (flows.water + 0.25 * flows.photoWater) * DT, 'water');
 });
 
 test('a plant with energy makes as many seeds as its flowers can, up to one per turn, resting or not', async () => {

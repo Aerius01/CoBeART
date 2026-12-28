@@ -5,7 +5,7 @@ import { SHEATH_M } from '../../engine/blade.mjs';
 import { loadFlowerAssets } from './flower-assets.mjs';
 import { loadLeafAssets } from './leaf-assets.mjs';
 import { checkVariants } from './leaf-bake.mjs';
-import { drawsFlowers } from './part-groups.mjs';
+import { drawsFlowers } from '../../engine/species.mjs';
 
 /**
  * @typedef {object} SpeciesLook

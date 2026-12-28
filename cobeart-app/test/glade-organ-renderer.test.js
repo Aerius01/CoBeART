@@ -197,7 +197,7 @@ test('a group uploads the records it has, once per version, and one that is empt
 
 test('every species has a look whose files exist and whose variants are those its leaves pick from', async () => {
   const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
-  const { drawsFlowers } = await import('../public/worlds/glade/render/organ/part-groups.mjs');
+  const { drawsFlowers } = await import('../public/worlds/glade/engine/species.mjs');
   const { SPECIES_LOOK } = await import('../public/worlds/glade/render/organ/species-look.mjs');
   const { checkVariants, checkLeafVat } = await import('../public/worlds/glade/render/organ/leaf-bake.mjs');
   const { checkFlowerVat } = await import('../public/worlds/glade/render/organ/flower-bake.mjs');

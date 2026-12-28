@@ -111,13 +111,13 @@ export const BIRTH_TOLERANCE = 1e-5;
  * What reading the records takes from the species, the same for all of its plants: uniforms.
  * @typedef {object} PartShape
  * @property {number} elongationAge P over which a stem piece lengthens; 1 for a species without, which has no lifts
- * @property {number} openingAge P from the birth of a flower until it is open; 1 for a species without flowers
- * @property {number} radius m, of an open flower of size 1; 0 for a species without flowers
+ * @property {number} openingAge P from the birth of a flower until it is open
+ * @property {number} radius m, of an open flower of size 1
  * @property {number} stemFadeRate fade_s of a leaf over that of a stem piece
  * @property {number} flowerFadeRate the same over that of a flower
  * @property {number} wiltAge P an organ without water takes to lose its health
- * @property {number} flowerFadeAge P a flower takes to fade; 1 for a species without flowers
- * @property {number} colourAge P at which a flower has its end colour; 1 for a species without flowers
+ * @property {number} flowerFadeAge P a flower takes to fade
+ * @property {number} colourAge P at which a flower has its end colour
  */
 
 /**
@@ -127,13 +127,13 @@ export const BIRTH_TOLERANCE = 1e-5;
 export function partShape({ phyllochron_s: phyllochron, water, organs: { leaf, flower, stem } }) {
   return {
     elongationAge: stem?.elongation_age ?? 1,
-    openingAge: flower?.opening_age ?? 1,
-    radius: flower?.radius_m ?? 0,
+    openingAge: flower.opening_age,
+    radius: flower.radius_m,
     stemFadeRate: stem === undefined ? 1 : leaf.fade_s / stem.fade_s,
-    flowerFadeRate: flower === undefined ? 1 : leaf.fade_s / flower.fade_s,
+    flowerFadeRate: leaf.fade_s / flower.fade_s,
     wiltAge: water.wilt_s / phyllochron,
-    flowerFadeAge: flower === undefined ? 1 : flower.fade_s / phyllochron,
-    colourAge: flower?.colour_age ?? 1,
+    flowerFadeAge: flower.fade_s / phyllochron,
+    colourAge: flower.colour_age,
   };
 }
 

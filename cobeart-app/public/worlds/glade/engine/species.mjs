@@ -50,7 +50,6 @@ export const DROPPED_LAST = 3;
  * @property {number} wiltRate health a dropped leaf loses per s; 0 for every other leaf
  * @property {0 | 1 | 2 | 3} dropped NOT_DROPPED, JUST_DROPPED, DROPPED_BEFORE or DROPPED_LAST
  * @property {number} slot of its packed numbers in the plant, while it lives
- * @property {boolean} settled its blade in the light map no longer changes with its age
  */
 
 /**
@@ -75,7 +74,6 @@ export const DROPPED_LAST = 3;
  * @property {number} slot
  * @property {number} cost energy paid for it
  * @property {Stem | null} below
- * @property {boolean} settled
  * @property {number | null} death
  * @property {number} health
  * @property {number} prevHealth
@@ -320,12 +318,10 @@ const SHAPE = {
       variants: 'names',
       reference: { sheath_m: positive, blade_m: positive, elongation_age: positive, area_factor: positive },
     },
-    // Uses water, or a plant with only flowers would ask for none and its water would have no price.
     flower: {
       cost: positive, flows: { water: positive, upkeep: atLeast0 }, fade_s: positive, radius_m: positive,
       opening_age: positive, colour_age: positive, drawn: 'boolean',
     },
-    // Uses water for the same reason, as a plant can live by its stem pieces alone.
     stem: {
       cost: positive, flows: { water: positive, upkeep: atLeast0 }, fade_s: positive, elongation_age: positive,
     },
@@ -337,6 +333,12 @@ const OPTIONAL_FIELDS = ['organs.flower.drawn', 'organs.stem', 'seedling.stem_si
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const show = (value) => (typeof value === 'number' ? String(value) : JSON.stringify(value) ?? String(value));
+
+/**
+ * Whether the flowers of the species are drawn. An undrawn one, such as an ear, has no record.
+ * @param {Species} species
+ */
+export const drawsFlowers = ({ organs: { flower } }) => flower.drawn !== false;
 
 /**
  * Returns `species` unchanged if it is a valid definition, else throws.

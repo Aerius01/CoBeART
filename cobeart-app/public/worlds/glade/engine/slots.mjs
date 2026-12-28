@@ -13,7 +13,7 @@ export const VALUE_STRIDE = 4;
 export const SIZE = 0;
 /** Leaf or flower: area of its full-grown blade in the light map's unit; 0 until first placed. */
 export const GROWN = 1;
-/** Leaf or flower: 1 once its blade in the light map changes no more, as its `settled` says. */
+/** Leaf or flower: 1 once its blade in the light map changes no more. */
 export const SETTLED = 2;
 /** Project: energy paid. */
 export const PAID = 1;

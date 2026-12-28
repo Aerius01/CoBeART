@@ -292,7 +292,7 @@ test('a lit new leaf still inside a sheath is kept when it becomes the oldest of
     // The ground could give more, so that water has its usual price.
     assert.equal(step(engine, plant, species, bed, { supply: 0.15 }).deaths, 1);
     assert.equal(areaOfYoung(), 0, 'it is still inside the sheath as the oldest');
-    for (let k = 0; !young.settled; k++) {
+    for (let k = 0; plant.values[young.slot * engine.VALUE_STRIDE + engine.SETTLED] !== 1; k++) {
       assert.ok(k < 100, 'the leaf does not grow up');
       assert.equal(young.death, null,
         `${phyllochron} s, ${younger}: dropped ${plant.clock - young.birth} phyllochrons old`);

@@ -1,6 +1,6 @@
-// The usual prices of a plant (GF34): those of its decisions, smoothed over
-// `reproduction.memory_s`, by which it judges what to keep and whom to serve first, so that a short drought does not
-// strip it. Pure module apart from the plant it changes.
+// The usual prices of a plant (GF34): those of its decisions, smoothed over `reproduction.memory_s`, by which it judges
+// what to keep and whom to serve first, so that a short drought does not strip it. Pure module apart from the plant it
+// changes.
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./plant.mjs').Plant} Plant */

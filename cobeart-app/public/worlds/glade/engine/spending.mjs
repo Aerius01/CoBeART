@@ -4,9 +4,9 @@
 // Pure module apart from the plant it changes. losses.mjs lets wilt what missed something.
 
 import { SHARE_TOLERANCE } from './economy.mjs';
-import { paysPhoto, rootWater, steadyWater, upkeepOf } from './needs.mjs';
+import { paysPhoto, rootUpkeep, rootWater, steadyWater, upkeepOf } from './needs.mjs';
 import { caught, potential } from './plant-light.mjs';
-import { orderByWorth, organAt } from './serving.mjs';
+import { orderByWorth, organAt, rootsEntry } from './serving.mjs';
 import { SIZE, VALUE_STRIDE } from './slots.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -18,7 +18,7 @@ import { SIZE, VALUE_STRIDE } from './slots.mjs';
 // Scratch, which carries nothing from one step to the next.
 /**
  * What the last payment left short: for each entry (organAt of serving.mjs) the share of its water that was missing,
- * and that of its upkeep. `spend` fills the entry after the last organ too, with what the roots missed.
+ * and that of its upkeep. `spend` fills that of rootsEntry too, with what the roots missed.
  */
 export let missedWater = new Float64Array(64);
 export let missedEnergy = new Float64Array(64);
@@ -73,19 +73,6 @@ function photosynthesize(plant, species, prices, order, dt, books) {
   books.energyMade += made;
 }
 
-/**
- * Pays the upkeep in energy.
- * @param {Plant} plant changed in place
- * @param {Species} species
- * @param {number} dt s
- * @param {StepResult} books changed in place
- */
-function payUpkeep(plant, species, dt, books) {
-  const paid = Math.min(upkeepOf(plant, species) * dt, plant.energy);
-  plant.energy -= paid;
-  books.energyUsed += paid;
-}
-
 /** The field of `species.organs` for an organ of that kind. */
 const ORGANS = Object.freeze({ L: 'leaf', F: 'flower', T: 'stem' });
 
@@ -118,8 +105,8 @@ function serve(plant, species, order, resource, store, missed, dt) {
  * @returns {boolean} whether any organ or the roots missed some water or upkeep
  */
 export function spend(plant, species, around, prices, dt, books) {
-  const { pieces, index: { leaves, flowers, leafArea, youngest } } = plant;
-  const count = leaves.length + flowers.length + pieces.length;
+  const { leafArea, youngest } = plant.index;
+  const count = rootsEntry(plant);
   reserveScratch(count + 1);
   missedWater.fill(0, 0, count + 1);
   missedEnergy.fill(0, 0, count + 1);
@@ -146,10 +133,12 @@ export function spend(plant, species, around, prices, dt, books) {
 
   const upkeep = upkeepOf(plant, species) * dt;
   if (shareMissed(upkeep, Math.min(upkeep, plant.energy)) === 0) {
-    payUpkeep(plant, species, dt, books);
+    const used = Math.min(upkeep, plant.energy);
+    plant.energy -= used;
+    books.energyUsed += used;
     return shortOfWater;
   }
-  const wanted = species.roots.upkeep * plant.units * dt;
+  const wanted = rootUpkeep(plant, species) * dt;
   const forRoots = Math.min(wanted, plant.energy);
   missedEnergy[count] = shareMissed(wanted, forRoots);
   const eaten = forRoots + serve(plant, species, orderByWorth(plant, species, around, 'upkeep'), 'upkeep',

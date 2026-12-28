@@ -7,7 +7,7 @@
  * @typedef {object} FieldScratch
  * @property {number} nx grid width the buffers were sized for
  * @property {number} ny grid height the buffers were sized for
- * @property {Float64Array} delta per-cell density change accumulated over one substep
+ * @property {Float64Array} delta per column what the rows above have changed so far in the row at hand of a substep
  * @property {Float64Array} excess per-cell density above water_cap, frozen at the start of a spill substep
  */
 
@@ -34,8 +34,7 @@ const MM2_PER_M2 = 1e6;
  * @returns {FieldScratch}
  */
 export function createFieldScratch(grid) {
-  const n = grid.nx * grid.ny;
-  return { nx: grid.nx, ny: grid.ny, delta: new Float64Array(n), excess: new Float64Array(n) };
+  return { nx: grid.nx, ny: grid.ny, delta: new Float64Array(grid.nx), excess: new Float64Array(grid.nx * grid.ny) };
 }
 
 /**
@@ -154,7 +153,7 @@ export function deposit(grid, foot, params, scratch) {
  * the box could carry flux. `delta` must be zero on entry and is zero again on return.
  * @param {Float64Array} density mutated
  * @param {Float64Array} source values whose differences drive the flux
- * @param {Float64Array} delta scratch
+ * @param {Float64Array} delta scratch by column: what the row above gives each cell of the row at hand
  * @param {number} nx grid width
  * @param {number} k per-substep factor, ≤ K_MAX
  * @param {number} bx0
@@ -167,35 +166,36 @@ function relax(density, source, delta, nx, k, bx0, bx1, by0, by1) {
   const b = W_DIAG * k;
   for (let iy = by0; iy <= by1; iy++) {
     const row = iy * nx;
-    const hasSouth = iy + 1 <= by1;
+    // The last row stands in for the one below it, over edges that carry nothing.
+    const hasSouth = iy < by1;
+    const below = hasSouth ? row + nx : row;
+    const toSouth = hasSouth ? a : 0;
+    const toCorner = hasSouth ? b : 0;
+    // What the next cell of the row needs of this one is carried over, so that each cell is read and written once.
+    let here = source[row + bx0];
+    let southWest = 0;
+    let south = source[below + bx0];
+    let fromWest = 0;
+    let deltaSouthWest = 0;
+    let deltaSouth = 0;
     for (let ix = bx0; ix <= bx1; ix++) {
-      const i = row + ix;
-      const si = source[i];
-      let d = 0;
-      if (ix + 1 <= bx1) {
-        const f = a * (source[i + 1] - si);
-        d += f;
-        delta[i + 1] -= f;
-      }
-      if (hasSouth) {
-        const j = i + nx;
-        const f = a * (source[j] - si);
-        d += f;
-        delta[j] -= f;
-        if (ix + 1 <= bx1) {
-          const g = b * (source[j + 1] - si);
-          d += g;
-          delta[j + 1] -= g;
-        }
-        if (ix - 1 >= bx0) {
-          const g = b * (source[j - 1] - si);
-          d += g;
-          delta[j - 1] -= g;
-        }
-      }
-      density[i] += delta[i] + d;
-      delta[i] = 0;
+      const isLast = ix === bx1;
+      const east = isLast ? here : source[row + ix + 1];
+      const southEast = isLast ? here : source[below + ix + 1];
+      const e = a * (east - here);
+      const s = toSouth * (south - here);
+      const se = toCorner * (southEast - here);
+      const sw = ix === bx0 ? 0 : toCorner * (southWest - here);
+      density[row + ix] += delta[ix] - fromWest + (e + s + se + sw);
+      if (ix > bx0) delta[ix - 1] = deltaSouthWest - sw;
+      deltaSouthWest = deltaSouth - s;
+      deltaSouth = 0 - se;
+      fromWest = e;
+      southWest = south;
+      south = southEast;
+      here = east;
     }
+    delta[bx1] = deltaSouthWest;
   }
 }
 

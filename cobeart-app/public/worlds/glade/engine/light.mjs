@@ -445,21 +445,22 @@ function unitsAbove(blades, at, column, cell) {
  * @param {LightMap} map
  * @param {Blades} now holds the blade at `at` as it is in the map
  * @param {number} at
- * @param {Blades} later holds it at 0 as it will be
+ * @param {Blades} later holds it as it will be
+ * @param {number} laterAt where in `later`
  * @param {number} index as for takenFromOwn, of a blade in the map
  * @returns {number} mm²
  */
-export function takenOnceMoved({ head, next, cell, lit, owner }, map, now, at, later, index) {
+export function takenOnceMoved({ head, next, cell, lit, owner }, map, now, at, later, laterAt, index) {
   const scale = perUnit(map);
   let taken = 0;
-  for (let i = 0; i < BLADE_POINTS; i++) {
+  for (let i = laterAt; i < laterAt + BLADE_POINTS; i++) {
     const column = (later[i] / LEVELS) | 0;
     let seen = false;
-    for (let j = 0; j < i; j++) seen ||= ((later[j] / LEVELS) | 0) === column;
+    for (let j = laterAt; j < i; j++) seen ||= ((later[j] / LEVELS) | 0) === column;
     if (seen) continue;
     for (let n = head[column]; n >= 0; n = next[n]) {
       if (owner[n] === index) continue;
-      const above = unitsAbove(later, 0, column, cell[n]);
+      const above = unitsAbove(later, laterAt, column, cell[n]);
       if (above === 0) continue;
       const without = lit[n] * Math.exp(scale * unitsAbove(now, at, column, cell[n]));
       taken -= without * Math.expm1(-scale * above);

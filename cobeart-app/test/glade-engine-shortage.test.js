@@ -287,7 +287,7 @@ test('what a plant takes from its own leaves is judged where a growing organ wil
     for (const [k, organ] of [...leaves, ...flowers].entries()) {
       const at = organ.slot * BLADE_STRIDE;
       const shoot = engine.shootOf(plant, organ).symbol;
-      const got = engine.takenOnceGrown(plant, species, bed, shoot, organ, Math.min(k, leaves.length));
+      const got = engine.takenOnceGrown(plant, species, bed, organ.slot, Math.min(k, leaves.length));
       const now = engine.takenLight(species, bed, blades, at);
       engine.placeGrown(species, bed, shoot, organ.below, organ, organ.enclosing_m ?? 0, later, 0);
       engine.enterBlade(map, blades, at, -1);

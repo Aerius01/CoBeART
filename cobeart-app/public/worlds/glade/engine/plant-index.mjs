@@ -3,7 +3,7 @@
 // it. Pure module apart from the plant it changes.
 
 import { SIZE, VALUE_STRIDE } from './slots.mjs';
-import { indexShoots, isAlive, isLivingShoot } from './string.mjs';
+import { indexShoots, isAlive, isLivingShoot, retain } from './string.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').PlantSymbol} PlantSymbol */
@@ -32,7 +32,7 @@ import { indexShoots, isAlive, isLivingShoot } from './string.mjs';
  * @property {number[]} starts per living shoot (isLivingShoot of string.mjs) the entry in `leaves` of its oldest living
  *   leaf, or where it would stand; then the number of leaves
  * @property {number[]} flowerStarts the same for `flowers`
- * @property {Shoot[]} shoots those living shoots; empty while the plant is neither `flowering` nor `stemmed`
+ * @property {Shoot[]} shoots those living shoots
  * @property {number[]} youngest entries of leaves and flowers, youngest first: k in `leaves`, or leaves.length + k in
  *   `flowers`
  * @property {Project[]} projects every option of a place that would build a leaf
@@ -58,6 +58,22 @@ export const createIndex = () => ({
   flowerProjects: [], stemProjects: [], otherSlots: [], choices: 0, idle: [], refusedBy: null, appended: false,
 });
 
+/** Scratch: by entry of `youngest` the seq of its organ, as the objects lie apart in memory. */
+let seqs = new Float64Array(64);
+
+/** Enters organ `entry`, the last one so far, into `youngest`. */
+function enterYoungest(youngest, entry, seq) {
+  if (entry === seqs.length) {
+    const longer = new Float64Array(2 * entry);
+    longer.set(seqs);
+    seqs = longer;
+  }
+  seqs[entry] = seq;
+  let k = entry;
+  for (; k > 0 && seqs[youngest[k - 1]] < seq; k--) youngest[k] = youngest[k - 1];
+  youngest[k] = entry;
+}
+
 /** Refills what the index holds of the living flowers, and enters them into `youngest`, which holds the leaves. */
 function indexFlowers({ index }) {
   const { shoots, leaves, flowers, flowerSlots, flowerStarts, youngest } = index;
@@ -68,7 +84,8 @@ function indexFlowers({ index }) {
     for (const flower of shoots[s].flowers) {
       if (!isAlive(flower)) continue;
       flowers[count] = flower;
-      flowerSlots[count++] = flower.slot;
+      flowerSlots[count] = flower.slot;
+      enterYoungest(youngest, leaves.length + count++, flower.seq);
       size += flower.size;
     }
   }
@@ -77,12 +94,6 @@ function indexFlowers({ index }) {
   flowers.length = count;
   flowerSlots.length = count;
   index.flowerSize = size;
-  const seqOf = (entry) => (entry < leaves.length ? leaves[entry] : flowers[entry - leaves.length]).seq;
-  for (let entry = leaves.length; entry < leaves.length + flowers.length; entry++) {
-    let k = entry;
-    for (; k > 0 && seqOf(youngest[k - 1]) < seqOf(entry); k--) youngest[k] = youngest[k - 1];
-    youngest[k] = entry;
-  }
 }
 
 /**
@@ -105,15 +116,13 @@ export function indexOrgans(plant) {
       leaves[count] = leaf;
       slots[count] = leaf.slot;
       area += values[leaf.slot * VALUE_STRIDE + SIZE];
-      let k = count;
-      for (; k > 0 && leaves[youngest[k - 1]].seq < leaf.seq; k--) youngest[k] = youngest[k - 1];
-      youngest[k] = count++;
+      enterYoungest(youngest, count++, leaf.seq);
     }
     if (count === first && (leavesOnly || !isLivingShoot(shoot))) {
       if (shoot.others.length > 0) bareShoots[bare++] = shoot;
       continue;
     }
-    if (!leavesOnly) index.shoots[living] = shoot;
+    index.shoots[living] = shoot;
     starts[living++] = first;
   }
   starts[living] = count;
@@ -123,7 +132,7 @@ export function indexOrgans(plant) {
   slots.length = count;
   youngest.length = count;
   index.leafArea = area;
-  if (!leavesOnly) index.shoots.length = living;
+  index.shoots.length = living;
   if (stemmed) {
     index.stemSize = plant.pieces.reduce((sum, piece) => (isAlive(piece) ? sum + piece.size : sum), 0);
     index.bare = null;
@@ -158,12 +167,59 @@ export function barePieces(plant) {
 export const hasLivingOrgan = ({ index: { leaves, flowers, stemSize } }) =>
   leaves.length + flowers.length > 0 || stemSize > 0;
 
+/** Takes entry `k` out of the lists of the leaves or of the flowers. */
+function removeEntry(organs, slots, starts, k) {
+  organs.splice(k, 1);
+  slots.splice(k, 1);
+  for (let s = 0; s < starts.length; s++) if (starts[s] > k) starts[s]--;
+}
+
+/** The summed size of the organs in those slots, in their order, as indexOrgans sums it. */
+function sumSizes(values, slots) {
+  let size = 0;
+  for (const slot of slots) size += values[slot * VALUE_STRIDE + SIZE];
+  return size;
+}
+
+/**
+ * Takes a leaf or flower that has just ended out of the index, for a fraction of what indexOrgans costs. Its shoot must
+ * live on, and no stem piece may have ended with it.
+ * @param {Plant} plant its index is changed in place
+ * @param {Leaf | Flower} organ
+ */
+export function removeOrgan({ index, values }, organ) {
+  const { leaves, slots, starts, flowers, flowerSlots, flowerStarts, youngest } = index;
+  const isLeaf = organ.kind === 'L';
+  const k = (isLeaf ? leaves : flowers).indexOf(organ);
+  const entry = isLeaf ? k : leaves.length + k;
+  let count = 0;
+  for (const other of youngest) if (other !== entry) youngest[count++] = other > entry ? other - 1 : other;
+  youngest.length = count;
+  if (isLeaf) {
+    removeEntry(leaves, slots, starts, k);
+    index.leafArea = sumSizes(values, slots);
+  } else {
+    removeEntry(flowers, flowerSlots, flowerStarts, k);
+    index.flowerSize = sumSizes(values, flowerSlots);
+  }
+  // The piece it stood on may be bare now.
+  index.bare = null;
+}
+
 /**
  * Refills the whole index, after which every idle place is asked again.
  * @param {Plant} plant its index is changed in place
  */
 export function indexPlant(plant) {
   indexOrgans(plant);
+  indexPlaces(plant);
+}
+
+/**
+ * Refills the part of the index that concerns places, after which every idle one is asked again.
+ * @param {Plant} plant its index is changed in place
+ */
+export function indexPlaces(plant) {
   const { shoots, index, flowering, stemmed } = plant;
   const { projects, projectSlots, flowerProjects, stemProjects, otherSlots, idle } = index;
   let placed = 0;
@@ -225,6 +281,20 @@ export function rewrite(plant, symbols) {
   if (plant.stemmed) plant.pieces = /** @type {Stem[]} */ (symbols.filter(({ kind }) => kind === 'T'));
   indexPlant(plant);
   plant.poseStale = true;
+}
+
+/**
+ * Takes places out of the string, for a fraction of what `rewrite` costs: organs, shoots and what is below them stay.
+ * @param {Plant} plant changed in place, its organs indexed
+ * @param {readonly SpeciesSymbol[]} places
+ */
+export function removePlaces(plant, places) {
+  const remains = (symbol) => !places.includes(symbol);
+  retain(plant.symbols, remains);
+  for (const { others } of plant.shoots) retain(others, remains);
+  // One without a living organ is bare only while it has a place.
+  retain(plant.index.bareShoots, ({ others }) => others.length > 0);
+  indexPlaces(plant);
 }
 
 /**

@@ -8,12 +8,14 @@
 import { presentValues, stemBurden, yieldWorth } from './economy.mjs';
 import { healthAfter } from './fading.mjs';
 import { BLADE_STRIDE, bladeArea, enterBlade } from './light.mjs';
-import { barePieces, bears, hasLivingOrgan, indexOrgans, indexPlant, rewrite } from './plant-index.mjs';
+import {
+  barePieces, bears, hasLivingOrgan, indexOrgans, indexPlaces, removeOrgan, removePlaces, rewrite,
+} from './plant-index.mjs';
 import { litOnceGrown, potential, readLight, takenOnceGrown } from './plant-light.mjs';
 import { loseOwnProjects, prospectAtPrices, prospectAsValued } from './projects.mjs';
 import { bloomSize, flowerWorth, needToBloom } from './reproduction.mjs';
 import { loseRoots, loseUnit } from './roots.mjs';
-import { PAID, VALUE_STRIDE, closeProject, releaseSlot } from './slots.mjs';
+import { PAID, SETTLED, SIZE, VALUE_STRIDE, closeProject, releaseSlot } from './slots.mjs';
 import { organAt } from './serving.mjs';
 import { isOnPieceOf, placesOn, shootOf } from './stems.mjs';
 import { dropEmptyShoots, isAlive, isLivingShoot, retain, speciesSymbolsAfter } from './string.mjs';
@@ -23,6 +25,7 @@ import { DROPPED_LAST, JUST_DROPPED, stemOf } from './species.mjs';
 /** @typedef {import('./species.mjs').Leaf} Leaf */
 /** @typedef {import('./species.mjs').Flower} Flower */
 /** @typedef {import('./species.mjs').Stem} Stem */
+/** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 /** @typedef {import('./economy.mjs').Prices} Prices */
 /** @typedef {import('./light.mjs').LightMap} LightMap */
 /** @typedef {import('./plant.mjs').Plant} Plant */
@@ -99,13 +102,9 @@ function endWitheredPieces(plant, species, removed, books) {
 
 /** Takes the few symbols `removed` out of the string after organs have ended. */
 function removeSymbols(plant, removed) {
-  if (removed.length > 0) {
-    retain(plant.symbols, (symbol) => !removed.includes(symbol));
-    rewrite(plant, plant.symbols);
-    return;
-  }
-  if (plant.index.appended) indexPlant(plant);
-  else indexOrgans(plant);
+  indexOrgans(plant);
+  if (removed.length > 0) removePlaces(plant, removed);
+  else if (plant.index.appended) indexPlaces(plant);
   plant.healthStale = true;
 }
 
@@ -186,16 +185,17 @@ function setApart(plant, shoot, tip) {
 /**
  * Shoots that live no more lose their places but a tip that outlives them; a plant that lives no more is dead and loses
  * all its places and what it holds. If nothing of it is left to fade it is gone at once.
- * @param {Plant} plant changed in place
+ * @param {Plant} plant changed in place, its organs indexed
  * @param {Species} species
  * @param {StepResult} books changed in place
+ * @param {SpeciesSymbol[]} [removed] places lost before that are still in the string, from which they go now
  */
-export function retire(plant, species, books) {
+export function retire(plant, species, books, removed = []) {
   const isDying = dies(plant);
-  const removed = [];
   let parted = false;
-  const ended = plant.shoots.filter((shoot) => isDying || !isLivingShoot(shoot));
-  for (const { symbol: shoot, leaves, flowers, others } of ended) {
+  for (const ended of plant.shoots) {
+    if (!isDying && isLivingShoot(ended)) continue;
+    const { symbol: shoot, leaves, flowers, others } = ended;
     for (const place of others) {
       if (isDying || !place.isTip) {
         losePlace(plant, species, place, books);
@@ -206,8 +206,10 @@ export function retire(plant, species, books) {
       }
     }
   }
-  if (removed.length > 0) retain(plant.symbols, (symbol) => !removed.includes(symbol));
-  if (removed.length > 0 || parted) rewrite(plant, plant.symbols);
+  if (parted) {
+    retain(plant.symbols, (symbol) => !removed.includes(symbol));
+    rewrite(plant, plant.symbols);
+  } else if (removed.length > 0) removePlaces(plant, removed);
   if (!isDying) return;
   plant.dead = true;
   books.waterLost += plant.water;
@@ -222,38 +224,38 @@ export function retire(plant, species, books) {
  * Whether the lean of its shoot rests on `organ` alone: the last living one the shoot has before any stem piece, not
  * counting flowers that do not lean it.
  */
-function isLastToLean(plant, organ) {
-  const { symbol, leaves, flowers } = shootOf(plant, organ);
-  const counts = (other) =>
-    isAlive(other) && !isOnPieceOf(symbol, other.below) && (other.kind === 'L' || plant.flowersLean);
-  return counts(organ) && [...leaves, ...flowers].filter(counts).length === 1;
+function isLastToLean(plant, { symbol, leaves, flowers }, organ) {
+  const counts = (each) =>
+    isAlive(each) && !isOnPieceOf(symbol, each.below) && (each.kind === 'L' || plant.flowersLean);
+  const other = (each) => each !== organ && counts(each);
+  return counts(organ) && !leaves.some(other) && !flowers.some(other);
 }
 
-/** Drops a leaf or flower: endOrgan, and it wilts over `wilt_s`. */
-function dropOrgan(plant, species, map, organ, removed, books) {
-  organ.dropped = isLastToLean(plant, organ) ? DROPPED_LAST : JUST_DROPPED;
+/** Drops a leaf or flower of `shoot`: endOrgan, and it wilts over `wilt_s`. */
+function dropOrgan(plant, species, map, shoot, organ, removed, books) {
+  organ.dropped = isLastToLean(plant, shoot, organ) ? DROPPED_LAST : JUST_DROPPED;
   endOrgan(plant, species, map, organ, removed, books);
   organ.wiltRate = organ.health / species.water.wilt_s;
   books.drops++;
 }
 
 /**
- * What leastWorthKeeping returns, one object for all calls: the organ to drop, null for none, and the `room` that
+ * What leastWorthKeeping finds, one object for all calls: the organ to drop, null for none, and the `room` that
  * dropLeavesAndFlowers returns once there is none. The fraction makes V8 store a double.
  * @type {{organ: Leaf | Flower | null, room: number}}
  */
 const verdict = { organ: null, room: 0.5 };
 
 /**
- * The living leaf or flower whose keeping falls the furthest short of what comes back of it at usual prices, null if
- * none does. One that is worth keeping at the prices of the moment is passed over: a plant builds by these, and while
- * its usual prices still tell of a dearer time, as after a drought, it would drop what it has just built.
+ * Sets `verdict` to the living leaf or flower whose keeping falls the furthest short of what comes back of it at usual
+ * prices, null if none does. One that is worth keeping at the prices of the moment is passed over: a plant builds by
+ * these, and while its usual prices still tell of a dearer time, as after a drought, it would drop what it has just
+ * built.
  * What still grows is judged where it will lie. A leaf without a blade yet, newborn or still inside a sheath, is not
  * judged.
- * @returns {typeof verdict} valid until the next call
  */
 function leastWorthKeeping(plant, species, around, now) {
-  const { blades, usual, index: { leaves, flowers } } = plant;
+  const { blades, values, usual, index: { leaves, slots, flowers } } = plant;
   const { flows } = species.organs.leaf;
   const { recover_share: share } = species.decisions;
   const usualWorth = presentValues(usual, 0);
@@ -271,38 +273,34 @@ function leastWorthKeeping(plant, species, around, now) {
     shortfall = beyond;
     verdict.organ = organ;
   };
-  let k = 0;
   // Flowers of one size have the same need.
   let sized = 0;
   let need = 0;
-  for (const { symbol, leaves: ofShoot, flowers: blooms } of plant.shoots) {
-    for (const leaf of ofShoot) {
-      if (!isAlive(leaf)) continue;
-      const entry = k++;
-      if (!leaf.settled && bladeArea(blades, leaf.slot * BLADE_STRIDE) === 0) continue;
-      const { size } = leaf;
-      const light = potential[entry] - takenOnceGrown(plant, species, around, symbol, leaf, entry);
-      const keepingNow = yieldWorth(worthNow, flows, light, size);
-      if (keepingNow < share * size * now.energy.value) {
-        judge(leaf, keepingNow, yieldWorth(usualWorth, flows, light, size));
-      }
-    }
-    for (const flower of blooms) {
-      if (!isAlive(flower)) continue;
-      const { size } = flower;
-      if (size !== sized) {
-        need = needToBloom(plant, species, bloom - size);
-        sized = size;
-      }
-      const lit = litOnceGrown(plant, species, around, symbol, flower);
-      const lost = flows.income * takenOnceGrown(plant, species, around, symbol, flower, leaves.length);
-      const keepingNow = flowerWorth(species, now, worthNow, size, need, lit, lost);
-      if (keepingNow < share * flower.cost * now.energy.value) {
-        judge(flower, keepingNow, flowerWorth(species, usual, usualWorth, size, need, lit, lost));
-      }
+  // By the packed numbers alone, as the objects lie elsewhere in memory.
+  for (let k = 0; k < slots.length; k++) {
+    const slot = slots[k];
+    const o = slot * VALUE_STRIDE;
+    if (values[o + SETTLED] === 0 && bladeArea(blades, slot * BLADE_STRIDE) === 0) continue;
+    const size = values[o + SIZE];
+    const light = potential[k] - takenOnceGrown(plant, species, around, slot, k);
+    const keepingNow = yieldWorth(worthNow, flows, light, size);
+    if (keepingNow < share * size * now.energy.value) {
+      judge(leaves[k], keepingNow, yieldWorth(usualWorth, flows, light, size));
     }
   }
-  return verdict;
+  for (const flower of flowers) {
+    const { size } = flower;
+    if (size !== sized) {
+      need = needToBloom(plant, species, bloom - size);
+      sized = size;
+    }
+    const lit = litOnceGrown(plant, around, flower);
+    const lost = flows.income * takenOnceGrown(plant, species, around, flower.slot, leaves.length);
+    const keepingNow = flowerWorth(species, now, worthNow, size, need, lit, lost);
+    if (keepingNow < share * flower.cost * now.energy.value) {
+      judge(flower, keepingNow, flowerWorth(species, usual, usualWorth, size, need, lit, lost));
+    }
+  }
 }
 
 /**
@@ -319,17 +317,31 @@ function leastWorthKeeping(plant, species, around, now) {
  *   one, which go on changing in a resting plant
  */
 export function dropLeavesAndFlowers(plant, species, around, now, books) {
-  for (;;) {
-    const { organ, room } = leastWorthKeeping(plant, species, around, now);
-    if (organ === null) return room;
-    const removed = [];
-    dropOrgan(plant, species, around.map, organ, removed, books);
+  leastWorthKeeping(plant, species, around, now);
+  if (verdict.organ === null) return verdict.room;
+  // A drop puts the projects back in string order, by which plants pay and the needs of flowers are summed.
+  if (plant.index.appended) indexPlaces(plant);
+  // Places that are lost stay in the string until all is dropped or a shoot ends: judging looks at organs alone.
+  let removed = [];
+  while (verdict.organ !== null) {
+    const { organ } = verdict;
+    const shoot = shootOf(plant, organ);
+    const { deaths } = books;
+    dropOrgan(plant, species, around.map, shoot, organ, removed, books);
     endWitheredPieces(plant, species, removed, books);
-    removeSymbols(plant, removed);
-    retire(plant, species, books);
-    if (plant.dead) return 0;
+    // Only a shoot or stem piece that ends with it gives `retire` anything to do.
+    if (books.deaths > deaths || !isLivingShoot(shoot)) {
+      indexOrgans(plant);
+      retire(plant, species, books, removed);
+      if (plant.dead) return 0;
+      removed = [];
+    } else removeOrgan(plant, organ);
     readLight(plant, species, around);
+    leastWorthKeeping(plant, species, around, now);
   }
+  if (removed.length > 0) removePlaces(plant, removed);
+  plant.healthStale = true;
+  return verdict.room;
 }
 
 /**

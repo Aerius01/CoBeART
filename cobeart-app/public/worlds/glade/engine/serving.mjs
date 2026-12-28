@@ -122,7 +122,7 @@ function valueOrgans(plant, species, around, scarce, bloom) {
     for (let k = flowerStarts[s]; k < flowerStarts[s + 1]; k++) {
       const flower = flowers[k];
       const light = needToBloom(plant, species, bloom - flower.size) *
-        litOnceGrown(plant, species, around, shoots[s].symbol, flower);
+        litOnceGrown(plant, around, flower);
       const entry = leaves.length + k;
       worth[entry] = worthPerUse(species, usual, scarce, flower, light, 0, 0);
       carry(flower.below, worth[entry]);

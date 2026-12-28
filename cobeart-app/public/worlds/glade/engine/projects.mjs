@@ -106,10 +106,11 @@ function bestOption(values, { project: first }) {
   return best;
 }
 
-/** Takes from the offers every option that is not the best of its place (GF25). */
-function keepBestOptions(values) {
+/** Takes from the offers all that are not worth paying and every option that is not the best of its place (GF25). */
+function keepWorthyOptions(values) {
   let kept = 0;
   for (let i = 0; i < offered; i++) {
+    if (!(offers[i].ratio > 1)) continue;
     const { target } = offers[i];
     if (!isUndecided(target) || bestOption(values, target.place) === target) offers[kept++] = offers[i];
   }
@@ -313,7 +314,7 @@ export function prospectAtPrices(plant, species, around, places, prices) {
  */
 export function valueProjects(plant, species, around, prices) {
   const { phyllochron_s: phyllochron } = species;
-  const { values, index: { projects, projectSlots, flowerProjects, stemProjects, choices } } = plant;
+  const { values, index: { projects, projectSlots, flowerProjects, stemProjects } } = plant;
   const growth = leafGrowth(species);
   offered = 0;
   let worthy = false;
@@ -346,10 +347,12 @@ export function valueProjects(plant, species, around, prices) {
   }
   const ofRoot = offerOwn(plant, plant.root, ROOT_PHYLLOCHRONS * phyllochron,
     (delay) => rootWorth(species, around, prices, delay), prices);
-  if (choices > 0) keepBestOptions(values);
-  if (hasOthers) keepOneNewFlower(plant);
+  // Without one, nobody pays, and the projects need not be looked at.
+  if (ofRoot <= 1 && !worthy) offered = 0;
+  if (offered > 0) keepWorthyOptions(values);
+  if (offered > 0 && hasOthers) keepOneNewFlower(plant);
   offers.length = offered;
-  return ofRoot > 1 || worthy;
+  return offered > 0;
 }
 
 /** Settles a place on the option it pays and gives up the others, into which nothing was paid. */

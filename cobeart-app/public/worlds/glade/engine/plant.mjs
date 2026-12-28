@@ -76,6 +76,9 @@ import { updateUsual } from './usual.mjs';
  * @property {Int32Array} blades BLADE_STRIDE numbers per slot: where the blade of a living leaf or flower lies in the
  *   light map, or that of a place's project would when it and every stem piece below are full grown, for a stem piece
  *   that of the organ it is for; empty for the plant's own projects
+ * @property {Int32Array} grownBlades by slot as `blades`: where the blade of a living leaf or flower will lie once it
+ *   and every stem piece below are full grown. Written when it is first placed, as it stays the same while it grows; of
+ *   a project it means nothing
  * @property {Float64Array} values VALUE_STRIDE numbers per slot
  * @property {number[]} freeSlots
  * @property {boolean} settled no blade in the light map changes any more, and no stem piece grows
@@ -241,7 +244,7 @@ export function createPlant(species, seed, paid = null) {
     index: createIndex(), water, energy, units: 1,
     rootHealth: 1, rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, seedPace: 0, inflow: 0, income: 0, need: 0,
     prices: null, usual: null, mmPerModelMetre: 0, shapes: null,
-    blades: new Int32Array(0), values: new Float64Array(0),
+    blades: new Int32Array(0), grownBlades: new Int32Array(0), values: new Float64Array(0),
     freeSlots: [], rest: createRestMemo(),
     settled: false, restless: false, poseStale: true, healthStale: false, time: 0, lastDt: 0, clock: 0, lastClock: 0,
     shownClock: 0, dead: false, gone: false, rng: seedRng(seed), nextSeq: 0, pose: new Float64Array(0),

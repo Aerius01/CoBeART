@@ -1,7 +1,7 @@
-// The slots of a plant: the packed layout of `plant.blades` and `plant.values`, one slot per living leaf or
-// flower or open project (plant.mjs says why; an option for a stem piece has the blade of the organ it is for, the
-// plant's own projects have an empty one), how a slot is taken and given back, and how a project of the plant itself,
-// its root or its seed, is opened and closed. Pure module.
+// The slots of a plant: the packed layout of `plant.blades`, `plant.grownBlades` and `plant.values`, one slot per
+// living leaf or flower or open project (plant.mjs says why; an option for a stem piece has the blade of the organ it
+// is for, the plant's own projects have an empty one), how a slot is taken and given back, and how a project of the
+// plant itself, its root or its seed, is opened and closed. Pure module.
 
 import { BLADE_STRIDE } from './light.mjs';
 
@@ -11,8 +11,10 @@ import { BLADE_STRIDE } from './light.mjs';
 export const VALUE_STRIDE = 4;
 /** A leaf's or flower's `size`, for a leaf its area and its cost at once; a project's `cost` in energy. */
 export const SIZE = 0;
-/** Leaf: area of its full-grown blade in the light map's unit; 0 until first placed. */
+/** Leaf or flower: area of its full-grown blade in the light map's unit; 0 until first placed. */
 export const GROWN = 1;
+/** Leaf or flower: 1 once its blade in the light map changes no more, as its `settled` says. */
+export const SETTLED = 2;
 /** Project: energy paid. */
 export const PAID = 1;
 /**
@@ -23,8 +25,8 @@ export const RATIO = 2;
 export const LIGHT = 3;
 
 /**
- * A slot for an organ or project of `size`, with an empty blade. May replace `plant.blades` and `plant.values`, so read
- * them again afterwards.
+ * A slot for an organ or project of `size`, with an empty blade. May replace `plant.blades`, `plant.grownBlades` and
+ * `plant.values`, so read them again afterwards.
  * @param {Plant} plant changed in place
  * @param {number} size the organ's size or the project's cost
  * @returns {number} the slot
@@ -33,9 +35,11 @@ export function takeSlot(plant, size) {
   if (plant.freeSlots.length === 0) {
     const count = plant.values.length / VALUE_STRIDE;
     const wanted = Math.max(8, 2 * count);
-    const { blades: oldBlades, values: oldValues } = plant;
+    const { blades: oldBlades, grownBlades: oldGrown, values: oldValues } = plant;
     plant.blades = new Int32Array(wanted * BLADE_STRIDE);
     plant.blades.set(oldBlades);
+    plant.grownBlades = new Int32Array(wanted * BLADE_STRIDE);
+    plant.grownBlades.set(oldGrown);
     plant.values = new Float64Array(wanted * VALUE_STRIDE);
     plant.values.set(oldValues);
     for (let slot = wanted - 1; slot >= count; slot--) plant.freeSlots.push(slot);

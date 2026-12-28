@@ -88,8 +88,7 @@ test('a flower with nothing above has all its light, one under a canopy what tha
     const sown = sownWith(engine);
     const { species, plant, bed } = sown;
     const flower = putFlower(engine, sown, 0.3, size);
-    const lit = () => engine.litOnceGrown(plant, species, bed, plant.shoots.find(({ flowers }) =>
-      flowers.includes(flower)).symbol, flower);
+    const lit = () => engine.litOnceGrown(plant, bed, flower);
     for (const seconds of [0.3, 30]) {
       plant.energy = 15;
       run(engine, plant, species, bed, seconds);

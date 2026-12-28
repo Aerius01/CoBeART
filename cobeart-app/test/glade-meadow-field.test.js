@@ -395,10 +395,13 @@ const assertDrawn = (api, field, state, speciesList, interval, what) => {
       continue;
     }
     assert.equal(got.length, count, `${what}: leaves of plant ${i}`);
-    // A kept record is posed on from its last write and drifts from a fresh pose, by up to 0.01 in some runs
-    // and 0.0042 in the one below.
-    got.flat().forEach((v, k) => assert.ok(Math.abs(v - want[k]) <= 5e-3 * Math.max(1, Math.abs(v)),
-      `${what}: plant ${i} leaf ${Math.floor(k / 16)} slot ${k % 16} is ${v}, was ${want[k]}`));
+    // Records posed in the last step interpolate the shoot's axis (slots 4, 5) and the enclosed height (10) across it.
+    const between = plant.shownClock === plant.clock && alpha > 0 && alpha < 1;
+    got.flat().forEach((v, k) => {
+      const tolerance = between && [4, 5, 10].includes(k % 16) ? 5e-3 : 1e-4;
+      assert.ok(Math.abs(v - want[k]) <= tolerance * Math.max(1, Math.abs(v)),
+        `${what}: plant ${i} leaf ${Math.floor(k / 16)} slot ${k % 16} is ${v}, was ${want[k]}`);
+    });
   }
 };
 

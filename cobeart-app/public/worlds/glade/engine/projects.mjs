@@ -11,12 +11,11 @@ import { bloomSize, flowerWorth, isBegun, needForOption } from './reproduction.m
 import { ROOT_PHYLLOCHRONS, rootWorth } from './roots.mjs';
 import { hasRipeSeed, spareForSeeds } from './seeds.mjs';
 import { LIGHT, PAID, RATIO, SIZE, VALUE_STRIDE, closeProject } from './slots.mjs';
-import { placesOn } from './stems.mjs';
 import { priceOf, stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./species.mjs').Project} Project */
-/** @typedef {import('./species.mjs').Stem} Stem */
+/** @typedef {import('./species.mjs').SpeciesSymbol} SpeciesSymbol */
 /** @typedef {import('./economy.mjs').Prices} Prices */
 /** @typedef {import('./plant.mjs').Plant} Plant */
 /** @typedef {import('./plant.mjs').Surroundings} Surroundings */
@@ -259,17 +258,17 @@ const beyond = (plant, species, option, ratio, { energy }) =>
   (ratio - 1) * leftFor(plant, species, option) * energy.value;
 
 /**
- * What the best open option of the places on a stem piece is worth beyond what is left to pay for it: what the piece is
- * still good for, at least 0 (GF23).
+ * What the best open option of some places is worth beyond what is left to pay for it, at least 0: what a bare stem
+ * piece (GF23) or a bare shoot (GF66) with these places is still good for.
  * @param {Plant} plant its projects as the last `valueProjects` valued them
  * @param {Species} species
- * @param {Stem} piece
+ * @param {readonly SpeciesSymbol[]} places
  * @param {Prices} prices those of that valuation
  * @returns {number}
  */
-export function prospectAsValued(plant, species, piece, prices) {
+export function prospectAsValued(plant, species, places, prices) {
   let best = 0;
-  for (const { project } of placesOn(plant, piece)) {
+  for (const { project } of places) {
     for (let option = project; option !== null; option = option.next) {
       best = Math.max(best, beyond(plant, species, option, plant.values[option.slot * VALUE_STRIDE + RATIO], prices));
     }
@@ -282,16 +281,16 @@ export function prospectAsValued(plant, species, piece, prices) {
  * @param {Plant} plant left as it was
  * @param {Species} species
  * @param {Surroundings} around its `own` filled with the plant's blades
- * @param {Stem} piece
+ * @param {readonly SpeciesSymbol[]} places
  * @param {Prices} prices
  * @returns {number}
  */
-export function prospectAtPrices(plant, species, around, piece, prices) {
+export function prospectAtPrices(plant, species, around, places, prices) {
   const { values } = plant;
   const bloom = bloomSize(plant);
   forgetKept();
   let best = 0;
-  for (const { project } of placesOn(plant, piece)) {
+  for (const { project } of places) {
     for (let option = project; option !== null; option = option.next) {
       const at = option.slot * VALUE_STRIDE + LIGHT;
       const light = values[at];

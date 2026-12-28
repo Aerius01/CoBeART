@@ -915,7 +915,8 @@ test('what could grow on a piece is valued wholly at the prices asked for, also 
   const worth = flowerWorthByHand(species, cheap, { lit, size: 0.8, delay: species.phyllochron_s });
   const expected = worth - 0.8 * FLOWER.cost * cheap.energy.value;
   assert.ok(expected > 0, `${expected}`);
-  close(engine.prospectAtPrices(plant, species, bed, plant.pieces[0], cheap), expected, 'prospect', 1e-9);
+  const places = engine.placesOn(plant, plant.pieces[0]);
+  close(engine.prospectAtPrices(plant, species, bed, places, cheap), expected, 'prospect', 1e-9);
 });
 
 test('valuing what could grow on a piece at other prices leaves the light of the options as it was', async () => {
@@ -924,7 +925,7 @@ test('valuing what could grow on a piece at other prices leaves the light of the
   // A mark that no valuation would write.
   plant.values[slot * engine.VALUE_STRIDE + engine.LIGHT] = 123;
   const before = [...plant.values];
-  assert.ok(engine.prospectAtPrices(plant, species, bed, plant.pieces[0], cheap) > 0);
+  assert.ok(engine.prospectAtPrices(plant, species, bed, engine.placesOn(plant, plant.pieces[0]), cheap) > 0);
   assert.deepEqual([...plant.values], before);
 });
 
@@ -974,9 +975,9 @@ test('a bare piece on which nothing pays goes although a full store has no room 
     { values: { recover: 1, upkeep: 0.01, uptake: 1, store: 200 }, stem: { flows: { water: 1e-6, upkeep: 0 } } }));
   const plant = engine.createPlant(species, 1);
   const bed = createBed(engine, species);
-  // Its leaf grows up first, which then keeps the store full.
-  run(engine, plant, species, bed, 5);
   put(engine, plant, 0, [PIECE, X], 0.8);
+  // Its leaf grew up long ago and keeps the store full.
+  plant.leaves[0].birth = -10;
   plant.rest.species = null;
   plant.energy = species.energy.store_max;
   const before = held(engine, plant);

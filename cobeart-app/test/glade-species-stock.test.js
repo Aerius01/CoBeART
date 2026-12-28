@@ -312,7 +312,7 @@ test('water and energy balance after every step of whole lives with droughts, in
     const [m, engine] = [await load(), await loadEngine()];
     const draw = seededDraw(m);
     const seen = { unitsLost: 0, leafless: 0, bloomed: 0, gone: 0 };
-    for (let life = 0; life < 2 * (SEEDS + RANDOM_SETS); life++) {
+    for (let life = 0; life < 2 * (SEEDS + RANDOM_SETS + 20); life++) {
       const preset = life % 2 ? 'walking' : 'standing';
       const values = life < 2 * SEEDS ? valuesOf(m, preset) : randomValues(m, preset, draw);
       const species = m.createStock(values);

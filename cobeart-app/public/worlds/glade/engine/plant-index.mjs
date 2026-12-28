@@ -28,6 +28,7 @@ import { indexShoots, isAlive, isLivingShoot } from './string.mjs';
  * @property {number} flowerSize their summed size
  * @property {number} stemSize summed size of the living stem pieces
  * @property {Stem[] | null} bare those of them with nothing living on them, or null until barePieces is asked for them
+ * @property {Shoot[]} bareShoots those of which only the tip is left (GF60), once retire of losses.mjs has seen them
  * @property {number[]} starts per living shoot (isLivingShoot of string.mjs) the entry in `leaves` of its oldest living
  *   leaf, or where it would stand; then the number of leaves
  * @property {number[]} flowerStarts the same for `flowers`
@@ -53,9 +54,8 @@ import { indexShoots, isAlive, isLivingShoot } from './string.mjs';
 /** @returns {PlantIndex} */
 export const createIndex = () => ({
   leaves: [], slots: [], leafArea: 0, flowers: [], flowerSlots: [], flowerSize: 0, stemSize: 0, bare: null,
-  starts: [0], flowerStarts: [0], shoots: [], youngest: [], projects: [], projectSlots: [], flowerProjects: [],
-  stemProjects: [],
-  otherSlots: [], choices: 0, idle: [], refusedBy: null, appended: false,
+  bareShoots: [], starts: [0], flowerStarts: [0], shoots: [], youngest: [], projects: [], projectSlots: [],
+  flowerProjects: [], stemProjects: [], otherSlots: [], choices: 0, idle: [], refusedBy: null, appended: false,
 });
 
 /** Refills what the index holds of the living flowers, and enters them into `youngest`, which holds the leaves. */
@@ -93,10 +93,11 @@ export function indexOrgans(plant) {
   const { shoots, index, values, flowering, stemmed } = plant;
   // Of a plant with leaves alone the living shoots are those with a living leaf.
   const leavesOnly = !flowering && !stemmed;
-  const { leaves, slots, starts, youngest } = index;
+  const { leaves, slots, starts, youngest, bareShoots } = index;
   let count = 0;
   let area = 0;
   let living = 0;
+  let bare = 0;
   for (const shoot of shoots) {
     const first = count;
     for (const leaf of shoot.leaves) {
@@ -108,12 +109,16 @@ export function indexOrgans(plant) {
       for (; k > 0 && leaves[youngest[k - 1]].seq < leaf.seq; k--) youngest[k] = youngest[k - 1];
       youngest[k] = count++;
     }
-    if (count === first && (leavesOnly || !isLivingShoot(shoot))) continue;
+    if (count === first && (leavesOnly || !isLivingShoot(shoot))) {
+      if (shoot.others.length > 0) bareShoots[bare++] = shoot;
+      continue;
+    }
     if (!leavesOnly) index.shoots[living] = shoot;
     starts[living++] = first;
   }
   starts[living] = count;
   starts.length = living + 1;
+  bareShoots.length = bare;
   leaves.length = count;
   slots.length = count;
   youngest.length = count;

@@ -13,7 +13,7 @@
 
 import { seedRng } from '../sim/rng.mjs';
 import { ageOrgans, agePieces, removeFaded } from './fading.mjs';
-import { dropLeavesAndFlowers, dropPieces, retire, wither } from './losses.mjs';
+import { dropLeavesAndFlowers, dropPieces, dropTips, retire, wither } from './losses.mjs';
 import { fullWater, inflowAfter, priceResources, upkeepOf } from './needs.mjs';
 import { drawFrom, startProjects } from './options.mjs';
 import { barePieces, createIndex, rewrite } from './plant-index.mjs';
@@ -315,15 +315,15 @@ function live(plant, species, around, dt, books) {
   if (plant.dead) return;
   startProjects(plant, species, around);
   let worthy = valueProjects(plant, species, around, prices);
-  if (plant.stemmed && dropPieces(plant, species, around, prices, books)) {
-    if (plant.dead) return;
-    worthy = valueProjects(plant, species, around, prices);
-  }
+  const lostPieces = plant.stemmed && dropPieces(plant, species, around, prices, books);
+  if (plant.dead) return;
+  const lostPaidTip = dropTips(plant, species, around, prices, books);
+  if (lostPieces || lostPaidTip) worthy = valueProjects(plant, species, around, prices);
   paySeed(plant, species, openFlowerSize(plant, species), upkeepOf(plant, species), dt);
   if (worthy) buildOrgans(plant, invest(plant, dt), books);
   // Nothing was worth paying but a seed. A resting plant pays for seeds too, and what it has lost goes on fading, but a
-  // bare stem piece is only waiting to be dropped.
-  if (!worthy && plant.settled && dropRoom > 0 && barePieces(plant).length === 0) {
+  // bare stem piece or tip is only waiting to be dropped.
+  if (!worthy && plant.settled && dropRoom > 0 && barePieces(plant).length + plant.index.bareShoots.length === 0) {
     remember(plant, species, around, prices, caught, potential, dropRoom);
   }
 }

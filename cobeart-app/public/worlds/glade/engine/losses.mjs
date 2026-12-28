@@ -2,7 +2,7 @@
 // they are worth less than what comes back of them, the places that go with them, and its death. Energy that does not
 // come back is booked as lost. What is lost withers and fades on in fading.mjs.
 // Each organ stands for itself (`wither`, `dropLeavesAndFlowers`, `dropPieces`), the tip of a shoot outlives its leaves
-// (GF60), and the roots wither too (GF61).
+// (GF60) for as long as growing there would pay (GF66, `dropTips`), and the roots wither too (GF61).
 // Pure module apart from the plant and the light map it changes.
 
 import { presentValues, stemBurden, yieldWorth } from './economy.mjs';
@@ -13,10 +13,10 @@ import { litOnceGrown, potential, readLight, takenOnceGrown } from './plant-ligh
 import { loseOwnProjects, prospectAtPrices, prospectAsValued } from './projects.mjs';
 import { bloomSize, flowerWorth, needToBloom } from './reproduction.mjs';
 import { loseRoots, loseUnit } from './roots.mjs';
-import { closeProject, releaseSlot } from './slots.mjs';
+import { PAID, VALUE_STRIDE, closeProject, releaseSlot } from './slots.mjs';
 import { organAt } from './serving.mjs';
 import { isOnPieceOf, placesOn, shootOf } from './stems.mjs';
-import { isAlive, isLivingShoot, retain, speciesSymbolsAfter } from './string.mjs';
+import { dropEmptyShoots, isAlive, isLivingShoot, retain, speciesSymbolsAfter } from './string.mjs';
 import { DROPPED_LAST, JUST_DROPPED, stemOf } from './species.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -355,9 +355,10 @@ export function dropPieces(plant, species, around, now, books) {
   let drops = 0;
   for (const piece of barePieces(plant)) {
     const back = returnOf(plant.energy, species, paidFor(piece));
-    if (!isWorthless(species, piece, prospectAsValued(plant, species, piece, now), now, back)) continue;
+    const places = placesOn(plant, piece);
+    if (!isWorthless(species, piece, prospectAsValued(plant, species, places, now), now, back)) continue;
     const { usual } = plant;
-    if (!isWorthless(species, piece, prospectAtPrices(plant, species, around, piece, usual), usual, back)) continue;
+    if (!isWorthless(species, piece, prospectAtPrices(plant, species, around, places, usual), usual, back)) continue;
     endPiece(plant, species, piece, removed, books);
     piece.fadeStart = plant.time + species.water.wilt_s;
     piece.wiltRate = piece.health / species.water.wilt_s;
@@ -369,4 +370,47 @@ export function dropPieces(plant, species, around, now, books) {
   removeSymbols(plant, removed);
   retire(plant, species, books);
   return true;
+}
+
+/** The energy paid into the open options of some places. */
+function paidInto({ values }, places) {
+  let paid = 0;
+  for (const { project } of places) {
+    for (let option = project; option !== null; option = option.next) paid += values[option.slot * VALUE_STRIDE + PAID];
+  }
+  return paid;
+}
+
+/**
+ * Drops the tips of bare shoots from which nothing could grow that is worth more than what is left to pay for it and
+ * what comes back of what was paid (GF66), neither at the prices of the moment nor at usual ones, as stem pieces. A tip
+ * uses nothing. While nothing else of the plant lives all of them stay, and its roots end it (GF61).
+ * @param {Plant} plant changed in place, retired and its projects valued at `now`
+ * @param {Species} species
+ * @param {Surroundings} around its `own` filled with the plant's blades
+ * @param {Prices} now
+ * @param {StepResult} books changed in place
+ * @returns {boolean} whether one went that was paid for in part, after which the projects must be valued again. Of any
+ *   other the last valuation found that it is not to be paid
+ */
+export function dropTips(plant, species, around, now, books) {
+  const { usual, index: { bareShoots } } = plant;
+  if (bareShoots.length === 0 || !hasLivingOrgan(plant)) return false;
+  const removed = [];
+  let wasPaid = false;
+  for (const { others } of bareShoots) {
+    const paid = paidInto(plant, others);
+    const back = returnOf(plant.energy, species, paid);
+    if (prospectAsValued(plant, species, others, now) > back * now.energy.value) continue;
+    if (prospectAtPrices(plant, species, around, others, usual) > back * usual.energy.value) continue;
+    for (const tip of others) {
+      losePlace(plant, species, tip, books);
+      removed.push(tip);
+    }
+    wasPaid ||= paid > 0;
+  }
+  if (removed.length === 0) return false;
+  retain(plant.symbols, (symbol) => !removed.includes(symbol));
+  rewrite(plant, dropEmptyShoots(plant.symbols, plant.shoots));
+  return wasPaid;
 }

@@ -44,7 +44,8 @@ const DRINK_TOLERANCE = 1e-6;
  *   leaves and the flowers the plant has or has begun, and those stay as long as it rests
  * @property {number} projectShade shadeSum of the leaves and flowers its places could build, all options included, and
  *   of those its stem options are for. What a flower would take from the plant's leaves changes with the light those
- *   get, which `leafShade` watches. No plant rests that has a stem piece with nothing living on it
+ *   get, which `leafShade` watches. No plant rests that has a stem piece with nothing living on it, or a
+ *   bare tip (GF66)
  * @property {import('./light.mjs').TileBox} tiles where all of these lie in the light map
  * @property {number} lightSeen `changes` of the light map when the sums were last found to hold
  * @property {number} fullWater what its organs and roots could use, as fullWater of needs.mjs. This,

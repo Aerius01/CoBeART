@@ -1015,7 +1015,7 @@ test('symbols after an emptied shoot stay with their own shoot, and its side sho
     [[0, 0, 1, 1], [2, 0.02, 1, 1]]);
 });
 
-test('organs and their places stay bounded over ten minutes of alternating feeding and shortage', async () => {
+test('string and slots stay bounded over ten minutes of alternating feeding and shortage', async () => {
   const engine = await loadEngine();
   for (const seed of SEEDS.slice(0, 4)) {
     const species = makeSpecies();
@@ -1025,12 +1025,9 @@ test('organs and their places stay bounded over ten minutes of alternating feedi
       for (let i = 0; i < 30 * 6 && !plant.dead; i++) {
         feed(engine, plant, species, bed, i < 20 * 6 ? 1 : 0.2);
         const half = cycle < 10 ? 0 : 1;
-        // Shoots left with their tip alone stay (GF60), so only those that bear something are counted.
-        const bearing = plant.shoots.filter((s) => s.leaves.length + s.flowers.length > 0);
-        const symbols = bearing.reduce((sum, s) => sum + s.leaves.length + s.others.length, 0);
-        longest[half] = Math.max(longest[half], symbols);
+        longest[half] = Math.max(longest[half], plant.symbols.length);
         const slots = checkSlots(engine, plant, `seed ${seed} cycle ${cycle} step ${i}`);
-        assert.ok(slots <= 128 + 4 * plant.shoots.length, `seed ${seed}: ${slots} slots`);
+        assert.ok(slots <= 128, `seed ${seed}: ${slots} slots`);
       }
       for (const { leaves, others } of plant.shoots) {
         const buds = others.filter((s) => s.kind === 'B').length;

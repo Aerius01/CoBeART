@@ -134,6 +134,123 @@ test('the tip outlives the leaves of a shoot without stem pieces, the buds go, a
   assert.match(engine.plantString(plant), /^S0 L2 B2 L3/);
 });
 
+/** A leaf on a shoot of its own, whose place builds nothing. */
+const SIDE_LEAF = [{ kind: '[' }, shootSymbol(1, [0.3, 0, 0], 0, 0.2), L(), BUD, { kind: ']' }];
+
+/** A plant with a leaf aside and a bare main shoot, whose tip has a leaf to build with `paid` in it. */
+function withBareTip(engine, values = {}, paid = 0) {
+  const { species, plant, bed } = planted(engine, [MAIN, ...SIDE_LEAF, { kind: 'X' }], values);
+  plant.energy = 0;
+  feed(engine, plant, species, bed);
+  const [{ slot }] = plant.index.projects;
+  plant.values[slot * engine.VALUE_STRIDE + engine.PAID] = paid;
+  return { species, plant, bed, slot };
+}
+
+/** What a full-size leaf that is still to be paid for is worth beyond that at `prices`, by hand. */
+function beyondByHand({ organs, phyllochron_s: phyllochron }, { energy, water }, light, paid) {
+  const { flows, reference } = organs.leaf;
+  const delay = (1 - paid) * phyllochron + reference.elongation_age * phyllochron;
+  const forEver = ({ value, interest }) => value / interest / (1 + interest) ** delay;
+  const photo = forEver(energy) * flows.income * light - forEver(water) * flows.photoWater;
+  return Math.max(0, photo) - forEver(energy) * flows.upkeep - forEver(water) * flows.water -
+    (1 - paid) * energy.value;
+}
+
+test('a bare tip is kept while the best that could grow from it is worth its price, and else goes with its place',
+  async () => {
+    const engine = await loadEngine();
+    const seen = { kept: 0, dropped: 0, paidDropped: 0, payingDropped: 0, closest: Infinity };
+    for (const paid of [0, 0.4, 0.8]) {
+      // In deeper shade the leaf aside goes too.
+      for (let shade = 0; shade < 1.5; shade += 0.02) {
+        const { species, plant, bed, slot } = withBareTip(engine, { recover: 0.5 }, paid);
+        engine.addCanopy(bed.map, shade);
+        const light = engine.addedLight(species, bed, plant.blades, slot * engine.BLADE_STRIDE);
+        // So that usual prices are those of the turn.
+        plant.usual = null;
+        plant.energy = 3;
+        const before = held(engine, plant);
+        const what = `paid ${paid} shade ${shade}`;
+        const result = feed(engine, plant, species, bed);
+        checkBooks(engine, plant, before, result, result.water, what);
+        checkSlots(engine, plant, what);
+        const { prices } = plant;
+        const beyond = beyondByHand(species, prices, light, paid);
+        const back = 0.5 * paid * prices.energy.value;
+        const isKept = plant.symbols.some(({ kind }) => kind === 'X') || result.births > 0;
+        assert.equal(isKept, beyond > back, `${what}: ${beyond} against ${back}`);
+        seen.closest = Math.min(seen.closest, Math.abs(beyond - back));
+        if (isKept) {
+          seen.kept++;
+          continue;
+        }
+        assert.equal(engine.plantString(plant), '[S1 L1 B1]', what);
+        assert.deepEqual([result.drops, plant.index.projects.length], [0, 0], 'only a place went');
+        close(result.energyLost, 0.5 * paid, `${what}: energy lost`, 1e-12);
+        seen.dropped++;
+        seen.paidDropped += paid > 0;
+        seen.payingDropped += beyond > 0;
+      }
+    }
+    assert.ok(seen.kept > 20 && seen.dropped > 20 && seen.paidDropped > 10 && seen.payingDropped > 3 &&
+      seen.closest < 0.02, JSON.stringify(seen));
+  });
+
+test('a bare tip stays while it pays at usual prices or at those of the moment, and goes once it does at neither',
+  async () => {
+    const engine = await loadEngine();
+    // The leaf aside only needs water for photosynthesis, so it is never dropped.
+    const { species, plant, bed, slot } = withBareTip(engine, { photoShare: 1, upkeep: 0, recover: 0 });
+    const light = engine.addedLight(species, bed, plant.blades, slot * engine.BLADE_STRIDE);
+    const pays = (prices) => beyondByHand(species, prices, light, 0) > 0;
+    /** A turn in which the plant holds `water`; what it pays for the leaf is taken back, so that it stays a place. */
+    const turn = (water, supply) => {
+      Object.assign(plant, { water, energy: 0, inflow: 0 });
+      plant.values[slot * engine.VALUE_STRIDE + engine.PAID] = 0;
+      plant.leaves[0].health = 1;
+      step(engine, plant, species, bed, { supply });
+      return [pays(plant.prices), pays(plant.usual)];
+    };
+    const hasTip = () => plant.symbols.some(({ kind }) => kind === 'X');
+    for (let k = 0; k < 30; k++) turn(0.1, 0.15);
+    // A drought, the first turn of which has the usual prices of the time before.
+    for (let k = 0; k < 3; k++) {
+      const [now, usual] = turn(0, 0);
+      assert.ok(!now && usual && hasTip(), `dry turn ${k}`);
+    }
+    // The first good turn after a long one.
+    Object.assign(plant.usual, structuredClone(plant.prices));
+    const [now, usual] = turn(0.1, 0.15);
+    assert.ok(now && !usual && hasTip(), 'after a long drought');
+    // Dry again, with usual prices that tell of nothing else.
+    assert.deepEqual(turn(0, 0), [false, false]);
+    assert.ok(!hasTip(), engine.plantString(plant));
+  });
+
+test('while nothing else of the plant lives all its bare tips stay, whatever could grow from them', async () => {
+  const engine = await loadEngine();
+  const side = [{ kind: '[' }, shootSymbol(1, [0.1, 0, 0], 0, 0.2), { kind: 'X' }, { kind: ']' }];
+  const { species, plant, bed } = planted(engine, [MAIN, L(), ...side, { kind: 'X' }], { recover: 0 });
+  // Without light the leaf goes, and no other would pay.
+  setRoof(engine, bed, true);
+  const tips = () => plant.symbols.filter(({ kind }) => kind === 'X').length;
+  plant.leaves[0].health = 0.01;
+  Object.assign(plant, { water: 0, energy: 0 });
+  step(engine, plant, species, bed, { supply: 0.15 });
+  assert.equal(plant.index.leaves.length, 0);
+  for (let k = 0; k < 30; k++) {
+    plant.energy = 5;
+    feed(engine, plant, species, bed);
+    assert.deepEqual([tips(), plant.dead], [2, false], `step ${k}: ${engine.plantString(plant)}`);
+    assert.ok(engine.openProjects(plant).filter(({ light }) => light !== null).every(({ ratio }) => ratio <= 1));
+  }
+  // It grows again from both once there is light.
+  setRoof(engine, bed, false);
+  run(engine, plant, species, bed, 3);
+  assert.ok(plant.index.leaves.length >= 1, engine.plantString(plant));
+});
+
 test('a leafless plant without water loses its roots, dies and is gone at once with all it held', async () => {
   const engine = await loadEngine();
   const { species, plant, bed } = leafless(engine);

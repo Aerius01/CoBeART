@@ -394,6 +394,8 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
       const living = [...plant.leaves, ...plant.flowers, ...plant.pieces].filter(({ death }) => death === null);
       assert.ok(living.every((organ) => organ.kind !== 'T' || living.some(({ below }) => below === organ)),
         `${what}: it rests with a bare piece`);
+      assert.ok(plant.shoots.every(({ symbol, leaves, flowers, pieces, others }) => others.length === 0 ||
+        [...leaves, ...flowers, ...pieces].some(({ death }) => death === null)), `${what}: it rests with a bare tip`);
       if (result.drops > 0) seen.dropped++;
       if (result.births === 0 && paidInto(engine, copy) === before) continue;
       seen.paid++;

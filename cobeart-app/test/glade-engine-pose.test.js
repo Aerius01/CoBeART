@@ -56,6 +56,12 @@ function checkAgainstReference(engine, plant, species, what, mostAxis = 0.01) {
   }
 }
 
+/**
+ * Whether the newest leaf of a shoot rights it, as all the others are dead: while they fade the lean may be off by up
+ * to 0.12 between the ends of a step, which the record gives exactly.
+ */
+const rightsItself = ({ leaves }) => leaves.length > 1 && leaves.slice(0, -1).every(({ death }) => death !== null);
+
 test('a leaf that does not change is the same from writeLeaf as from its plant', async () => {
   const engine = await loadEngine();
   const { writeLeaf } = await import('../public/worlds/glade/render/organ/leaf-layout.mjs');
@@ -107,7 +113,7 @@ test('over whole lives in both presets the records give what the CPU posed at ev
   const { GRASS_RATES, createGrass, grassDefaults } = await import('../public/worlds/glade/species/grass.mjs');
   // The last ones have leaves that a third one encloses within a step, and leans far from even ones.
   const seeds = [...SEEDS, 118, 145, 215, 229, 251];
-  const seen = { born: 0, wilted: 0, dropped: 0, faded: 0, gone: 0 };
+  const seen = { born: 0, wilted: 0, dropped: 0, faded: 0, gone: 0, righted: 0 };
   for (const preset of ['walking', 'standing']) {
     const species = createGrass({ ...grassDefaults(), ...GRASS_RATES[preset] });
     for (const seed of seeds) {
@@ -123,7 +129,9 @@ test('over whole lives in both presets the records give what the CPU posed at ev
         yield* liveThrough(engine, plant, species, bed);
       };
       for (const { births } of life()) {
-        checkAgainstReference(engine, plant, species, `${preset} seed ${seed} step ${k++}`);
+        const rights = plant.shoots.some(rightsItself);
+        checkAgainstReference(engine, plant, species, `${preset} seed ${seed} step ${k++}`, rights ? 0.12 : 0.01);
+        seen.righted += rights;
         seen.born += births;
         seen.wilted += plant.leaves.some((leaf) => leaf.health < 1 && leaf.death === null);
         seen.dropped += plant.leaves.some((leaf) => leaf.dropped === engine.JUST_DROPPED);
@@ -153,6 +161,25 @@ test('the records of shoots that also hold flowers have their leaves only, leani
         !leaves.some(engine.isAlive) && flowers.some(engine.isAlive));
       seen.flowersWilt += plant.flowers.some((flower) => flower.health < 1 && engine.isAlive(flower));
       seen.flowersFade += plant.flowers.some((flower) => flower.fadeStart < plant.time);
+    }
+  }
+  assert.ok(Object.values(seen).every((n) => n >= 24), JSON.stringify(seen));
+});
+
+test('flowers that are not drawn do not lean their shoot, whether they live, wilt or go', async () => {
+  const engine = await loadEngine();
+  const seen = { flowersWilt: 0, lastLeaf: 0 };
+  for (let seed = 1; seed <= 60; seed++) {
+    const species = makeFlowering({ reserve: 1e-3 }, { cost: seed % 2 ? 1 : 4, drawn: false });
+    const plant = engine.createPlant(species, seed);
+    let k = 0;
+    for (const _ of liveThrough(engine, plant, species, createBed(engine, species))) {
+      const rights = plant.shoots.some(rightsItself);
+      checkAgainstReference(engine, plant, species, `seed ${seed} step ${k++}`, rights ? 0.12 : 0.02);
+      seen.flowersWilt += plant.flowers.some((flower) => flower.health < 1 && engine.isAlive(flower));
+      // The lean stays where the last leaf left it, though a flower lives on.
+      seen.lastLeaf += plant.shoots.some(({ leaves, flowers }) => flowers.some(engine.isAlive) &&
+        leaves.some(({ dropped }) => dropped === engine.DROPPED_LAST));
     }
   }
   assert.ok(Object.values(seen).every((n) => n >= 24), JSON.stringify(seen));

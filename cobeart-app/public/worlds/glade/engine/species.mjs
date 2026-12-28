@@ -175,7 +175,7 @@ export const DROPPED_LAST = 3;
  * @typedef {object} RuleContext
  * @property {Species} species
  * @property {ShootSymbol} shoot the `S` of the symbol's shoot
- * @property {number} newestRank rank of the shoot's newest leaf or flower, 0 while it has none
+ * @property {number} newestRank the higher rank of the shoot's newest leaf and newest flower, 0 while it has none
  */
 
 /**
@@ -197,8 +197,8 @@ export const DROPPED_LAST = 3;
  * @property {number} radius_m as drawn, which is also what shades
  * @property {number} opening_age in phyllochrons, at which it is fully open
  * @property {number} colour_age in phyllochrons, at which it has its last colour; only for drawing
- * @property {boolean} [drawn] whether the renderer shows it, true if left out. The engine does not read it: one that is
- *   not drawn shades by its `radius_m` too
+ * @property {boolean} [drawn] whether the renderer shows it, true if left out. The engine reads it only for the lean of
+ *   a shoot, in which one that is not drawn does not count: it shades by its `radius_m` too
  */
 
 /**

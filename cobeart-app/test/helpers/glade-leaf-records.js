@@ -99,8 +99,9 @@ function referenceLeaves({ NOT_DROPPED, DROPPED_BEFORE, DROPPED_LAST }, plant, s
     if (born.length === 0) continue;
     const meanOf = (some) => meanHealth(some.reduce((sum, l) => sum + l.weight, 0),
       some.reduce((sum, l) => sum + l.weight * l.health, 0), some.length, some.reduce((sum, l) => sum + l.health, 0));
-    // Flowers count in the lean as leaves do, and neither does on a stem piece of the shoot.
-    const organs = (flowers.length === 0 ? born : [...born, ...bornOf(flowers, species.organs.flower.fade_s)])
+    // Flowers that are drawn count in the lean as leaves do, and neither does on a stem piece of the shoot.
+    const { flower } = species.organs;
+    const organs = (flowers.length === 0 || flower.drawn === false ? born : [...born, ...bornOf(flowers, flower.fade_s)])
       .filter(({ leaf }) => !leaf.below || leaf.below.shoot !== shoot);
     const staying = organs.filter(({ leaf }) => leaf.dropped === NOT_DROPPED || leaf.dropped === DROPPED_LAST);
     const leaning = organs.filter(({ leaf }) => leaf.dropped !== DROPPED_BEFORE);

@@ -2,7 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { expectedPrices } = require('./helpers/glade-engine-species.js');
+const { withoutEars } = require('./helpers/glade-sim');
+const { expectedPrices, makeSpecies } = require('./helpers/glade-engine-species.js');
 const { makeStemmed } = require('./helpers/glade-engine-lives.js');
 
 const load = async () => ({
@@ -19,9 +20,9 @@ const load = async () => ({
   ...await import('../public/worlds/glade/dev/plant-view.mjs'),
 });
 
-async function setUp(count, seed = 1, values = {}) {
+async function setUp(count, seed = 1) {
   const m = await load();
-  const species = m.createGrass({ ...m.grassDefaults(), ...values });
+  const species = m.createGrass(m.grassDefaults());
   const row = m.createRow(species, { seed, count });
   const run = (seconds, supply = 1, autoRestart = false, dt = 1 / 60) => {
     for (let i = 0; i < Math.round(seconds / dt); i++) {
@@ -83,9 +84,9 @@ test('the readout gives size, stores and flows, and whether the plant grows', as
   assert.equal(m.readout(row, species, 0).status, 'growing');
   run(49.5);
   const r = m.readout(row, species, 0);
-  // Full grown, it still pays for seeds; without them it only waits.
-  assert.equal(r.status, 'growing');
-  const seedless = await presetRow('standing', { seed_worth: 0 });
+  // Full grown, it still pays for seeds; without ears it only waits.
+  assert.equal(r.status, 'making seeds');
+  const seedless = await presetRow('standing', withoutEars);
   for (let i = 0; i < 300; i++) seedless.step();
   assert.equal(seedless.m.readout(seedless.row, seedless.species, 0).status, 'waiting');
   assert.ok(r.size > 12 && r.size < 19 && r.shoots > 1, `${r.size} in ${r.shoots} shoots`);
@@ -153,13 +154,17 @@ test('the readout shows the plant\'s own stocks, prices and flows', async () => 
   const { plant } = entry;
   const waterBefore = plant.water;
   const sizeBefore = m.livingSize(plant);
+  const { flowerSize } = plant.index;
+  assert.ok(flowerSize > 0, 'it has ears');
   run(m.STEP_S, 1, false, m.STEP_S);
   const r = m.readout(row, species, 0);
   assert.deepEqual([r.water, r.energy, r.madePerS, r.prices], [plant.water, plant.energy, plant.income, plant.prices]);
   assert.notEqual(r.prices.water, plant.prices.water);
   assert.equal(r.takenPerS, entry.taken / m.STEP_S);
   assert.ok(Math.abs(waterBefore + (r.takenPerS - r.usedPerS) * m.STEP_S - r.water) < 1e-12, `${r.usedPerS}`);
-  const upkeep = species.organs.leaf.flows.upkeep * sizeBefore + species.roots.upkeep * plant.units;
+  const { leaf, flower } = species.organs;
+  const upkeep = leaf.flows.upkeep * sizeBefore + flower.flows.upkeep * flowerSize +
+    species.roots.upkeep * plant.units;
   assert.ok(Math.abs(r.upkeepPerS - upkeep) < 1e-9, `${r.upkeepPerS}`);
   assert.deepEqual([r.shade, r.shadeLight], [0, 1]);
 });
@@ -171,9 +176,11 @@ test('the projects are listed best return first, with their share paid and upper
     run(m.STEP_S, 1, false, m.STEP_S);
     const open = m.openProjects(row.plants[0].plant);
     const { projects } = m.readout(row, species, 0);
-    const expected = [...open].sort((a, b) => (b.ratio > a.ratio) - (b.ratio < a.ratio));
+    // The seed has no return and comes last.
+    const returnOf = ({ action, ratio }) => (action === 'seed' ? -Infinity : ratio);
+    const expected = [...open].sort((a, b) => (returnOf(b) > returnOf(a)) - (returnOf(b) < returnOf(a)));
     assert.deepEqual(projects, expected.map(({ action, cost, paid, ratio, light }) =>
-      ({ action, ratio, paidShare: paid / cost, cost, light, atMost: light !== null && ratio <= 1 })));
+      ({ action, ratio: action === 'seed' ? null : ratio, paidShare: paid / cost, cost, light, atMost: light !== null && ratio <= 1 })));
     seen.paid += projects.some((p) => !p.atMost);
     seen.bounded += projects.some((p) => p.atMost);
     seen.several += projects.length > 2;
@@ -228,9 +235,8 @@ test('a plant sown under shade gets it too, and dead plants leave only the shade
 });
 
 test('a heavily shaded watered plant stops growing', async () => {
-  // With seeds a shaded seedling spends its store on one instead, and starves.
-  const open = await setUp(1, 1, { seed_worth: 0 });
-  const shaded = await setUp(1, 1, { seed_worth: 0 });
+  const open = await setUp(1);
+  const shaded = await setUp(1);
   shaded.m.setShade(shaded.row, 5);
   open.run(30);
   shaded.run(30);
@@ -250,10 +256,11 @@ test('a plant of the row values water by the share it is given', async () => {
   const { plant } = row.plants[0];
   for (const supply of [0.25, 0]) {
     const size = m.livingSize(plant);
-    const { water: before, units } = plant;
+    const { water: before, units, index: { flowerSize } } = plant;
     m.advanceRow(row, species, m.STEP_S, { supply, autoRestart: false });
     const held = { ...plant, water: before + row.plants[0].taken, units };
-    const expected = expectedPrices({ price }, species, held, size, supply * m.uptakeOf(species, units)).water.value;
+    const expected = expectedPrices({ price }, species, held, size, supply * m.uptakeOf(species, units),
+      species.organs.flower.flows.water * flowerSize).water.value;
     const { value } = m.readout(row, species, 0).prices.water;
     assert.ok(Math.abs(value - expected) < 1e-9 * expected, `supply ${supply}: ${value}, expected ${expected}`);
   }
@@ -261,12 +268,12 @@ test('a plant of the row values water by the share it is given', async () => {
 
 const PRESETS = ['standing', 'walking'];
 
-/** A row of one plant on a preset, stepped one engine step at a time. */
-async function presetRow(preset, overrides = {}, seed = 1) {
+/** A row of one plant on a preset, of the grass or what `alter` makes of it, stepped one engine step at a time. */
+async function presetRow(preset, alter = (species) => species) {
   const m = await load();
-  const values = { ...m.grassDefaults(), ...m.GRASS_RATES[preset], ...overrides };
-  const species = m.createGrass(values);
-  const row = m.createRow(species, { seed, count: 1 });
+  const values = { ...m.grassDefaults(), ...m.GRASS_RATES[preset] };
+  const species = alter(m.createGrass(values));
+  const row = m.createRow(species, { seed: 1, count: 1 });
   const step = (living = species, supply = 1, autoRestart = false) =>
     m.advanceRow(row, living, m.STEP_S, { supply, autoRestart });
   return { m, values, species, row, step };
@@ -288,8 +295,11 @@ test('the readout\'s roots and seed are the plant\'s, step by step, and seeds le
       const count = entry.seedsReleased;
       assert.ok(count === released || count === released + 1, `${preset}: ${released} then ${count}`);
       // A seed that left took the plant's seed with it, until the next step opens one; the plant still counts as
-      // growing.
-      if (count > released) assert.deepEqual([plant.seed, m.statusOf(entry, species)], [null, 'growing']);
+      // making seeds, unless it grows.
+      if (count > released) {
+        const status = m.statusOf(entry, species);
+        assert.ok(plant.seed === null && ['growing', 'making seeds'].includes(status), `${preset}: ${status}`);
+      }
       released = count;
       const r = m.readout(row, species, 0);
       assert.equal(r.rootUnits, plant.units);
@@ -313,13 +323,13 @@ test('the readout\'s roots and seed are the plant\'s, step by step, and seeds le
   }
 });
 
-test('a plant whose seeds are worth nothing releases none', async () => {
+test('a plant that grows no ear releases no seed', async () => {
   for (const preset of PRESETS) {
-    const { m, species, row, step } = await presetRow(preset, { seed_worth: 0 });
+    const { m, species, row, step } = await presetRow(preset, withoutEars);
     for (let i = 0; i < 360; i++) step();
     const r = m.readout(row, species, 0);
     assert.deepEqual([r.seedPaidShare, r.seedsReleased, row.plants[0].energyReleased], [null, 0, 0]);
-    assert.equal(m.seedText(r.seedPaidShare, r.seedWaits), 'none');
+    assert.equal(m.seedText(r.seedPaidShare, r.seedWaits), 'none, waits: no open flower');
     assert.equal(m.seedText(0.406, null), '41% paid');
   }
 });
@@ -359,11 +369,21 @@ test('the page holds the grass and the stock, and names what it can show for ano
   assert.throws(() => m.speciesNamed('daisy'), /species is daisy; choose one of grass, stock/);
 });
 
+/** A plant of a species of leaves alone, without the need to reproduce, after 5 s. */
+function leafRow(m) {
+  const species = makeSpecies();
+  const row = m.createRow(species, { seed: 1, count: 1 });
+  m.advanceRow(row, species, 5, { supply: 1, autoRestart: false });
+  return { read: () => m.readout(row, species, 0) };
+}
+
 test('the readout counts flowers and stem pieces only where a species has them', async () => {
   const { m, species, row, run } = await setUp(1);
   run(5);
   const grass = m.readout(row, species, 0);
-  assert.deepEqual([grass.flowers, grass.stems, grass.pieces], [null, null, null]);
+  assert.deepEqual([grass.stems, grass.pieces], [null, null]);
+  assert.ok(grass.flowers.living > 0, 'ears are flowers');
+  assert.equal(leafRow(m).read().flowers, null);
   const stock = makeStemmed();
   const stocks = m.createRow(stock, { seed: 1, count: 1 });
   for (let i = 0; i < 600; i++) m.advanceRow(stocks, stock, 0.05, { supply: 1, autoRestart: false });
@@ -430,9 +450,7 @@ test('the readout tells what a flower is worth, the usual prices and why a seed 
   assert.equal(m.projectCells(seed)[1], '-');
   assert.equal(grown.seedWaits, null);
   // A species without the need to reproduce has none of this.
-  const grass = await setUp(1);
-  grass.run(5);
-  const r = grass.m.readout(grass.row, grass.species, 0);
+  const r = leafRow(m).read();
   assert.deepEqual([r.bloom, r.usual, r.seedWaits], [null, null, null]);
 });
 

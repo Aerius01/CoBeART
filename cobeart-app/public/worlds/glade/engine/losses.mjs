@@ -251,15 +251,20 @@ export function retire(plant, species, books) {
   plant.gone = true;
 }
 
-/** Whether the lean of `shoot`, its own, rests on `organ` alone: the last living one it has before any stem piece. */
-function isLastToLean({ symbol, leaves, flowers }, organ) {
-  const counts = (other) => isAlive(other) && !isOnPieceOf(symbol, other.below);
+/**
+ * Whether the lean of its shoot rests on `organ` alone: the last living one the shoot has before any stem piece, not
+ * counting flowers that do not lean it.
+ */
+function isLastToLean(plant, organ) {
+  const { symbol, leaves, flowers } = shootOf(plant, organ);
+  const counts = (other) =>
+    isAlive(other) && !isOnPieceOf(symbol, other.below) && (other.kind === 'L' || plant.flowersLean);
   return counts(organ) && [...leaves, ...flowers].filter(counts).length === 1;
 }
 
 /** Drops a leaf or flower: endOrgan, and it wilts over `wilt_s`. */
 function dropOrgan(plant, species, map, organ, removed, books) {
-  organ.dropped = isLastToLean(shootOf(plant, organ), organ) ? DROPPED_LAST : JUST_DROPPED;
+  organ.dropped = isLastToLean(plant, organ) ? DROPPED_LAST : JUST_DROPPED;
   endOrgan(plant, species, map, organ, removed, books);
   organ.wiltRate = organ.health / species.water.wilt_s;
   books.drops++;

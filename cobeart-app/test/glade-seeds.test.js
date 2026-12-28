@@ -205,8 +205,7 @@ const EVERY_STEP = 1 / 6;
  */
 async function setUp(places, { grass = {}, arena = square(1000), dt = 1 / 60, ...overrides } = {}) {
   const sim = await loadSim();
-  const { startSeed } = await import('../public/worlds/glade/engine/seeds.mjs');
-  const { PAID, SIZE, VALUE_STRIDE } = await import('../public/worlds/glade/engine/slots.mjs');
+  const { PAID, SIZE, VALUE_STRIDE, openOwnProject } = await import('../public/worlds/glade/engine/slots.mjs');
   const defaults = await presetWith('standing', overrides);
   const params = { ...defaults, grass: { ...defaults.grass, ...grass } };
   const species = sim.createGrass(params.grass);
@@ -214,10 +213,10 @@ async function setUp(places, { grass = {}, arena = square(1000), dt = 1 / 60, ..
   params.dt = dt;
   places.forEach(([x, y], i) => sim.appendPlant(state, [species], 0, x, y, 100 + i));
   state.grid.density.fill(params.water_cap);
-  /** Gives plant `i` a ripe seed at the price of `of`, as if it had paid for it. */
+  /** Gives plant `i` a ripe seed at the price of `of`, as if an ear had made it and the plant had paid for it. */
   const ripen = (i, of = species) => {
     const plant = state.plants.plant[i];
-    startSeed(plant, of);
+    plant.seed = openOwnProject(plant, plant.seed, 'seed', sim.seedCostOf(of));
     const o = plant.seed.slot * VALUE_STRIDE;
     plant.values[o + PAID] = plant.values[o + SIZE];
   };
@@ -341,11 +340,6 @@ test('a plant tries one place per engine step, with two draws from the stream of
     tries += stepped;
   }
   assert.equal(tries, 18);
-  // Seeds that are switched off are not even tried.
-  const off = sim.createGrass({ ...t.params.grass, seed_worth: 0 });
-  state.grid.density.fill(400);
-  for (let k = 0; k < 10; k++) assert.equal(t.sow(off, t.params).sown, 0);
-  assert.deepEqual([...state.rng], [...expected]);
 });
 
 test('seeds and automatic seedlings of one step keep the spacing, also where several land in one cell', async () => {
@@ -466,8 +460,9 @@ test('under changing values every seedling holds what its own parent paid, and b
     // Another store and cap every 0.7 s, another preset every 5 s, and no foot for the last 12 s.
     const base = Math.floor(k / 300) % 2 === 0 ? walking : standing;
     const store = (Math.floor(k / 42) % 7) / 2;
-    const params = { ...base, ground_half_life_s: k < 28 * 60 ? 600 : 1,
-      grass: { ...base.grass, seed_store: store, seed_worth: 3.6, energy_cap: 4 + (Math.floor(k / 42) % 3) * 8 } };
+    // Few automatic seeds, so that there is room for those of the plants.
+    const params = { ...base, lambda_max: 10, ground_half_life_s: k < 28 * 60 ? 600 : 1,
+      grass: { ...base.grass, seed_store: store, energy_cap: 4 + (Math.floor(k / 42) % 3) * 8 } };
     const species = sim.createGrass(params.grass);
     // The step in its parts, to see the seeds between them.
     const foot = k < 28 * 60 ? { x: 0, y: 0, z: 100 } : null;

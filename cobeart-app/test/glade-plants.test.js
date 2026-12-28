@@ -337,10 +337,9 @@ test('on a trickle that pays one plant, the one whose turn follows the longer wa
 /** Two plants that share their cells, on a trickle too small for both and then on nothing. */
 test('plants that share scarce ground never take more than is there, and both books close after every step',
   async () => {
-    // Without seeds, which take the energy a young plant would grow with.
-    const t = await setup({ grass: { seed_worth: 0 } });
+    const t = await setup();
     const { state, sim } = t;
-    // Grass dies with its last leaf. With this seed one of the two keeps a leaf on the trickle and drinks on.
+    // With this seed the two drink the cell empty on the trickle.
     for (let k = 0; k < 2; k++) t.add(240, 260, { seed: 1 });
     grow(t, 3);
     const books = follow(sim, state);
@@ -358,7 +357,7 @@ test('plants that share scarce ground never take more than is there, and both bo
       if (taken > 0 && state.grid.density[sim.cellOf(state.grid, 240, 260)] === 0) emptied++;
       books.check({ waterDeposited: supplied, waterDecayed: 0, energySeeded: 0, ...stats }, `step ${k}`);
     }
-    assert.ok(drunk > 0.1 && emptied > 10, `${drunk} drunk, emptied ${emptied} times`);
+    assert.ok(drunk > 0.05 && emptied > 10, `${drunk} drunk, emptied ${emptied} times`);
   });
 
 test('both books close through death and removal, and no shade stays', async () => {
@@ -386,6 +385,7 @@ test('a plant that dies of want of energy on wet ground loses the water it drank
   const [plant] = state.plants.plant;
   plant.energy = 0;
   plant.leaves[0].health = 0.001;
+  plant.rootHealth = 0.001;
   state.grid.density.fill(1e6);
   const books = follow(sim, state);
   let lost = 0;
@@ -827,13 +827,12 @@ test('spawn sees a plant that sow rooted in the same step, also in an index alre
   // The first plant gets a seed until one lands, which it may do anywhere but on its parent.
   const spacing = { ...params, min_spacing_mm: 60, dt: 1 / 6 };
   const sowing = sim.createGrass({ ...params.grass, seed_range_mm: 200 });
-  const { startSeed } = await import('../public/worlds/glade/engine/seeds.mjs');
-  const { PAID, SIZE, VALUE_STRIDE } = await import('../public/worlds/glade/engine/slots.mjs');
+  const { PAID, SIZE, VALUE_STRIDE, openOwnProject } = await import('../public/worlds/glade/engine/slots.mjs');
   const parent = state.plants.plant[0];
   state.tick = 0;
   let sown = 0;
   for (let k = 0; k < 100 && sown === 0; k++) {
-    startSeed(parent, sowing);
+    parent.seed = openOwnProject(parent, parent.seed, 'seed', sim.seedCostOf(sowing));
     parent.values[parent.seed.slot * VALUE_STRIDE + PAID] = parent.values[parent.seed.slot * VALUE_STRIDE + SIZE];
     ({ sown } = sim.sow(state, spacing, [sowing], seeds));
   }

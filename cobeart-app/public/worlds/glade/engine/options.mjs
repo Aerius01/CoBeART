@@ -183,12 +183,13 @@ function openOption(plant, species, place, { action }, chosen) {
   };
 }
 
-/** The rank of the shoot's newest leaf or flower, 0 if it holds stem pieces only. */
-function newestRankOf({ leaves, flowers }) {
-  if (flowers.length === 0) return leaves.length === 0 ? 0 : leaves[leaves.length - 1].rank;
-  const flower = flowers[flowers.length - 1];
-  return (leaves.length > 0 && leaves[leaves.length - 1].seq > flower.seq ? leaves[leaves.length - 1] : flower).rank;
-}
+/**
+ * The higher rank of the last leaf and the last flower of a shoot, 0 if it holds stem pieces only. The one born last
+ * need not have it: a flower in the axil of a leaf has the rank of that leaf.
+ */
+const newestRankOf = ({ leaves, flowers }) =>
+  Math.max(leaves.length === 0 ? 0 : leaves[leaves.length - 1].rank,
+    flowers.length === 0 ? 0 : flowers[flowers.length - 1].rank);
 
 /** What a place on `shoot` offers now: a build, several or null. */
 function offerOf(species, symbol, shoot, newestRank) {

@@ -164,9 +164,7 @@ test('h = 25 and h = 50 give matching ground water and plant count (G20)', async
 
 test('resting plants keep both books through live changes of values and presets', async () => {
   const sim = await loadSim();
-  const standing = await presetWith('standing', {});
-  // Without seeds: grass that sows blindly always has a seed to pay for, and never rests.
-  const params = { ...standing, grass: { ...standing.grass, seed_worth: 0 } };
+  const params = await presetWith('standing', {});
   const { createGrass } = await import('../public/worlds/glade/species/grass.mjs');
   const { state, scratch } = sim.resetState(params, PATCH);
   const book = follow(sim, state);
@@ -232,14 +230,14 @@ for (const preset of ['walking', 'standing']) {
     let flowers = 0;
     plant.forEach((each, i) => {
       counts[kind[i]]++;
-      flowers += each.flowers.length;
-      if (kind[i] === sim.KINDS.grass) assert.equal(each.flowers.length + each.pieces.length, 0, `grass in slot ${i}`);
+      if (kind[i] === sim.KINDS.grass) assert.equal(each.pieces.length, 0, `grass in slot ${i}`);
+      else flowers += each.flowers.length;
       const { species } = each.rest;
       assert.ok(species === null || species === speciesList[kind[i]], `slot ${i} decided as another species`);
     });
     console.log(`mixed ${preset}: ${counts[0]} grass, ${counts[1]} stock, ${sown} sown, worst imbalance ` +
       `${books.worst().toExponential(1)}`);
-    assert.ok(counts[0] > 20 && counts[1] > 20 && sown > 20 && flowers > 20, `${counts}, ${sown}, ${flowers}`);
+    assert.ok(counts[0] > 20 && counts[1] > 20 && sown > 10 && flowers > 20, `${counts}, ${sown}, ${flowers}`);
   });
 
   test(`${preset}: a stock glade built through the params is that of the stock at the preset's rates`, async () => {

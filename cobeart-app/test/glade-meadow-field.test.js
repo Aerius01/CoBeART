@@ -419,7 +419,8 @@ test('through a random run of frames the leaves are always those of a full rewri
     const random = api.mulberry32(5);
     const pick = (list) => list[Math.floor(random() * list.length)];
     const arena = { x: [0, 1500], y: [0, 1500], z: [0, 2500] };
-    let params = { ...sim.PRESETS.walking, flower_share: 0, plant_scale: 2 };
+    // Ground that dries fast, so that plants die between the resets.
+    let params = { ...sim.PRESETS.walking, flower_share: 0, plant_scale: 2, ground_half_life_s: 1 };
     let speciesList = api.createSpeciesList(params);
     let { state, scratch } = sim.resetState(params, arena);
     const field = api.createMeadowField(MAX_TEXTURE);
@@ -501,14 +502,13 @@ test('in a standing glade the records that resting plants keep are those of a fu
     const sim = await loadSim();
     const random = api.mulberry32(9);
     const arena = { x: [0, 1000], y: [0, 1000], z: [0, 2500] };
-    // Grass with seeds seldom rests, and resting plants are what this test is about.
-    const quiet = (from) => ({ ...from, flower_share: 0, grass: { ...from.grass, seed_worth: 0 } });
-    let params = quiet(sim.PRESETS.standing);
+    const grassOnly = (from) => ({ ...from, flower_share: 0 });
+    let params = grassOnly(sim.PRESETS.standing);
     let speciesList = api.createSpeciesList(params);
     let { state, scratch } = sim.resetState(params, arena);
     const field = api.createMeadowField(MAX_TEXTURE);
     const switchTo = (preset) => {
-      params = quiet(sim.switchedParams(sim.PRESETS[preset], params));
+      params = grassOnly(sim.switchedParams(sim.PRESETS[preset], params));
       speciesList = api.createSpeciesList(params);
     };
     const events = {
@@ -1132,7 +1132,8 @@ test('in a mix the records of each species are those packed from nothing, in gro
       state.plants.plant.forEach((plant, i) => {
         rows.set(field.row[i], [state.plants.id[i], state.plants.kind[i]]);
         if (plant.lastDt === 0) return;
-        for (const key of Object.keys(organs)) organs[key] += plant[key].length;
+        const { drawn = true } = speciesList[state.plants.kind[i]].organs.flower;
+        for (const key of Object.keys(organs)) if (key !== 'flowers' || drawn) organs[key] += plant[key].length;
         const alpha = Math.min(1, state.plants.owed[i] / sim.engineIntervalS(params.dt));
         const fade = field.table.data[field.row[i] * api.PLANT_FLOATS + api.PLANT_CLOCK + 2];
         assertAlike(fade, (alpha - 1) * plant.lastDt / speciesList[state.plants.kind[i]].organs.leaf.fade_s,

@@ -51,6 +51,8 @@ import { updateUsual } from './usual.mjs';
  * @property {Flower[]} flowers every flower of the string, in the same order
  * @property {boolean} flowering it could build a flower at some time. A step of any other plant looks at nothing that
  *   concerns flowers, which would be more memory to load
+ * @property {boolean} flowersLean whether its flowers count in the lean of their shoot, as drawn ones do: one that is
+ *   not drawn would tilt leaves for no visible reason as it withers
  * @property {Stem[]} pieces every stem piece of the string, in string order
  * @property {boolean} stemmed it has stem pieces or could build one at some time; as `flowering` for what concerns them
  * @property {PlantIndex} index
@@ -240,7 +242,8 @@ export function createPlant(species, seed, paid = null) {
   const spare = paid === null ? species.seedling.energy : paid - bodyWorth(species);
   const energy = Math.max(0, spare);
   const plant = {
-    symbols: [], shoots: [], leaves: [], flowers: [], flowering: false, pieces: [], stemmed: false,
+    symbols: [], shoots: [], leaves: [], flowers: [], flowering: false,
+    flowersLean: species.organs.flower?.drawn !== false, pieces: [], stemmed: false,
     index: createIndex(), water, energy, units: 1,
     rootHealth: 1, rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, seedPace: 0, inflow: 0, income: 0, need: 0,
     prices: null, usual: null, mmPerModelMetre: 0, shapes: null,

@@ -8,7 +8,7 @@ const path = require('node:path');
 const {
   loadEngine, createBed, feed, held, checkBooks, checkSlots, checkSizes, isBare,
 } = require('./helpers/glade-engine-species.js');
-const { compareRest } = require('./helpers/glade-engine-lives.js');
+const { compareRest, droughts, scattered } = require('./helpers/glade-engine-lives.js');
 
 const load = async () => ({
   ...await import('../public/worlds/glade/engine/stems.mjs'),
@@ -79,15 +79,8 @@ function lonePlant(m, species, seed) {
 /** Sets of random values the structure is checked for. */
 const RANDOM_SETS = 20;
 
-/** The values of a preset, each changed at random by up to a factor of 1.6 within its range. */
-function randomValues(m, preset, draw) {
-  const values = valuesOf(m, preset);
-  for (const { key, min, max, integer } of m.STOCK_VALUES) {
-    const value = Math.min(max, Math.max(min, values[key] * 1.6 ** (2 * draw() - 1)));
-    values[key] = integer ? Math.round(value) : value;
-  }
-  return { ...values, seed_store: Math.min(values.seed_store, values.energy_cap) };
-}
+/** The values of a preset, scattered. */
+const randomValues = (m, preset, draw) => scattered(m.STOCK_VALUES, valuesOf(m, preset), draw);
 
 /** Throws unless a plant, with all that still fades on it, has the structure of GF38. */
 function checkStructure({ shoots, pieces, leaves, flowers, symbols }, flowerPlace) {
@@ -312,18 +305,6 @@ for (const [preset, target] of Object.entries(PRESETS)) {
       }
     }
   });
-}
-
-/** Per turn the share of its water a plant gets: all of it, and now and then little or none for up to 3 s. */
-function droughts(draw) {
-  let [left, share] = [0, 1];
-  return () => {
-    if (left-- > 0) return share;
-    const isDry = share === 1 && draw() < 0.1;
-    share = isDry ? (draw() < 0.5 ? 0 : 0.6 * draw()) : 1;
-    left = isDry ? Math.floor(18 * draw()) : 0;
-    return share;
-  };
 }
 
 test('water and energy balance after every step of whole lives with droughts, in both modes and at random values',

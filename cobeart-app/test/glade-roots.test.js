@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const {
   L, loadEngine, fixedSpecies, shootSymbol, createBed, step, feed, allLeaves, close, held, checkBooks, forgetRest,
 } = require('./helpers/glade-engine-species.js');
-const { loadSim, addPlant, presetWith, follow } = require('./helpers/glade-sim');
+const { loadSim, addPlant, presetWith, follow, withoutEars } = require('./helpers/glade-sim');
 
 const MAIN = shootSymbol(0, [0, 0, 0], 0, 0);
 /** A 1 x 1 m arena of 20 x 20 cells. */
@@ -338,14 +338,17 @@ async function changingRun() {
   const books = follow(sim, state);
   const scratch = sim.createStepScratch(state);
   // From the lift on the ground dries quickly, so that plants die with what they hold.
-  const dry = { ...params, ground_half_life_s: 2 };
-  const seen = { units: 0, openAtDeath: 0 };
+  const dry = { ...params, ground_half_life_s: 1 };
+  const seen = { units: 0, openAtLoss: 0, gone: 0 };
   for (let k = 0; k < 45 * 60; k++) {
     const species = all[Math.floor(k / 30) % all.length];
     const foot = k < 20 * 60 ? { x: 500, y: 500, z: 100 } : null;
-    const rooted = state.plants.plant.filter((plant) => !plant.dead && plant.root !== null && plant.units > 1);
+    const rooted = state.plants.plant.filter((plant) => !plant.dead && plant.root !== null)
+      .map((plant) => ({ plant, units: plant.units }));
+    const { count } = state;
     books.check(sim.step(state, foot, foot ? params : dry, [species], scratch), `step ${k}`);
-    seen.openAtDeath += rooted.filter((plant) => plant.dead).length;
+    seen.openAtLoss += rooted.filter(({ plant, units }) => plant.units < units).length;
+    seen.gone += Math.max(0, count - state.count);
     assert.ok(state.grid.density.every((d) => d >= 0), `a cell below zero at step ${k}`);
     for (let i = 0; i < state.count; i++) {
       const plant = state.plants.plant[i];
@@ -358,7 +361,7 @@ async function changingRun() {
 
 test('both books close after every step while the root values change and plants die, and runs are equal', async () => {
   const one = await changingRun();
-  assert.ok(one.seen.units > 3 && one.seen.openAtDeath > 0, JSON.stringify(one.seen));
+  assert.ok(one.seen.units > 3 && one.seen.openAtLoss > 0 && one.seen.gone > 0, JSON.stringify(one.seen));
   const two = await changingRun();
   assert.deepEqual([two.strings, two.density], [one.strings, one.density]);
 });
@@ -368,9 +371,10 @@ test('both books close after every step while the root values change and plants 
  * single one, so that they add uptake and no reach.
  */
 async function scarceSize(density, pinned) {
+  const t = await setUp([[525, 525]]);
+  const { sim, state, params, scratch } = t;
   // Seeds would take the energy that shows what the water allows.
-  const t = await setUp([[525, 525]], { seed_worth: 0 });
-  const { sim, state, params, species, scratch } = t;
+  const species = withoutEars(t.species);
   const one = sim.findReach(state.grid, 525, 525, species.roots.reach_mm, 1);
   for (let k = 0; k < 40 * 60; k++) {
     state.grid.density.fill(density);

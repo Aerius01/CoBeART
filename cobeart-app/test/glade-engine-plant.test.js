@@ -8,6 +8,7 @@ const {
   checkEveryStep, forgetRest, decidedIn, seededRandom,
 } = require('./helpers/glade-engine-species.js');
 const { posedLeaves } = require('./helpers/glade-leaf-records.js');
+const { withoutEars } = require('./helpers/glade-sim');
 
 /** The open projects of places; the root project has no light. */
 const placeProjects = (engine, plant) => engine.openProjects(plant).filter((project) => project.light !== null);
@@ -1360,7 +1361,7 @@ test('a plant that settled on a low supply grows on once the ground is wet again
   const engine = await loadEngine();
   const { createGrass } = await import('../public/worlds/glade/species/grass.mjs');
   const { PRESETS } = await import('../public/worlds/glade/params.mjs');
-  const species = createGrass({ ...PRESETS.standing.grass, seed_worth: 0 });
+  const species = withoutEars(createGrass(PRESETS.standing.grass));
   const [gated, twin] = [sow(engine, species), sow(engine, species)];
   const turnBoth = (cap) => [gated, twin].map(({ plant, bed }, i) => {
     if (i === 1) forgetRest(plant);
@@ -1451,7 +1452,7 @@ test('a plant that may rest ends as large as one that always decides, where ener
     ['walking', { horizon_s: 0.8, energy_value_min: 0.03, leaf_water: 0.004 }],
   ];
   for (const [preset, values] of cases) {
-    const species = createGrass({ ...PRESETS[preset].grass, seed_worth: 0, ...values });
+    const species = withoutEars(createGrass({ ...PRESETS[preset].grass, ...values }));
     const [size, always] = [false, true].map((forced) => SEEDS.reduce((sum, seed) => {
       const { plant, bed } = sow(engine, species, seed);
       bed.widens = true;

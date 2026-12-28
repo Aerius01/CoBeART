@@ -242,12 +242,16 @@ function run(engine, plant, species, bed, seconds, share = 1, dt = DT) {
   return plant;
 }
 
-/** What water and energy are worth in a step, from the plant before it, by GM11: supply over demand of the horizon. */
-function expectedPrices(engine, species, { water, energy, income, inflow, units }, size, supply) {
+/**
+ * What water and energy are worth in a step, from the plant before it, by GM11: supply over demand of the horizon.
+ * `size` is that of its leaves, `flowerWater` what its flowers use per s.
+ */
+function expectedPrices(engine, species, { water, energy, income, inflow, units }, size, supply, flowerWater = 0) {
   const { rates, horizon_s: horizon, value_min: floor, scarcity } = species.decisions;
   const { flows } = species.organs.leaf;
   const leafWater = flows.water + flows.photoWater;
-  const waterPrice = engine.price((water + Math.max(inflow, supply) * horizon) / (leafWater * size * horizon),
+  const used = leafWater * size + species.roots.water * units + flowerWater;
+  const waterPrice = engine.price((water + Math.max(inflow, supply) * horizon) / (used * horizon),
     scarcity.water, floor.water, rates);
   const wanted = (flows.upkeep * size + species.roots.upkeep * units +
     species.decisions.leaf_size / species.phyllochron_s) * horizon;

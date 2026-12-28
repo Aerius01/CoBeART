@@ -1,7 +1,7 @@
 // Long runs of the Glade simulation with the shipped presets: reproducibility, spacing and the glade each one grows.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadSim, run, gladeRadius, presetWith, follow } = require('./helpers/glade-sim');
+const { loadSim, run, gladeRadius, presetWith, follow, withoutEars } = require('./helpers/glade-sim');
 
 /** The shipped 6 x 6 m arena. */
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000], z: [0, 2500] };
@@ -63,9 +63,8 @@ const meanSize = ({ livingSize }, { plants, count }, radius = Infinity) => {
   return sizes.reduce((sum, size) => sum + size, 0) / sizes.length;
 };
 
-// The numbers of plants without seeds come from a prototype that was written apart from this simulation. Those of
-// plants with seeds are means of this simulation over 3 seeds, 6 for lone plants, since seeds are sent out blindly and
-// cost more (GF51); a glade runs with one seed here.
+// The numbers are means of this simulation over 3 seeds, 6 for lone plants, with the ears and thirsty roots of GF57 and
+// GF61; a glade runs with one seed here.
 
 /** Living leaf area of the glade, in full-size leaves. */
 const totalArea = ({ livingSize }, { plants, count }) =>
@@ -74,8 +73,9 @@ const totalArea = ({ livingSize }, { plants, count }) =>
 /**
  * Runs a still foot until `lift`, then none, for `seconds`, closing both books. Returns by whole second the plants, the
  * glade's radius and leaf area, then the seconds after the lift until a tenth of the area at the lift was left.
+ * `each` sees the state after every step.
  */
-async function liftedGlade(preset, lift, seconds) {
+async function liftedGlade(preset, lift, seconds, each = () => {}) {
   const sim = await loadSim();
   const params = await presetWith(preset, {});
   const species = sim.createGrass(params.grass);
@@ -86,6 +86,7 @@ async function liftedGlade(preset, lift, seconds) {
   let tenth = null;
   for (let k = 1; k <= seconds * second; k++) {
     books.check(sim.step(state, k <= lift * second ? still() : null, params, [species], scratch), `step ${k}`);
+    each(state);
     if (k % second !== 0) continue;
     const t = k / second;
     at[t] = { count: state.count, radius: gladeRadius(state), area: totalArea(sim, state) };
@@ -94,30 +95,42 @@ async function liftedGlade(preset, lift, seconds) {
   return { state, at, tenth, worst: books.worst() };
 }
 
-test('standing, foot still for 30 s: 910, 2,030 and 2,920 plants out to 2.9 m, and both books close', async () => {
-  const { state, at, worst } = await liftedGlade('standing', 30, 30);
+test('standing, foot still for 30 s: 910, 2,010 and 2,890 plants out to 2.9 m that grow before their first ear, and ' +
+  'both books close', async () => {
+  const firstEars = new Map();
+  const { state, at, worst } = await liftedGlade('standing', 30, 30, ({ plants: { plant, id }, count }) => {
+    for (let i = 0; i < count; i++) {
+      const { leaves, flowers } = plant[i].index;
+      if (flowers.length > 0 && !firstEars.has(id[i])) firstEars.set(id[i], leaves.length);
+    }
+  });
   console.log(`standing: ${[10, 20, 30].map((t) => at[t].count).join(' / ')} plants, r90 ${at[30].radius.toFixed(0)} ` +
     `mm, ${(state.plants.plant.reduce((sum, plant) => sum + plant.units, 0) / state.count).toFixed(2)} root ` +
     `units, worst relative imbalance ${worst.toExponential(1)}`);
-  for (const [t, count, area] of [[10, 912, 8218], [20, 2031, 23170], [30, 2921, 34883]]) {
+  for (const [t, count, area] of [[10, 909, 7629], [20, 2007, 20296], [30, 2887, 30394]]) {
     within(at[t].count, count, `plants at ${t} s`);
     within(at[t].area, area, `leaf area at ${t} s`);
   }
-  within(at[30].radius, 2893, 'r90 in mm');
-  assert.ok(at[30].count >= 2500, `${at[30].count} plants`);
+  within(at[30].radius, 2891, 'r90 in mm');
+  // GF58: at least 80% of the leaf area the grass had without ears, and no plant that stops early to make one.
+  assert.ok(at[30].count >= 2500 && at[30].area >= 27834, `${at[30].count} plants, ${at[30].area} leaves`);
+  const leaves = [...firstEars.values()].sort((a, b) => a - b);
+  const [tenth, median] = [0.1, 0.5].map((share) => leaves[Math.floor(share * leaves.length)]);
+  console.log(`standing: first ears at ${median} leaves, ${tenth} in the lowest tenth of ${leaves.length} plants`);
+  assert.ok(leaves.length > 1000 && median >= 10 && tenth >= 4, `${tenth} and ${median} leaves`);
 });
 
-test('walking, foot still for 20 s: about 890 plants out to 1.5 m, a tenth of their leaf area 9 s after the lift, at ' +
+test('walking, foot still for 20 s: about 730 plants out to 1.4 m, a tenth of their leaf area 9 s after the lift, at ' +
   'most 1% of them after 20 s, none after 35 s, and then no shade', async () => {
   const { state, at, tenth, worst } = await liftedGlade('walking', 20, 55);
   console.log(`walking: ${at[10].count} / ${at[20].count} plants, r90 ${at[20].radius.toFixed(0)} mm, a tenth after ` +
     `${tenth} s, ${at[35].count} left after 15 s, ${at[40].count} after 20 s, worst relative imbalance ` +
     `${worst.toExponential(1)}`);
-  for (const [t, count, area] of [[10, 696, 5707], [20, 890, 8013]]) {
+  for (const [t, count, area] of [[10, 595, 5466], [20, 731, 6759]]) {
     within(at[t].count, count, `plants at ${t} s`);
     within(at[t].area, area, `leaf area at ${t} s`);
   }
-  within(at[20].radius, 1500, 'r90 in mm');
+  within(at[20].radius, 1361, 'r90 in mm');
   assert.ok(Math.abs(tenth - 9) <= 1, `a tenth of the leaf area after ${tenth} s`);
   assert.ok(at[40].count <= 0.01 * at[20].count, `${at[40].count} plants left 20 s after the lift`);
   assert.equal(state.count, 0);
@@ -127,14 +140,14 @@ test('walking, foot still for 20 s: about 890 plants out to 1.5 m, a tenth of th
 
 /**
  * One plant sown on ground that is kept wet, with no automatic seeds. `each(state, params, speciesList, seeds)` follows
- * every feed. Returns over `seeds` the mean living area of the plants within 500 mm at the end, how many there are in
+ * every feed, `alter` changes the species. Returns over `seeds` the mean living area of the plants within 500 mm at the end, how many there are in
  * all, and the most root units of the first.
  */
-async function sownAlone(preset, seconds, { grass = {}, seeds = 3, arena = PATCH, each = () => {} } = {}) {
+async function sownAlone(preset, seconds, { grass = {}, seeds = 3, arena = PATCH, each = () => {}, alter = (of) => of } = {}) {
   const sim = await loadSim();
   const defaults = await presetWith(preset, {});
   const params = { ...defaults, grass: { ...defaults.grass, ...grass } };
-  const species = sim.createGrass(params.grass);
+  const species = alter(sim.createGrass(params.grass));
   let size = 0;
   let count = 0;
   let units = 0;
@@ -154,10 +167,10 @@ async function sownAlone(preset, seconds, { grass = {}, seeds = 3, arena = PATCH
 }
 
 test('a lone plant buys roots, and with a single unit stays at half the size or less, in both presets', async () => {
-  for (const [preset, seconds, rooted, single] of [['standing', 50, 17.5, 8.4], ['walking', 25, 15.6, 5.7]]) {
-    const many = await sownAlone(preset, seconds, { grass: { seed_worth: 0 } });
+  for (const [preset, seconds, rooted, single] of [['standing', 50, 16.3, 7.8], ['walking', 25, 13.2, 5.7]]) {
+    const many = await sownAlone(preset, seconds, { alter: withoutEars });
     // Unit 2 then costs 1,024 leaves, which no plant pays.
-    const one = await sownAlone(preset, seconds, { grass: { seed_worth: 0, root_cost_power: 10 } });
+    const one = await sownAlone(preset, seconds, { alter: withoutEars, grass: { root_cost_power: 10 } });
     console.log(`${preset}: a lone plant has ${many.size.toFixed(1)} full-size leaves and ${many.units} root units, ` +
       `with one unit ${one.size.toFixed(1)}`);
     assert.ok(many.units > 1 && one.units === 1, `${many.units} and ${one.units} units`);
@@ -169,7 +182,7 @@ test('a lone plant buys roots, and with a single unit stays at half the size or 
 test('a lone plant whose every seed leaves the scene seeds from its surplus and keeps its size, ' +
   'in both presets', async () => {
   const { hasRipeSeed, releaseSeed } = await loadSim();
-  for (const [preset, seconds, size] of [['standing', 50, 17.3], ['walking', 25, 15.8]]) {
+  for (const [preset, seconds, size] of [['standing', 50, 15.1], ['walking', 25, 12.1]]) {
     let released = 0;
     const each = ({ plants: { plant } }) => {
       if (!hasRipeSeed(plant[0])) return;
@@ -195,20 +208,21 @@ test('a lone grass plant in standing grows before it seeds: at least 5 full-size
   assert.ok(size >= 5, `${size} full-size leaves`);
 });
 
-test('a single plant fills a square metre with its own seeds, of 9.5 to 12 full-size leaves each', async () => {
+test('a single plant fills a square metre with its own seeds, of 10 to 12 full-size leaves each', async () => {
   const { sow } = await loadSim();
   const metre = { x: [-500, 500], y: [-500, 500], z: [0, 2500] };
-  for (const [preset, seconds, size, count] of [['standing', 110, 12.3, 93], ['walking', 25, 9.5, 83]]) {
+  for (const [preset, seconds, size, count] of [['standing', 110, 11.4, 86], ['walking', 60, 10.5, 56]]) {
     const grown = await sownAlone(preset, seconds, { arena: metre, each: sow });
     console.log(`${preset}: ${grown.count.toFixed(0)} plants of ${grown.size.toFixed(1)} full-size leaves from one`);
     within(grown.size, size, `${preset}: living area`);
-    within(grown.count, count, `${preset}: plants`);
+    // Few seeds are sown at the start, so that chance moves the number of 3 plants' offspring by a fifth.
+    assert.ok(Math.abs(grown.count / count - 1) < 0.25, `${preset}: ${grown.count} plants, expected ${count}`);
   }
 });
 
 test('crowded plants reach their size, stop and keep no seed past its try, in both presets', async () => {
   const sim = await loadSim();
-  for (const [preset, seconds, size] of [['standing', 50, 12.4], ['walking', 25, 10]]) {
+  for (const [preset, seconds, size] of [['standing', 50, 10.5], ['walking', 25, 9.5]]) {
     const params = await presetWith(preset, {});
     const species = sim.createGrass(params.grass);
     const { state, scratch } = sim.resetState(params, PATCH);

@@ -58,6 +58,15 @@ const run = async (params, arena, seconds, footAt, each = () => {}) => {
   return state;
 };
 
+/**
+ * @param {object} species the grass
+ * @returns {object} it without the option of an ear, so that its plants make no seeds
+ */
+const withoutEars = (species) => ({
+  ...species,
+  rules: { ...species.rules, B: (bud, ctx) => [species.rules.B(bud, ctx)].flat()[0] },
+});
+
 /** Distance from the origin below which 90% of the live plants stand. */
 const gladeRadius = (state) => {
   const d = Array.from({ length: state.count }, (_, i) => Math.hypot(state.plants.x[i], state.plants.y[i]));
@@ -93,4 +102,4 @@ const follow = (sim, state) => {
   return { check, worst: () => worst };
 };
 
-module.exports = { loadSim, addPlant, presetWith, run, gladeRadius, follow };
+module.exports = { loadSim, addPlant, presetWith, run, withoutEars, gladeRadius, follow };

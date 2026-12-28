@@ -290,6 +290,28 @@ function decideOnCopy(plant, bed, feedIt) {
   return { copy, result };
 }
 
+/** The `values` of a species with the table `specs`, each changed at random by up to a factor of 1.6 in its range. */
+function scattered(specs, values, draw) {
+  const changed = { ...values };
+  for (const { key, min, max, integer } of specs) {
+    const value = Math.min(max, Math.max(min, values[key] * 1.6 ** (2 * draw() - 1)));
+    changed[key] = integer ? Math.round(value) : value;
+  }
+  return { ...changed, seed_store: Math.min(changed.seed_store, changed.energy_cap) };
+}
+
+/** Per turn the share of its water a plant gets: all of it, and now and then little or none for up to 3 s. */
+function droughts(draw) {
+  let [left, share] = [0, 1];
+  return () => {
+    if (left-- > 0) return share;
+    const isDry = share === 1 && draw() < 0.1;
+    share = isDry ? (draw() < 0.5 ? 0 : 0.6 * draw()) : 1;
+    left = isDry ? Math.floor(18 * draw()) : 0;
+    return share;
+  };
+}
+
 /** Energy paid into all a plant has not finished but its seed. */
 const paidInto = (engine, plant) => engine.openProjects(plant).filter(({ action }) => action !== 'seed')
   .reduce((sum, { paid }) => sum + paid, plant.rootEnergy);
@@ -385,5 +407,5 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
 
 module.exports = {
   randomSettings, makeStemmed, stemmedSettings, standsOf, centreOf, noteSheaths, checkBlades, compareRest, smoothstep,
-  flowerWorthByHand, litByHand,
+  flowerWorthByHand, litByHand, scattered, droughts,
 };

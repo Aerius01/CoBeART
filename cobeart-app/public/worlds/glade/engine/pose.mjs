@@ -5,7 +5,7 @@
 // 28 floats are the layout of render/organ/leaf-layout.mjs. Allocates nothing per leaf.
 // Reading the leaf objects of thousands of plants costs far more than the arithmetic, so poseLeaves reads the packed
 // copy `plant.pose` of this module. Flowers have no record here: they only count in the lean of their shoot, as leaves
-// do that stand before its first stem piece.
+// do that stand before its first stem piece, and not even there if they are not drawn (`flowersLean` of the plant).
 // It knows nothing of where stem pieces put the leaves on them: poseStepParts of pose-parts.mjs corrects their records,
 // and writes how they move while the pieces lengthen into records of its own.
 
@@ -26,7 +26,7 @@ const CLOCK_TOLERANCE = 1e-9;
 const NOT_FADING = -1e6;
 
 // plant.pose holds, shoot by shoot, these numbers of the shoot and then those of each of its leaves in birth order,
-// then the same of each of its flowers, of which the first four, LEAF_SHEATH and LEAF_ROLE count.
+// then the same of each of its flowers, if these lean it, of which the first four, LEAF_SHEATH and LEAF_ROLE count.
 const SHOOT_LEAVES = 0;
 const SHOOT_X = 1;
 const SHOOT_Y = 2;
@@ -128,7 +128,7 @@ function snapshotFlowers(pose, o, shoot, flowers) {
  * @param {import('./plant.mjs').Plant} plant
  */
 export function snapshotPose(plant) {
-  const { flowering } = plant;
+  const flowering = plant.flowering && plant.flowersLean;
   const organs = plant.leaves.length + (flowering ? plant.flowers.length : 0);
   const size = plant.shoots.length * SHOOT_STRIDE + organs * LEAF_STRIDE;
   if (plant.pose.length !== size) plant.pose = new Float64Array(size);
@@ -177,7 +177,7 @@ function refreshOrgans(pose, o, shoot, organs, inOrder) {
  * @param {import('./plant.mjs').Plant} plant
  */
 export function refreshHealth(plant) {
-  const { shoots, stemmed, pose } = plant;
+  const { shoots, stemmed, flowersLean, pose } = plant;
   const inOrder = !livesByWorth(plant);
   let o = 0;
   for (const { symbol, leaves, flowers } of shoots) {
@@ -185,6 +185,7 @@ export function refreshHealth(plant) {
     o += SHOOT_STRIDE;
     refreshOrgans(pose, o, shoot, leaves, inOrder);
     o += leaves.length * LEAF_STRIDE;
+    if (!flowersLean) continue;
     refreshOrgans(pose, o, shoot, flowers, inOrder);
     o += flowers.length * LEAF_STRIDE;
   }

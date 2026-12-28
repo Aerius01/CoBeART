@@ -487,7 +487,7 @@ At the end of this phase grass and flowers live by one set of rules, and the old
 
 Interfaces settled by the orchestrator:
 - `species.roots.water`: number at least 0, water per s one root unit uses; required.
-- `species.organs.flower.drawn`: boolean, optional, true if left out. `false`: the organ has no record, no height, is not counted by the world's readout and needs no bake. The engine does not read it; the light map takes an ear by its small `radius_m`.
+- `species.organs.flower.drawn`: boolean, optional, true if left out. `false`: the organ has no record, no height, is not counted by the world's readout and needs no bake. The engine reads it only for the lean of a shoot (5.3); the light map takes an ear by its small `radius_m`.
 
 ### 5.1 Roots that drink and wither, tips that outlive (Opus, wave 1)
 
@@ -519,6 +519,7 @@ Interfaces settled by the orchestrator:
 - **Why Opus:** values are tuned against several targets at once, and what limits a target must be found before it is tuned.
 - **Scope:**
   - The grass gets `reproduction` and an undrawn ear (GF57, GF59) with values for the ear's cost, water and upkeep, its seeds and `root_water`, named and grouped as the stock's; `seed_worth` goes. Start from the facts above.
+  - An undrawn flower does not count in the lean of its shoot (`engine/pose.mjs`), or an ear that withers would tilt leaves for no visible reason (found in 5.2). This is the one place where the engine reads `drawn`.
   - Tune by values, first standing, then walking, against the checks below. The stock's values may move within its own tests.
   - Tests that state the old grass rules are rewritten to the new ones, never loosened without a reason in the report. The old paths in the engine stay until 5.4; list what no species reaches any more.
 - **Must pass:**

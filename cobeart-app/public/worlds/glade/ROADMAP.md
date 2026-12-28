@@ -484,6 +484,7 @@ At the end of this phase grass and flowers live by one set of rules, and the old
 - **GF62 The trail behind a walking foot may fade about 1.5 s earlier than today.** Its length is tuned in the arena, not by ground that stays wet longer.
 - **GF63 Own seeds stay at about a quarter of all plants.** The slider sets the rest.
 - **GF64 Whether the flowers stand higher is judged at the gate,** from pictures of the present and a taller variant.
+- **GF65 Ears grow from the fourth leaf of a shoot on** (`ear_place`, found in 5.3, as the stock's `flower_place`). Without it the walking grass made no seeds of its own at all.
 
 Interfaces settled by the orchestrator:
 - `species.roots.water`: number at least 0, water per s one root unit uses; required.
@@ -531,6 +532,11 @@ Interfaces settled by the orchestrator:
   - balances and the rest comparison as in 5.1, for grass and mix
   - lone plants of both species, 40 per mode: leaves, shoots, ears, first ear and seeds in a table beside the base; the stock's bounds as they stand
   - `npm test`, fitness
+
+**After 5.3:** leaf area of grass alone, standing at 30 s, 30,400 (13% less), first ear at 17 leaves in the median and 15 in the lowest tenth; flowers at 0.25, 0.5 and 0.75: 23, 47 and 74% standing, 23, 47 and 72% walking. Growth fingerprint from here on: `implementation/glade/flowering_tools/growth2.sh <glade folder> <out file>`, 60 runs of grass, stock and mixes, `d2f767fa6458d7dc`. Open:
+- In walking only 3% of the grass comes from its own seeds (16% before), against GF63. More of them (`seed_rate` 0.75 to 1.5) push the flowers below 45% at a slider of 50%, or need a stock that breaks its bound on flowers per stem. For the user at the gate.
+- In walking `need_steepness` and `seed_rate` 25% off move those few seeds by up to 30%, the leaf area by 3%.
+- The step of the standing grass takes 7.2 ms on average, above GF4's 5: for 5.5.
 
 ### 5.4 The old rules go (Sonnet, wave 3)
 

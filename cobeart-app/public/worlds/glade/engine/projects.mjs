@@ -5,7 +5,7 @@
 
 import { SHARE_TOLERANCE, payProjects, presentValues, projectReturn, stemBurden, yieldWorth } from './economy.mjs';
 import { BLADE_STRIDE, caughtArea, litShare } from './light.mjs';
-import { indexPlant } from './plant-index.mjs';
+import { indexPlaces } from './plant-index.mjs';
 import { addedLight, fullAreaOf, takenLight } from './plant-light.mjs';
 import { bloomSize, flowerWorth, isBegun, needForOption } from './reproduction.mjs';
 import { ROOT_PHYLLOCHRONS, rootWorth } from './roots.mjs';
@@ -318,19 +318,12 @@ export function valueProjects(plant, species, around, prices) {
   const { values, index: { projects, projectSlots, flowerProjects, stemProjects } } = plant;
   const growth = leafGrowth(species);
   offered = 0;
+  forgetKept();
   let worthy = false;
-  /** @type {import('./economy.mjs').PresentValues} */
-  let worth;
-  let worthDelay = NaN;
   for (let i = 0; i < projectSlots.length; i++) {
     const slot = projectSlots[i];
     const offer = addOffer(values, slot, projects[i], phyllochron);
-    const delay = offer.left / offer.rate + growth;
-    // Most projects are unpaid and share one delay, and the powers in the discount are slow.
-    if (delay !== worthDelay) {
-      worth = presentValues(prices, delay);
-      worthDelay = delay;
-    }
+    const worth = keptWorth(ofLeaves, prices, offer.left / offer.rate + growth);
     const o = slot * VALUE_STRIDE;
     offer.ratio = leafReturn(plant, species, around, slot, worth, values[o + SIZE], 0, offer.left, prices.energy.value);
     if (offer.ratio > 1) worthy = true;
@@ -340,7 +333,6 @@ export function valueProjects(plant, species, around, prices) {
   const hasOthers = plant.flowering || plant.stemmed;
   if (hasOthers) {
     const bloom = bloomSize(plant);
-    forgetKept();
     for (const project of flowerProjects) {
       if (offerOption(plant, species, around, prices, project, bloom)) worthy = true;
     }
@@ -405,8 +397,8 @@ export function invest(plant, dt) {
     }
     if (payInto(plant, slot, payments[i])) finished.push(target);
   }
-  // An organ among the finished ones makes a new string, which refills the index.
-  if (settled && finished.every((target) => target.place === undefined)) indexPlant(plant);
+  // An organ among the finished ones makes a new string, which refills the index. Options alone change no organ.
+  if (settled && finished.every((target) => target.place === undefined)) indexPlaces(plant);
   return finished;
 }
 

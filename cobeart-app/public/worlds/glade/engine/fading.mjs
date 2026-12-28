@@ -1,7 +1,7 @@
 // What time alone does to the organs a plant has lost (losses.mjs): the dropped ones wither, all fade, and those that
 // have faded leave the string, with the shoots this empties. Pure module apart from the plant it changes.
 
-import { indexPlant, rewrite } from './plant-index.mjs';
+import { indexPlaces, rewrite } from './plant-index.mjs';
 import { DROPPED_BEFORE, JUST_DROPPED, NOT_DROPPED, stemOf } from './species.mjs';
 import { dropEmptyShoots, isAlive, retain } from './string.mjs';
 
@@ -105,7 +105,7 @@ export function removeFaded(plant, species) {
   if (flowering) retain(plant.flowers, remains);
   // A place can outlive the newest leaf or flower of its shoot, and its rule sees another newest rank. Asking the
   // places again is then all a rebuild of the index would do, as the organs that go were dead already.
-  if (plant.index.appended) indexPlant(plant);
+  if (plant.index.appended) indexPlaces(plant);
   else plant.index.refusedBy = null;
   plant.poseStale = true;
 }

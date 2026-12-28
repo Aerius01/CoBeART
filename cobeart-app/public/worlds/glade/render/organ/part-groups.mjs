@@ -73,10 +73,16 @@ export function reserveRecords(group, key, count) {
 }
 
 /**
- * Whether plants of the species can have stem pieces or flowers.
+ * Whether plants of the species can have flowers that are drawn. An undrawn one, such as an ear, has no record.
  * @param {Species} species
  */
-export const hasParts = ({ organs: { stem, flower } }) => stem !== undefined || flower !== undefined;
+export const drawsFlowers = ({ organs: { flower } }) => flower !== undefined && flower.drawn !== false;
+
+/**
+ * Whether plants of the species can have stem pieces or drawn flowers.
+ * @param {Species} species
+ */
+export const hasDrawnParts = (species) => species.organs.stem !== undefined || drawsFlowers(species);
 
 /**
  * How many lifts go with so many leaves: only stem pieces move leaves.
@@ -86,19 +92,19 @@ export const hasParts = ({ organs: { stem, flower } }) => stem !== undefined || 
 export const liftsOf = ({ organs: { stem } }, leaves) => (stem === undefined ? 0 : leaves);
 
 /**
- * Appends the records of a plant's leaves, stem pieces and flowers and how its leaves move, posed anew.
+ * Appends the records of a plant's leaves, stem pieces and drawn flowers and how its leaves move, posed anew.
  * @param {PartGroup} group changed in place
  * @param {import('../../engine/plant.mjs').Plant} plant
  * @param {Species} species
  * @param {number} row the plant's row in the plant table
- * @returns {number} how far above its base its stem pieces and flowers reach, model metres; 0 without any
+ * @returns {number} how far above its base its stem pieces and drawn flowers reach, model metres; 0 without any
  */
 export function appendRecords(group, plant, species, row) {
   const leaves = leafCount(plant);
   let top = 0;
   reserveRecords(group, 'records', leaves);
   poseLeaves(plant, species, row, group.records, group.leafCount);
-  if (hasParts(species)) {
+  if (hasDrawnParts(species)) {
     const lifts = liftsOf(species, leaves);
     reserveRecords(group, 'lifts', lifts);
     reserveRecords(group, 'stems', plant.pieces.length);
@@ -106,7 +112,8 @@ export function appendRecords(group, plant, species, row) {
     top = poseStepParts(plant, species, row, group);
     group.liftCount += lifts;
     group.stemCount += plant.pieces.length;
-    group.flowerCount += plant.flowers.length;
+    // Those of an undrawn flower on a species with stems are written but not counted: not uploaded, so no stalk either.
+    group.flowerCount += drawsFlowers(species) ? plant.flowers.length : 0;
   }
   group.leafCount += leaves;
   return top;

@@ -7,7 +7,7 @@ import {
   LEAF_FLOATS, PLANT_CLOCK, PLANT_FLOATS, createPlantTable, leafTop, writePlacement,
 } from './organ/leaf-layout.mjs';
 import {
-  RECORD_KINDS, appendRecords, createGroup, createRecords, emptyGroup, hasParts, liftsOf, reserveRecords,
+  RECORD_KINDS, appendRecords, createGroup, createRecords, emptyGroup, hasDrawnParts, liftsOf, reserveRecords,
 } from './organ/part-groups.mjs';
 import { PLANT_TINT, plantTint } from './organ/part-layout.mjs';
 import { PLANT_WIND, moveGusts, mulberry32, settlePlants, stepPlants } from './wind.mjs';
@@ -303,7 +303,7 @@ function highestTop(records, first, end, reference) {
  * @param {number} row
  * @param {import('../engine/plant.mjs').Plant} plant
  * @param {import('../engine/species.mjs').Species} species
- * @param {boolean} withParts whether the species has stem pieces or flowers
+ * @param {boolean} withParts whether the species has stem pieces or drawn flowers
  */
 function appendPosed(shown, group, row, plant, species, withParts) {
   const { leafCount: first, stemCount: firstStem, flowerCount: firstFlower } = group;
@@ -445,7 +445,7 @@ function packGroup(field, g, { plant: plants, kind }, speciesList, isWritten, is
     const species = speciesList[k];
     const { groups, spare } = records[k];
     const group = groups[g];
-    const withParts = hasParts(species);
+    const withParts = hasDrawnParts(species);
     const r = row[i];
     if (!isStale[k] && shown.shownClock[r] === plant.shownClock) {
       appendKept(shown, group, r, spare, species, withParts);

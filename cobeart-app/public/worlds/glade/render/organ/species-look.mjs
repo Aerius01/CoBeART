@@ -5,11 +5,12 @@ import { SHEATH_M } from '../../engine/blade.mjs';
 import { loadFlowerAssets } from './flower-assets.mjs';
 import { loadLeafAssets } from './leaf-assets.mjs';
 import { checkVariants } from './leaf-bake.mjs';
+import { drawsFlowers } from './part-groups.mjs';
 
 /**
  * @typedef {object} SpeciesLook
  * @property {string} leaf name of the leaf bake in assets/organs/
- * @property {string | null} flower that of the flower bake; null for a species without flowers
+ * @property {string | null} flower that of the flower bake; null for a species without drawn flowers
  * @property {number} bendHeight model m: up to here the plants bend with their lean in the wind, above it they are
  *   straight. The same for every organ, or joints open
  */
@@ -39,18 +40,20 @@ export const SPECIES_LOOK = Object.freeze({
  * @param {import('../../engine/species.mjs').Species} species
  * @returns {Promise<SpeciesAssets>}
  */
-export async function loadSpeciesAssets(base, { name, organs }) {
+export async function loadSpeciesAssets(base, species) {
+  const { name, organs } = species;
   const look = SPECIES_LOOK[name];
   if (look === undefined) {
     throw new Error(`species ${name} has no entry in SPECIES_LOOK of render/organ/species-look.mjs; add its bakes ` +
       'there');
   }
-  if (organs.flower !== undefined && look.flower === null) {
+  const drawn = drawsFlowers(species);
+  if (drawn && look.flower === null) {
     throw new Error(`species ${name} has flowers but no flower bake; name one in SPECIES_LOOK of ` +
       'render/organ/species-look.mjs');
   }
   const [leaf, flower] = await Promise.all([
-    loadLeafAssets(base, look.leaf), look.flower === null ? null : loadFlowerAssets(base, look.flower),
+    loadLeafAssets(base, look.leaf), drawn ? loadFlowerAssets(base, look.flower) : null,
   ]);
   checkVariants(organs.leaf.variants, leaf.textures.variants);
   return { leaf, flower, bendHeight: look.bendHeight, hasStems: organs.stem !== undefined };

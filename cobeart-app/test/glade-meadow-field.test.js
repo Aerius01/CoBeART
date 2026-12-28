@@ -4,12 +4,14 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadSim } = require('./helpers/glade-sim');
 const { shaderLeaf, referenceLeaves } = require('./helpers/glade-leaf-records.js');
+const { L, addFlower, createBed, feed, fixedSpecies, shootSymbol, loadEngine } = require('./helpers/glade-engine-species.js');
 
 const load = async () => ({
   ...(await import('../public/worlds/glade/render/field.mjs')),
   ...(await import('../public/worlds/glade/render/wind.mjs')),
   ...(await import('../public/worlds/glade/render/organ/leaf-layout.mjs')),
   ...(await import('../public/worlds/glade/render/organ/part-layout.mjs')),
+  ...(await import('../public/worlds/glade/render/organ/part-groups.mjs')),
   ...(await import('../public/worlds/glade/engine/pose.mjs')),
   ...(await import('../public/worlds/glade/engine/species.mjs')),
   ...(await import('../public/worlds/glade/species/index.mjs')),
@@ -1187,4 +1189,115 @@ test('new values of one species write its records anew and leave those of the ot
   // A cleared field, as after a reset, has nothing of either.
   api.clearMeadowField(field);
   assert.deepEqual(written([grass, stock]), [interval, interval]);
+});
+
+/** An ear as the engine takes a flower, on a stalk far longer than any leaf, so that a height that counts it shows. */
+const EAR = { kind: 'F', rank: 1, size: 1, azimuth: 0, splay: 0, turn: 0, stalk_m: 1, phase: 0.5 };
+
+/** The grass with flowers that are not drawn. */
+const earedGrass = (api, values) => {
+  const grass = api.SPECIES.grass.create(values);
+  return addFlower({ ...grass, seeds: { ...grass.seeds }, organs: { ...grass.organs } },
+    { drawn: false, radius_m: 0.001 });
+};
+
+/** Puts an ear into the axil of the leaf before the plant's first bud. */
+const placeEar = ({ buildAt }, plant) => {
+  const place = plant.symbols.find(({ kind }) => kind === 'B');
+  const { rank, azimuth } = place;
+  buildAt(plant, [{ place, symbols: [{ ...EAR }, { kind: 'B', rank, azimuth }], cost: 1 }]);
+};
+
+/** How far above its base the leaf records of the plant in table row `row` of group `group` reach, model metres. */
+const leafTopOf = (api, field, group, row, reference) => {
+  let top = 0;
+  for (let k = field.shown.first[row]; k < field.shown.first[row] + field.shown.count[row]; k++) {
+    top = Math.max(top, api.leafTop(group.records, k * api.LEAF_FLOATS, reference));
+  }
+  return top;
+};
+
+test('in a mix of eared grass and stock the ears have no record, height or count, and the records are those packed '
+  + 'from nothing, as plants die and slots move', async () => {
+  const api = { ...await load(), ...await loadEngine() };
+  const sim = await loadSim();
+  const random = api.mulberry32(13);
+  const speciesList = [earedGrass(api, api.SPECIES.grass.defaults()),
+    api.SPECIES.stock.create(api.SPECIES.stock.defaults())];
+  const meadowOf = await handMixed(api, sim, speciesList);
+  const { state, params } = meadowOf;
+  const add = () => {
+    const kind = random() < 0.5 ? GRASS : STOCK;
+    meadowOf.add(kind, 1000 * random(), 1000 * random(),
+      state.tick + (random() < 0.5 ? 60 + 600 * random() : Infinity));
+    if (kind === GRASS) placeEar(api, state.plants.plant[state.count - 1]);
+  };
+  for (let k = 0; k < 24; k++) add();
+  const field = api.createMeadowField(MAX_TEXTURE);
+  const packInto = (target) => {
+    api.syncMeadowField(target, state.plants, state.count, params.size_jitter);
+    pack(api, sim, target, state, speciesList, params.dt, params.plant_scale);
+  };
+  const seen = { gone: 0, moved: 0, ears: 0, flowers: 0 };
+  for (let k = 0; k < 1800; k++) {
+    const what = `step ${k}`;
+    const { id: ids, kind: kinds } = state.plants;
+    meadowOf.step();
+    const now = new Set(state.plants.id);
+    seen.gone += ids.filter((id, i) => kinds[i] === GRASS && !now.has(id)).length;
+    seen.moved += state.plants.id.some((id, i) => ids[i] !== id);
+    if (random() < 0.03) add();
+    packInto(field);
+    const whole = api.createMeadowField(MAX_TEXTURE);
+    packInto(whole);
+    const [got, want] = [field, whole].map((f) => drawnParts(api, f, speciesList));
+    assertAlike(got, want, what);
+    const [gotLeaves, wantLeaves] = [field, whole].map((f) => drawnLeaves(api, f));
+    const bare = (leaves) => leaves.map((leaf) => leaf.toSpliced(ROW, 1));
+    for (const [id, leaves] of wantLeaves) {
+      assertAlike(bare(gotLeaves.get(id)), bare(leaves), `${what}: leaves of plant ${id}`);
+    }
+    assert.deepEqual([field.leafCount, field.flowerCount, field.heightMm],
+      [whole.leafCount, whole.flowerCount, whole.heightMm], what);
+    let stockFlowers = 0;
+    state.plants.plant.forEach((plant, i) => {
+      if (plant.lastDt === 0) return;
+      if (state.plants.kind[i] === STOCK) {
+        stockFlowers += plant.flowers.length;
+        return;
+      }
+      seen.ears += plant.flowers.length;
+      const { groups } = field.records[GRASS];
+      const group = groups[state.plants.id[i] % groups.length];
+      const row = field.row[i];
+      assert.equal(got.get(state.plants.id[i]).flowers.length, 0, `${what}: flower records of grass ${i}`);
+      assert.equal(field.shown.top[row], Math.fround(leafTopOf(api, field, group, row,
+        speciesList[GRASS].organs.leaf.reference)), `${what}: height of grass ${i}`);
+      // The cheaper path, of a species of leaves alone, keeps no age.
+      assert.ok(Number.isNaN(field.shown.time[row]), `${what}: grass ${i} was packed as a plant with parts`);
+    });
+    assert.equal(field.flowerCount, stockFlowers, `${what}: flower count`);
+    seen.flowers = Math.max(seen.flowers, field.flowerCount);
+  }
+  assert.ok(field.records[GRASS].groups.every(({ flowers, lifts }) => flowers.length + lifts.length === 0));
+  assert.ok(seen.gone > 3 && seen.moved > 5 && seen.ears > 100 && seen.flowers > 5, JSON.stringify(seen));
+});
+
+test('the leaves of an eared plant have the same records as without ears', async () => {
+  const api = { ...await load(), ...await loadEngine() };
+  const symbols = [shootSymbol(0, [0, 0, 0], 0, 0), L(), { kind: 'B', rank: 1, azimuth: 0 }, L(0.6), L(0.8)];
+  const [eared, bare] = [true, false].map((hasEar) => {
+    const species = addFlower(fixedSpecies(symbols, { seedWater: 0.1 }), { drawn: false });
+    const plant = api.createPlant(species, 5);
+    if (hasEar) placeEar(api, plant);
+    const bed = createBed(api, species);
+    for (let k = 0; k < 12; k++) feed(api, plant, species, bed);
+    const group = api.createGroup();
+    api.appendRecords(group, plant, species, 0);
+    return { plant, group };
+  });
+  assert.deepEqual([eared.plant.flowers.length, bare.plant.flowers.length], [1, 0]);
+  assert.deepEqual([eared.group.leafCount, eared.group.flowerCount, bare.group.leafCount], [3, 0, 3]);
+  assert.deepEqual(eared.group.records.subarray(0, 3 * api.LEAF_FLOATS),
+    bare.group.records.subarray(0, 3 * api.LEAF_FLOATS));
 });

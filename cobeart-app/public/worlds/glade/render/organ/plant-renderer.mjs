@@ -12,7 +12,7 @@ import { createStemRenderer } from './stem-renderer.mjs';
 /**
  * @typedef {object} PlantCapture
  * @property {import('./leaf-renderer.mjs').LeafCapture} leaves
- * @property {import('./flower-renderer.mjs').FlowerCapture | null} flowers null for a species without
+ * @property {import('./flower-renderer.mjs').FlowerCapture | null} flowers null for a species without drawn ones
  * @property {import('./stem-renderer.mjs').StemCapture | null} stems null for a species without, as the stalks
  * @property {import('./stem-renderer.mjs').StemCapture | null} stalks
  */

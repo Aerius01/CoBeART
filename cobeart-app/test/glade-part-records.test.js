@@ -173,6 +173,19 @@ test('a plant of a species without stems has leaf records as poseLeaves writes t
   assert.deepEqual(group.records.subarray(0, alone.length), alone);
 });
 
+test('a plant with stems whose flower is not drawn counts no flower record', async () => {
+  const m = await load();
+  const stock = m.createStock(m.stockDefaults());
+  const species = { ...stock, organs: { ...stock.organs, flower: { ...stock.organs.flower, drawn: false } } };
+  const plant = m.createPlant(species, 1);
+  const bed = createBed(m, species);
+  for (let k = 0; k < 400 && plant.flowers.length === 0; k++) feed(m, plant, species, bed);
+  assert.ok(plant.flowers.length > 0 && plant.pieces.length > 0);
+  const group = m.createGroup();
+  m.appendRecords(group, plant, species, 0);
+  assert.deepEqual([group.flowerCount, group.stemCount], [0, plant.pieces.length]);
+});
+
 const MOMENTS = [0, 0.25, 0.5, 0.75, 1];
 
 /** A plant's records as the field keeps them: written anew only when the plant's `shownClock` has moved. */

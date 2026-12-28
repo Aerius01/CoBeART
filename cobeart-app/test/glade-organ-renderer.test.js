@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 const ORGANS = path.join(__dirname, '../public/worlds/glade/assets/organs');
 
@@ -196,6 +197,7 @@ test('a group uploads the records it has, once per version, and one that is empt
 
 test('every species has a look whose files exist and whose variants are those its leaves pick from', async () => {
   const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
+  const { drawsFlowers } = await import('../public/worlds/glade/render/organ/part-groups.mjs');
   const { SPECIES_LOOK } = await import('../public/worlds/glade/render/organ/species-look.mjs');
   const { checkVariants, checkLeafVat } = await import('../public/worlds/glade/render/organ/leaf-bake.mjs');
   const { checkFlowerVat } = await import('../public/worlds/glade/render/organ/flower-bake.mjs');
@@ -205,7 +207,34 @@ test('every species has a look whose files exist and whose variants are those it
     const assets = await assetsOf(species);
     checkLeafVat(assets.leaf.vat, SPECIES_LOOK[name].leaf);
     checkVariants(species.organs.leaf.variants, assets.leaf.textures.variants);
-    assert.equal(assets.flower !== null, species.organs.flower !== undefined, name);
+    assert.equal(assets.flower !== null, drawsFlowers(species), name);
     if (assets.flower) checkFlowerVat(assets.flower.vat, SPECIES_LOOK[name].flower);
   }
+});
+
+test('a species whose flower is not drawn needs no flower bake, and none is loaded', async (t) => {
+  const { SPECIES } = await import('../public/worlds/glade/species/index.mjs');
+  const { loadSpeciesAssets } = await import('../public/worlds/glade/render/organ/species-look.mjs');
+  const { fetch: realFetch, createImageBitmap: realBitmap } = globalThis;
+  t.after(() => Object.assign(globalThis, { fetch: realFetch, createImageBitmap: realBitmap }));
+  const asked = [];
+  let size = [];
+  globalThis.fetch = async (url) => {
+    const file = new URL(url);
+    asked.push(file.pathname);
+    const response = new Response(readFileSync(file));
+    if (file.pathname.endsWith('variants.json')) ({ size } = await response.clone().json());
+    return response;
+  };
+  // Node decodes no images; the loaders only check their size.
+  globalThis.createImageBitmap = async () => ({ width: size[0], height: size[1] });
+  const base = pathToFileURL(`${ORGANS}${path.sep}`);
+  for (const [name, { create, defaults }] of Object.entries(SPECIES)) {
+    const species = create(defaults());
+    const flower = { ...species.organs.flower, drawn: false };
+    const assets = await loadSpeciesAssets(base, { ...species, organs: { ...species.organs, flower } });
+    assert.equal(assets.flower, null, name);
+  }
+  assert.ok(asked.length > 0);
+  assert.deepEqual(asked.filter((file) => file.includes('_flower')), []);
 });

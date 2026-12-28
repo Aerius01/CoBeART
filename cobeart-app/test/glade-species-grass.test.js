@@ -80,7 +80,7 @@ test('every value reaches the species and its offers', async () => {
   const species = m.createGrass(values);
   assert.deepEqual([species.phyllochron_s, species.shoot_lean_deg], [0.5, 40]);
   assert.deepEqual(species.water, { reserve_max: 0.3, wilt_s: 2 });
-  assert.deepEqual(species.roots, { uptake: 0.4, upkeep: 0.1, reach_mm: 90, cost_power: 2 });
+  assert.deepEqual(species.roots, { uptake: 0.4, upkeep: 0.1, water: 0, reach_mm: 90, cost_power: 2 });
   assert.deepEqual(species.energy, { store_max: 12, wilt_s: 9 });
   assert.deepEqual(species.seedling, { water: 0.03, energy: 1, leaf_area: 0.09 });
   assert.deepEqual(species.seeds, { worth: 2, range_mm: 700 });

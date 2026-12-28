@@ -36,7 +36,8 @@ const DRINK_TOLERANCE = 1e-6;
  * What the last full decision saw, which a later turn must still find for the plant to rest (GM38).
  * The usual prices (GF34) go on in a resting plant and need no watch: it drops nothing that is worth keeping at the
  * prices of the moment, and rests only if all it has is, for which `dropRoom` watches the store. The order in which
- * organs are served needs none either, as no plant rests that lacks water or energy.
+ * organs are served and the health of the roots need none either, as no plant rests that lacks water or energy, that of
+ * its roots included.
  * @typedef {object} RestMemo
  * @property {Species | null} species of that decision; null if the plant may not rest after it
  * @property {number} extinction of its light map
@@ -51,12 +52,12 @@ const DRINK_TOLERANCE = 1e-6;
  *   get, which `leafShade` watches. No plant rests that has a stem piece with nothing living on it
  * @property {import('./light.mjs').TileBox} tiles where all of these lie in the light map
  * @property {number} lightSeen `changes` of the light map when the sums were last found to hold
- * @property {number} fullWater what its leaves, flowers and stem pieces could use, as fullWater of needs.mjs. This,
+ * @property {number} fullWater what its organs and roots could use, as fullWater of needs.mjs. This,
  *   `need` and `upkeep` stay as long as the plant rests with this species, as nothing it has comes or goes
- * @property {number} need water per s its leaves, flowers and stem pieces use, that which the leaves need on average to
+ * @property {number} need water per s its organs and roots use, that which the leaves need on average to
  *   make the upkeep again included
  * @property {number} upkeep energy per s
- * @property {number} steadyWater water per s its leaves, flowers and stem pieces need without photosynthesis
+ * @property {number} steadyWater water per s its organs and roots need without photosynthesis
  * @property {number} paying how many of its leaves photosynthesis pays for, at least 1
  * @property {number} income energy per s those make together
  * @property {number} photoWater water per s they use for that
@@ -214,7 +215,7 @@ const keepsAll = (plant, species, dt) =>
 
 /**
  * The quick check of a turn: whether nothing calls for a decision. The store is nearly full, the plant got its water,
- * the ground could supply its flowers, stem pieces and leaves in full photosynthesis, and species, size,
+ * the ground could supply its roots, flowers, stem pieces and leaves in full photosynthesis, and species, size,
  * seed, light, prices and root gain are as its last full decision found them. Changes nothing but what the memo notes
  * of the light.
  * A plant with the need to reproduce rests at any store, as it may spend for ever on seeds what it could fill it with:
@@ -258,9 +259,9 @@ function restInBloom(plant, species, dt, books) {
 }
 
 /**
- * A turn without a decision: leaves, flowers and stem pieces use their water, and the leaves make the upkeep again,
- * so that the store stays. With the need to reproduce they make what it can take, and the plant pays for its seeds as a
- * decision would.
+ * A turn without a decision: roots, leaves, flowers and stem pieces use their water, and the leaves make the upkeep
+ * again, so that the store stays. With the need to reproduce they make what it can take, and the plant pays for its
+ * seeds as a decision would.
  */
 export function rest(plant, { water }, dt, books) {
   const { species, need, upkeep } = plant.rest;

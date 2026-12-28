@@ -60,6 +60,7 @@ export function speciesNamed(name) {
  * @property {number} organDeaths leaves, flowers and stem pieces that died of shortage
  * @property {number} organDrops those it dropped
  * @property {number} deaths of shortage in the last step
+ * @property {boolean} rootsWither whether its roots lost health or a unit in the last step
  * @property {number} taken water taken in the last step
  * @property {number} waterUsed in the last step
  * @property {number} energyUsed for upkeep in the last step
@@ -99,7 +100,7 @@ function sow(species, seed, start, offset, shade) {
   addCanopy(map, shade);
   return {
     plant: createPlant(species, seed >>> 0), map, own: createOwnIndex(map), seed: seed >>> 0, start, offset, steps: 0,
-    organDeaths: 0, organDrops: 0, deaths: 0, taken: 0,
+    organDeaths: 0, organDrops: 0, deaths: 0, rootsWither: false, taken: 0,
     waterUsed: 0, energyUsed: 0, energyMade: 0, energyLost: 0, released: false, seedPaid: 0,
     seedsReleased: 0, energyReleased: 0,
   };
@@ -153,9 +154,11 @@ function stepEntry(entry, species, supply) {
     supplyOneMore: supply * uptakeOf(species, plant.units + 1),
   };
   const paidBefore = paidForSeed(plant);
+  const { units, rootHealth } = plant;
   const { deaths, drops, waterUsed, energyUsed, energyMade, energyLost } = stepPlant(plant, species, around, STEP_S);
   entry.steps++;
   entry.deaths = deaths;
+  entry.rootsWither = plant.units < units || plant.rootHealth < rootHealth;
   entry.organDeaths += deaths;
   entry.organDrops += drops;
   entry.taken = water;
@@ -224,18 +227,19 @@ export function poseRow(row, species, group, table) {
 const losesHealth = (organ) => isAlive(organ) && organ.health < organ.prevHealth;
 
 /**
- * Sets apart what one plant is doing: dead (or gone), starving (a leaf, flower or stem piece lost health or died of
- * shortage in its last step), growing (some project is worth its price, or the last step finished a seed of a species
+ * Sets apart what one plant is doing: dead (or gone), starving (a leaf, flower, stem piece or its roots lost health or
+ * died of shortage in its last step), growing (some project is worth its price, or the last step finished a seed of a species
  * without `reproduction`), making seeds (all it pays for, of a species with `reproduction`: its last step paid for a
  * seed, or nothing keeps it from paying), else waiting.
  * @param {RowPlant} entry
  * @param {Species} species
  * @returns {'gone' | 'dead' | 'starving' | 'growing' | 'making seeds' | 'waiting'}
  */
-export function statusOf({ plant, deaths, released, seedPaid }, species) {
+export function statusOf({ plant, deaths, rootsWither, released, seedPaid }, species) {
   if (plant.gone) return 'gone';
   if (plant.dead) return 'dead';
-  if (deaths > 0 || [plant.leaves, plant.flowers, plant.pieces].some((organs) => organs.some(losesHealth))) {
+  if (deaths > 0 || rootsWither ||
+    [plant.leaves, plant.flowers, plant.pieces].some((organs) => organs.some(losesHealth))) {
     return 'starving';
   }
   if (openProjects(plant).some(({ ratio }) => ratio > 1)) return 'growing';

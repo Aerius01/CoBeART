@@ -12,11 +12,11 @@ import { M_PER_MM, checkValues, defaultsOf, group, presetsOf, rad, spread } from
 
 /**
  * @typedef {{
- *   root_uptake: number, root_upkeep: number, root_reach_mm: number, root_cost_power: number, leaf_water: number,
- *   photo_share: number, flower_water: number, stem_water: number, water_reserve: number, seed_water: number,
- *   wilt_water_s: number, leaf_income: number, leaf_upkeep: number, flower_cost: number, flower_upkeep: number,
- *   stem_cost: number, stem_start: number, spike_share: number, stem_upkeep: number, energy_cap: number,
- *   seed_store: number, wilt_energy_s: number, wish: number, need_steepness: number,
+ *   root_uptake: number, root_upkeep: number, root_water: number, root_reach_mm: number, root_cost_power: number,
+ *   leaf_water: number, photo_share: number, flower_water: number, stem_water: number, water_reserve: number,
+ *   seed_water: number, wilt_water_s: number, leaf_income: number, leaf_upkeep: number, flower_cost: number,
+ *   flower_upkeep: number, stem_cost: number, stem_start: number, spike_share: number, stem_upkeep: number,
+ *   energy_cap: number, seed_store: number, wilt_energy_s: number, wish: number, need_steepness: number,
  *   need_offset: number, need_min: number, seed_rate: number, seed_reserve_s: number, seed_range_mm: number,
  *   rate_base: number, rate_hunger: number, horizon_s: number, memory_s: number, water_value_min: number,
  *   energy_value_min: number, water_scarcity: number, energy_scarcity: number, recover_share: number,
@@ -35,6 +35,8 @@ export const STOCK_VALUES = Object.freeze([
   ...group('water',
     ['root_uptake', 0.0625, 0.001, 5, 0.0005, 'water/s', 'most one root unit takes from the ground'],
     ['root_upkeep', 0.02, 0, 1, 0.005, 'leaf/s', 'energy one root unit uses to stay alive'],
+    ['root_water', 0.00125, 0, 0.2, 0.00025, 'water/s', 'water one root unit uses; more makes plants that have lost ' +
+      'every leaf die earlier in a drought'],
     ['root_reach_mm', 56, 0, 400, 1, 'mm', 'how far from a plant its first root unit draws; n units reach sqrt(n) ' +
       'times as far'],
     ['root_cost_power', 3, 1, 10, 0.5, '', 'root unit n costs n to this power; more keeps root systems small'],
@@ -117,9 +119,9 @@ export const STOCK_VALUES = Object.freeze([
 
 /** The values that differ between the two presets; `standing` equals the defaults. */
 export const STOCK_RATES = presetsOf(STOCK_VALUES, {
-  root_uptake: 0.5, root_upkeep: 0.08, leaf_water: 0.075, photo_share: 0, flower_water: 0.03125, stem_water: 0.032,
-  leaf_income: 7, leaf_upkeep: 0.5, flower_upkeep: 0.135, stem_start: 0.07, stem_upkeep: 0.32, wish: 5,
-  seed_rate: 0.35, rate_base: 0.85, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
+  root_uptake: 0.5, root_upkeep: 0.08, root_water: 0.01, leaf_water: 0.075, photo_share: 0, flower_water: 0.03125,
+  stem_water: 0.032, leaf_income: 7, leaf_upkeep: 0.5, flower_upkeep: 0.135, stem_start: 0.07, stem_upkeep: 0.32,
+  wish: 5, seed_rate: 0.35, rate_base: 0.85, rate_hunger: 0.4, horizon_s: 1, phyllochron_s: 0.16,
 });
 
 /** The angle between leaves that follow each other. */
@@ -328,7 +330,10 @@ export function createStock(values) {
     phyllochron_s: v.phyllochron_s,
     shoot_lean_deg: v.shoot_lean_deg,
     water: { reserve_max: v.water_reserve, wilt_s: v.wilt_water_s },
-    roots: { uptake: v.root_uptake, upkeep: v.root_upkeep, reach_mm: v.root_reach_mm, cost_power: v.root_cost_power },
+    roots: {
+      uptake: v.root_uptake, upkeep: v.root_upkeep, water: v.root_water, reach_mm: v.root_reach_mm,
+      cost_power: v.root_cost_power,
+    },
     energy: { store_max: v.energy_cap, wilt_s: v.wilt_energy_s },
     seedling: { water: v.seed_water, energy: v.seed_store, leaf_area: tuftLength(1, v) ** 2 },
     seeds: { range_mm: v.seed_range_mm },

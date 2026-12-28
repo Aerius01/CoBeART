@@ -155,10 +155,10 @@ export const livesByWorth = ({ usual }) => usual !== null;
 
 /**
  * @param {Plant} plant
- * @returns {boolean} whether it lives, by its index: a leaf, flower or stem piece does (GF36). `plant.dead` keeps the
- *   answer
+ * @returns {boolean} whether a leaf, flower or stem piece of it lives, by its index (GF36). `plant.dead` tells whether
+ *   the plant does, which can outlive all of them (GF60)
  */
-export const isLivingPlant = ({ index: { leaves, flowers, stemSize } }) =>
+export const hasLivingOrgan = ({ index: { leaves, flowers, stemSize } }) =>
   leaves.length + flowers.length > 0 || stemSize > 0;
 
 /**

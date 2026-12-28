@@ -147,9 +147,11 @@ export const DROPPED_LAST = 3;
 
 /**
  * A symbol of the species' own, as a flat object with its parameters: a place where something can grow. The engine
- * adds `seq`, `project`, the first of the place's options, and `below`, as for a leaf.
- * @typedef {{kind: string, seq: number, project: Project | null, below: Stem | null, [param: string]: any}}
- *   SpeciesSymbol
+ * adds `seq`, `project`, the first of the place's options, `below`, as for a leaf, and `isTip`: whether it is the tip
+ * of its shoot, where that goes on. A build at the tip hands this on to the last symbol it makes, if that is a place. A
+ * bud does not become the tip when it is left as the last place of its shoot.
+ * @typedef {{kind: string, seq: number, project: Project | null, below: Stem | null, isTip: boolean,
+ *   [param: string]: any}} SpeciesSymbol
  */
 
 /**
@@ -195,6 +197,8 @@ export const DROPPED_LAST = 3;
  * @property {number} radius_m as drawn, which is also what shades
  * @property {number} opening_age in phyllochrons, at which it is fully open
  * @property {number} colour_age in phyllochrons, at which it has its last colour; only for drawing
+ * @property {boolean} [drawn] whether the renderer shows it, true if left out. The engine does not read it: one that is
+ *   not drawn shades by its `radius_m` too
  */
 
 /**
@@ -232,6 +236,7 @@ export const DROPPED_LAST = 3;
  * @typedef {object} Roots
  * @property {number} uptake most water per s a unit takes from the ground
  * @property {number} upkeep energy per s a unit uses to stay alive
+ * @property {number} water per s a unit uses to stay alive, 0 without `reproduction`
  * @property {number} reach_mm radius of ground the first unit draws from; n units reach sqrt(n) times this
  * @property {number} cost_power unit n costs n to this power, in energy
  */
@@ -293,7 +298,7 @@ const SHAPE = {
   phyllochron_s: positive,
   shoot_lean_deg: [(x) => x >= 0 && x <= 90, 'from 0 to 90'],
   water: { reserve_max: atLeast0, wilt_s: positive },
-  roots: { uptake: atLeast0, upkeep: atLeast0, reach_mm: atLeast0, cost_power: atLeast0 },
+  roots: { uptake: atLeast0, upkeep: atLeast0, water: atLeast0, reach_mm: atLeast0, cost_power: atLeast0 },
   energy: { store_max: atLeast0, wilt_s: positive },
   seedling: { water: atLeast0, energy: atLeast0, leaf_area: positive, stem_size: positive },
   seeds: { worth: atLeast0, range_mm: atLeast0 },
@@ -320,7 +325,7 @@ const SHAPE = {
     // Uses water, or a plant with only flowers would ask for none and its water would have no price.
     flower: {
       cost: positive, flows: { water: positive, upkeep: atLeast0 }, fade_s: positive, radius_m: positive,
-      opening_age: positive, colour_age: positive,
+      opening_age: positive, colour_age: positive, drawn: 'boolean',
     },
     // Uses water for the same reason, as a plant can live by its stem pieces alone.
     stem: {
@@ -331,7 +336,9 @@ const SHAPE = {
   rules: 'rules',
 };
 /** checkReproduction says when `reproduction` and `seeds.worth` are needed. */
-const OPTIONAL_FIELDS = ['organs.flower', 'organs.stem', 'seedling.stem_size', 'reproduction', 'seeds.worth'];
+const OPTIONAL_FIELDS = [
+  'organs.flower', 'organs.flower.drawn', 'organs.stem', 'seedling.stem_size', 'reproduction', 'seeds.worth',
+];
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const show = (value) => (typeof value === 'number' ? String(value) : JSON.stringify(value) ?? String(value));
@@ -346,7 +353,7 @@ const show = (value) => (typeof value === 'number' ? String(value) : JSON.string
 export const reproduces = ({ reproduction }) => reproduction !== undefined;
 
 /** Calls `fail` where `reproduction` does not fit the rest of the species. */
-function checkReproduction({ reproduction, seeds, organs: { flower, stem } }, fail) {
+function checkReproduction({ reproduction, roots, seeds, organs: { flower, stem } }, fail) {
   if (reproduction === undefined) {
     if (flower !== undefined) {
       fail('reproduction', 'is missing, but the species has organs.flower, whose worth comes from it; add it or ' +
@@ -357,6 +364,10 @@ function checkReproduction({ reproduction, seeds, organs: { flower, stem } }, fa
         'worth that comes from it; add it, with organs.flower, or remove organs.stem');
     }
     if (seeds.worth === undefined) fail('seeds.worth', 'is missing; add it, or give the species reproduction');
+    if (roots.water > 0) {
+      fail('roots.water', `is ${roots.water}, but only roots of a species with reproduction use water; make it 0 or ` +
+        'add reproduction');
+    }
     return;
   }
   if (flower === undefined) {
@@ -383,6 +394,9 @@ export function validateSpecies(species) {
   const checks = {
     name: (value, field) => {
       if (typeof value !== 'string' || !value) fail(field, `is ${show(value)}; give a name`);
+    },
+    boolean: (value, field) => {
+      if (typeof value !== 'boolean') fail(field, `is ${show(value)}; give true or false`);
     },
     names: (value, field) => {
       if (!Array.isArray(value) || value.length === 0 || value.some((v) => typeof v !== 'string' || !v) ||

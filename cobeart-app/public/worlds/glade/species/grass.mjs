@@ -187,7 +187,9 @@ export function createGrass(values) {
     phyllochron_s: v.phyllochron_s,
     shoot_lean_deg: v.shoot_lean_deg,
     water: { reserve_max: v.water_reserve, wilt_s: v.wilt_water_s },
-    roots: { uptake: v.root_uptake, upkeep: v.root_upkeep, reach_mm: v.root_reach_mm, cost_power: v.root_cost_power },
+    roots: {
+      uptake: v.root_uptake, upkeep: v.root_upkeep, water: 0, reach_mm: v.root_reach_mm, cost_power: v.root_cost_power,
+    },
     energy: { store_max: v.energy_cap, wilt_s: v.wilt_energy_s },
     seedling: { water: v.seed_water, energy: v.seed_store, leaf_area: leafArea(1, 0) },
     seeds: { worth: v.seed_worth, range_mm: v.seed_range_mm },

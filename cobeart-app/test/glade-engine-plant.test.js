@@ -171,7 +171,7 @@ test('after every step of whole lives shoots, leaves and index are what the stri
   };
   checkEveryStep(engine, check);
   // With next to no reserve it withers before it drops all.
-  checkEveryStep(engine, check, makeFlowering({ reserve: 1e-3 }));
+  checkEveryStep(engine, check, makeFlowering({ reserve: 1e-3, rootWater: 0.003 }));
 });
 
 test('a fully lit leaf at rest earns, uses and costs what the species says', async () => {

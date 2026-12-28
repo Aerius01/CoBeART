@@ -15,7 +15,7 @@ function randomValues(random) {
     store: around(random, 20), wiltEnergy: around(random, 20), seedWater: 0.1, recover: random(),
     candidates: 1 + Math.floor(3 * random()), phyllochron: around(random, 0.33), base: around(random, 0.17),
     hunger: around(random, 0.1), horizon: around(random, 3), rootUpkeep: around(random, 0.02), fade: around(random, 1),
-    energyFloor: around(random, 0.3), leafSize: 0.5 + 0.5 * random(),
+    energyFloor: around(random, 0.3), leafSize: 0.5 + 0.5 * random(), rootWater: around(random, 0.003),
   };
   const flower = {
     cost: around(random, 4), flows: { water: around(random, 0.004), upkeep: around(random, 0.15) },

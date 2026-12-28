@@ -57,6 +57,7 @@ import { updateUsual } from './usual.mjs';
  * @property {number} water stored
  * @property {number} energy stored
  * @property {number} units root units; 0 once dead
+ * @property {number} rootHealth from 1 to 0, that of the outermost unit: at 0 it withers. A new unit takes it over
  * @property {number} rootEnergy energy paid into the roots it has, the first unit's worth included
  * @property {import('./slots.mjs').PlantProject | null} root the open root project; null before the first step, after a
  *   unit is finished until the next step, and once dead
@@ -67,7 +68,7 @@ import { updateUsual } from './usual.mjs';
  *   without `reproduction`
  * @property {number} inflow water per s it took in lately, smoothed over its steps
  * @property {number} income energy per s it made in the last step
- * @property {number} need water per s its leaves, flowers and stem pieces asked for in the last step
+ * @property {number} need water per s its leaves, flowers, stem pieces and roots asked for in the last step
  * @property {Prices | null} prices of its last full decision; null before the first. A resting turn leaves them, so a
  *   new object shows that the plant decided
  * @property {Prices | null} usual those prices as they usually are (usual.mjs), changed in place; null before the first
@@ -93,7 +94,7 @@ import { updateUsual } from './usual.mjs';
  * @property {number} shownClock `clock` when its leaf records last changed, from which the births in them count. A
  *   resting turn leaves it unless something still wilts or fades: nothing else in the records changes but the time
  *   since
- * @property {boolean} dead it lives no more (isLivingPlant of plant-index.mjs)
+ * @property {boolean} dead it lives no more: `retire` of losses.mjs says when
  * @property {boolean} gone dead and its last leaf, flower or stem piece removed
  * @property {Uint32Array} rng
  * @property {number} nextSeq
@@ -117,7 +118,7 @@ import { updateUsual } from './usual.mjs';
  * What one step moved. The plant's water changes by `Surroundings.water - waterUsed - waterLost`, its plantEnergy by
  * `energyMade - energyUsed - energyLost`.
  * @typedef {object} StepResult
- * @property {number} waterUsed by its leaves, flowers and stem pieces
+ * @property {number} waterUsed by its leaves, flowers, stem pieces and roots
  * @property {number} waterLost with its death
  * @property {number} energyMade by photosynthesis
  * @property {number} energyUsed for upkeep
@@ -172,11 +173,12 @@ function createPiece({ kind, length_m, thickness_m, azimuth, splay, size }, seq,
 }
 
 /**
- * Copies produced symbols into engine symbols: numbered in order, organs born now, places without a project. `paidFor`
- * tells what was paid for a flower or stem piece. The plant's string must be rewritten with them.
+ * Copies produced symbols into engine symbols: numbered in order, organs born now, places without a project. `atTip`
+ * tells whether they end their shoot, whose tip their last one then is, if it is a place. `paidFor` tells what was paid
+ * for a flower or stem piece. The plant's string must be rewritten with them.
  */
-function adopt(plant, produced, paidFor) {
-  return produced.map((symbol) => {
+function adopt(plant, produced, atTip, paidFor) {
+  return produced.map((symbol, i) => {
     const seq = plant.nextSeq++;
     if (symbol.kind === 'L') return createLeaf(symbol, seq, plant.clock, takeSlot(plant, symbol.size));
     if (symbol.kind === 'F') {
@@ -187,7 +189,9 @@ function adopt(plant, produced, paidFor) {
       plant.stemmed = true;
       return createPiece(symbol, seq, plant.clock, paidFor(symbol));
     }
-    return ENGINE_KINDS.includes(symbol.kind) ? { ...symbol, seq } : { ...symbol, seq, project: null, below: null };
+    if (ENGINE_KINDS.includes(symbol.kind)) return { ...symbol, seq };
+    const isTip = i === produced.length - 1 ? atTip : produced[i + 1].kind === ']';
+    return { ...symbol, seq, project: null, below: null, isTip };
   });
 }
 
@@ -238,7 +242,7 @@ export function createPlant(species, seed, paid = null) {
   const plant = {
     symbols: [], shoots: [], leaves: [], flowers: [], flowering: false, pieces: [], stemmed: false,
     index: createIndex(), water, energy, units: 1,
-    rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, seedPace: 0, inflow: 0, income: 0, need: 0,
+    rootHealth: 1, rootEnergy: FIRST_UNIT_WORTH, root: null, seed: null, seedPace: 0, inflow: 0, income: 0, need: 0,
     prices: null, usual: null, mmPerModelMetre: 0, shapes: null,
     blades: new Int32Array(0), values: new Float64Array(0),
     freeSlots: [], rest: createRestMemo(),
@@ -253,7 +257,7 @@ export function createPlant(species, seed, paid = null) {
   // Only a paid seedling with stem pieces can be short.
   const costOfPiece = spare < 0 ? ({ size }) => ((paid - least) * size) / stemSize :
     (piece) => priceOf(species, piece);
-  rewrite(plant, adopt(plant, produced, costOfPiece));
+  rewrite(plant, adopt(plant, produced, true, costOfPiece));
   encloseNewborn(plant, 0);
   plant.need = fullWater(plant, species);
   updatePose(plant);
@@ -270,7 +274,7 @@ export function buildAt(plant, builds) {
   const firstSeq = plant.nextSeq;
   const { symbols } = plant;
   for (const { place, symbols: produced, cost } of builds) {
-    symbols.splice(symbols.indexOf(place), 1, ...adopt(plant, produced, () => cost));
+    symbols.splice(symbols.indexOf(place), 1, ...adopt(plant, produced, place.isTip, () => cost));
   }
   rewrite(plant, symbols);
   encloseNewborn(plant, firstSeq);
@@ -312,7 +316,7 @@ function endureByWorth(plant, species, around, prices, dt, books) {
   if (spendByWorth(plant, species, around, prices, dt, books)) {
     wither(plant, species, around.map, missedWater, missedEnergy, dt, books);
   }
-  if (books.deaths > 0) {
+  if (books.deaths > 0 || plant.units === 0) {
     retire(plant, species, books);
     if (plant.dead) return 0;
     readLight(plant, species, around);

@@ -436,6 +436,23 @@ test('the readout tells what a flower is worth, the usual prices and why a seed 
   assert.deepEqual([r.bloom, r.usual, r.seedWaits], [null, null, null]);
 });
 
+test('a leafless plant starves while its roots wither, and grows again with water', async () => {
+  const { m, species, row, run, read } = await stockRow();
+  const [entry] = row.plants;
+  const { plant } = entry;
+  run(6);
+  for (const leaf of plant.leaves) leaf.health = 0.001;
+  plant.water = 0;
+  run(1, 0);
+  assert.ok(!plant.dead && plant.leaves.every(({ death }) => death !== null), read().text);
+  run(1, 0);
+  assert.ok(plant.rootHealth < 1);
+  assert.equal(m.statusOf(entry, species), 'starving');
+  run(12);
+  assert.notEqual(m.statusOf(entry, species), 'starving');
+  assert.ok(plant.leaves.some(({ death }) => death === null), read().text);
+});
+
 test('the state of a plant counts its flowers and stem pieces', async () => {
   const { m, species, row, run, read } = await stockRow();
   const [entry] = row.plants;

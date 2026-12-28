@@ -509,10 +509,10 @@ test('flowering plants of a glade send seeds out blindly, and the books close wi
   const { state, scratch } = sim.resetState(params, { x: [-600, 600], y: [-600, 600], z: [0, 2500] });
   const books = follow(sim, state);
   let [sown, blind] = [0, 0];
-  for (let k = 1; k <= 25 * 60; k++) {
+  for (let k = 1; k <= 40 * 60; k++) {
     const holds = state.plants.plant.filter((plant) => sim.hasRipeSeed(plant)).length;
     assert.equal(holds, 0, 'no seed is kept past its try');
-    const foot = k < 18 * 60 ? { x: 300 * Math.cos(k / 200), y: 300 * Math.sin(k / 200), z: 100 } : null;
+    const foot = k < 33 * 60 ? { x: 300 * Math.cos(k / 200), y: 300 * Math.sin(k / 200), z: 100 } : null;
     const waterDeposited = sim.deposit(state.grid, foot, params, scratch.field);
     sim.diffuse(state.grid, params, scratch.field);
     sim.spill(state.grid, params, scratch.field);

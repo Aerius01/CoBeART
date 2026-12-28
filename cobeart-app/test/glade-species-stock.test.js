@@ -5,6 +5,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
+const {
+  loadEngine, createBed, feed, held, checkBooks, checkSlots, checkSizes, isBare,
+} = require('./helpers/glade-engine-species.js');
+const { compareRest } = require('./helpers/glade-engine-lives.js');
 
 const load = async () => ({
   ...await import('../public/worlds/glade/engine/stems.mjs'),
@@ -309,6 +313,73 @@ for (const [preset, target] of Object.entries(PRESETS)) {
     }
   });
 }
+
+/** Per turn the share of its water a plant gets: all of it, and now and then little or none for up to 3 s. */
+function droughts(draw) {
+  let [left, share] = [0, 1];
+  return () => {
+    if (left-- > 0) return share;
+    const isDry = share === 1 && draw() < 0.1;
+    share = isDry ? (draw() < 0.5 ? 0 : 0.6 * draw()) : 1;
+    left = isDry ? Math.floor(18 * draw()) : 0;
+    return share;
+  };
+}
+
+test('water and energy balance after every step of whole lives with droughts, in both modes and at random values',
+  async () => {
+    const [m, engine] = [await load(), await loadEngine()];
+    const draw = seededDraw(m);
+    const seen = { unitsLost: 0, leafless: 0, bloomed: 0, gone: 0 };
+    for (let life = 0; life < 2 * (SEEDS + RANDOM_SETS); life++) {
+      const preset = life % 2 ? 'walking' : 'standing';
+      const values = life < 2 * SEEDS ? valuesOf(m, preset) : randomValues(m, preset, draw);
+      const species = m.createStock(values);
+      const plant = engine.createPlant(species, life);
+      const bed = createBed(engine, species, { widens: true });
+      const shareOf = droughts(draw);
+      let before = held(engine, plant);
+      const turn = (share, what) => {
+        const { units } = plant;
+        const result = feed(engine, plant, species, bed, share);
+        checkBooks(engine, plant, before, result, result.water, what);
+        checkSlots(engine, plant, what);
+        checkSizes(plant, what);
+        before = held(engine, plant);
+        seen.unitsLost += !plant.dead && plant.units < units;
+        seen.leafless += !plant.dead && plant.index.leaves.length === 0;
+      };
+      const grown = PRESETS[preset].grownAfter * 6;
+      for (let k = 0; k < 3 * grown && !plant.dead; k++) {
+        turn(k < grown ? 1 : shareOf(), `life ${life} step ${k}, ${JSON.stringify(values)}`);
+      }
+      seen.bloomed += plant.flowers.length > 0;
+      for (let k = 0; !plant.gone; k++) {
+        assert.ok(k < 6 * 60, `life ${life} goes on without water: ${engine.plantString(plant)}`);
+        turn(0, `life ${life} dry step ${k}`);
+      }
+      seen.gone++;
+      assert.equal(engine.plantEnergy(plant), 0);
+      assert.ok(isBare(bed), `life ${life} left shade`);
+    }
+    assert.ok(Object.values(seen).every((n) => n >= 10), JSON.stringify(seen));
+  });
+
+test('through droughts a resting plant does what one that must decide does, at random values', async () => {
+  const [m, engine] = [await load(), await loadEngine()];
+  const draw = seededDraw(m);
+  let life = 0;
+  const settings = () => m.createStock(randomValues(m, life++ % 2 ? 'walking' : 'standing', draw));
+  const seen = compareRest(engine, draw, 40, () => {
+    const shareOf = droughts(draw);
+    return () => ({ shade: 0, share: shareOf() });
+  }, settings);
+  const shown = JSON.stringify(seen);
+  assert.ok(seen.rested > 600 && seen.decided > 600 && seen.withPieces > 400 && seen.withFading > 50 &&
+    seen.paidSeed > 150, shown);
+  // The prices may move by 2% before a plant decides.
+  assert.ok(seen.dropped + seen.paid <= 0.01 * seen.rested && seen.bestRatio < 1.03, shown);
+});
 
 test('two plants of one seed are equal, those of two seeds are not', async () => {
   const m = await load();

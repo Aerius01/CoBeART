@@ -20,7 +20,7 @@ import { createState } from './state.mjs';
  * @typedef {object} StepStats
  * @property {number} waterDeposited added to the ground by the foot
  * @property {number} waterDecayed left the ground through its half-life
- * @property {number} waterUsed by leaves
+ * @property {number} waterUsed by the organs and roots of plants
  * @property {number} waterLost with plants that died
  * @property {number} energyMade by photosynthesis
  * @property {number} energySeeded all that new plants without a parent hold, which comes from nowhere

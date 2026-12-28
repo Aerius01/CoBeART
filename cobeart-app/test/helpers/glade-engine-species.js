@@ -57,14 +57,14 @@ function makeSpecies(values = {}) {
   const {
     uptake = 0.15, water = 0.0075, photoShare = 0.6, reserve = 0.1, wiltWater = 1, income = 1.225, upkeep = 0.07,
     store = 20, wiltEnergy = 20, seedWater = 0.02, seedEnergy = 2, recover = 0.3, candidates = 3,
-    phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3, rootUpkeep = 0, reach = 56,
-    costPower = 3, seedWorth = 0, seedRange = 1200, energyFloor = 0.3, leafSize = 1,
+    phyllochron = 0.33, lean = 25, fade = 1, base = 0.17, hunger = 0.1, horizon = 3, rootUpkeep = 0, rootWater = 0,
+    reach = 56, costPower = 3, seedWorth = 0, seedRange = 1200, energyFloor = 0.3, leafSize = 1,
     areaFactor = 1,
   } = values;
   return {
     name: 'test grass', phyllochron_s: phyllochron, shoot_lean_deg: lean,
     water: { reserve_max: reserve, wilt_s: wiltWater },
-    roots: { uptake, upkeep: rootUpkeep, reach_mm: reach, cost_power: costPower },
+    roots: { uptake, upkeep: rootUpkeep, water: rootWater, reach_mm: reach, cost_power: costPower },
     energy: { store_max: store, wilt_s: wiltEnergy },
     seedling: { water: seedWater, energy: seedEnergy, leaf_area: sizeOfRank(1) },
     seeds: { worth: seedWorth, range_mm: seedRange },

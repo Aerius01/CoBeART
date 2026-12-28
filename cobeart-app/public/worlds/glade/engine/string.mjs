@@ -41,7 +41,7 @@ export function retain(array, keeps) {
 /**
  * @param {Shoot} shoot
  * @returns {boolean} whether it lives: a leaf, a flower or a stem piece of its own does (GF24). The places of any other
- *   shoot are lost
+ *   shoot are lost, but for a tip that outlives them (GF60)
  */
 export const isLivingShoot = ({ leaves, flowers, pieces }) =>
   leaves.some(isAlive) || flowers.some(isAlive) || pieces.some(isAlive);

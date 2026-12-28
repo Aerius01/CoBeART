@@ -97,7 +97,7 @@ export function removeFaded(plant, species) {
   if (gone.length > organs || shoots.some(({ leaves, flowers, others, pieces }) =>
     others.length === 0 && pieces.length === 0 && leaves.every(goes) && flowers.every(goes))) {
     rewrite(plant, dropEmptyShoots(plant.symbols, shoots));
-    plant.gone = plant.leaves.length + plant.flowers.length + plant.pieces.length === 0;
+    plant.gone = plant.dead && plant.leaves.length + plant.flowers.length + plant.pieces.length === 0;
     return;
   }
   for (const { leaves, flowers } of shoots) {

@@ -176,11 +176,11 @@ test('a flower uses water and energy, and its water counts in what water is wort
   close(plant.prices.water.value, (expected.value * 1.225) / 0.0075, 'worth of water', 1e-9);
 });
 
-test('in a shortage each leaf and flower wilts for itself, a flower keeps its shoot, and the last one ends the plant',
+test('in a shortage each leaf and flower wilts for itself, a flower keeps its shoot, and the last one leaves the roots',
   async () => {
     const engine = await loadEngine();
     // Its need for flowers does not fall with its leaves.
-    const species = apexSpecies(['flower'], { recover: 0.5 }, {}, { ...SEEDLESS, least: 1 });
+    const species = apexSpecies(['flower'], { recover: 0.5, rootWater: 0.003 }, {}, { ...SEEDLESS, least: 1 });
     const { plant, bed } = bloomed(engine, species);
     const [leaf] = plant.leaves;
     const [flower] = plant.flowers;
@@ -199,10 +199,15 @@ test('in a shortage each leaf and flower wilts for itself, a flower keeps its sh
     Object.assign(plant, { water: 0, energy: 0 });
     flower.health = 0.01;
     result = step(engine, plant, species, bed);
-    assert.deepEqual([result.deaths, plant.dead], [1, true]);
-    // The flower cost 2, of which half came back and went with the plant, and its root unit is worth 1.
-    close(result.energyLost, 3, 'energy lost');
-    assert.ok(!plant.gone);
+    assert.deepEqual([result.deaths, plant.dead], [1, false]);
+    let { energyLost } = result;
+    close(energyLost, 1, 'half of what the flower cost');
+    for (let k = 0; !plant.dead; k++) {
+      assert.ok(k < 10, 'its roots do not wither');
+      ({ energyLost } = step(engine, plant, species, bed));
+    }
+    // The half that came back, and the root unit is worth 1.
+    close(energyLost, 2, 'energy lost');
     for (let k = 0; k < 6; k++) step(engine, plant, species, bed);
     assert.ok(plant.gone);
   });
@@ -252,13 +257,14 @@ test('a flower or leaf is dropped once it is worth less than what comes back, al
   assert.equal(flower.dropped, engine.JUST_DROPPED);
   close(result.energyLost, 0.5 * 2, 'half of its cost is lost');
 
-  // Nothing protects the last leaf, with which this plant ends (GF27, GF36).
+  // Nothing protects the last leaf (GF27), of which the tip and the roots are left (GF60).
   setRoof(engine, bed, true);
   plant.energy = 5;
   const dark = { ...species, organs: { ...species.organs,
     leaf: { ...species.organs.leaf, flows: { ...species.organs.leaf.flows, upkeep: 0.5 } } } };
   assert.equal(feed(engine, plant, dark, bed).drops, 1);
-  assert.deepEqual([leaf.dropped, plant.dead], [engine.DROPPED_LAST, true]);
+  assert.deepEqual([leaf.dropped, plant.dead, engine.plantString(plant)],
+    [engine.DROPPED_LAST, false, 'S0 [S0 L1 F2] A3']);
 });
 
 test('a lit new leaf still inside a sheath is kept when it becomes the oldest of a flowering species', async () => {

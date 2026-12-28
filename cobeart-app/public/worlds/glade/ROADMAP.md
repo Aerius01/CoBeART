@@ -463,17 +463,88 @@ Interfaces settled by the orchestrator:
 
 ## Phase 5: The grass follows
 
-The grass takes over water by worth (GF11) and reproduction as its goal (GF5), so that all species share one set of rules. It also takes over GF27: a grass plant may lose every leaf and grow again from its tips and side buds. New shoots come whenever they pay, in a healthy plant or a dying one, without a rule for either (the user). To settle in its grill: which places of a grass shoot outlive its leaves (today they go with the leaf, and the last leaf never drops, GM13), and what a leafless shoot costs, as it has no stem piece whose upkeep would end it. Roots cost water to keep from here on (GF27). The grass can drop a leaf before its blade has any area, as it then looks worthless (5 of 40 random settings, never at the presets); plants with stems or flowers are guarded against it in `dropOrgans`, and the grass gets the same guard here. This changes how it grows on purpose:
+At the end of this phase grass and flowers live by one set of rules, and the old ones are gone from the engine. The grass takes over water by worth (GF11), reproduction as its goal (GF5) and the network of worth (GF27): it may lose every leaf and grow again.
 
-- **Expected:** the balance with the flowers (GF49) has to be tuned again. Blind seeds came with Phase 4 (GF51).
-- The user agrees to the new reference numbers. The old rules are then removed from the engine.
-- `BRIEF.md` and `CLAUDE.md` describe the finished model.
+**Facts (2026-12-28),** from a throwaway prototype (`/home/david-james/Desktop/CoBeART/implementation/glade/grass_prototype/`, local; read its `FINDINGS.md`; its code is not to be copied as it stands). Grass alone, standing, unless noted:
+- Today: 2,914 plants at 30 s and 3,824 at 60 s, leaf area 34,793 at 30 s. Growth fingerprint `cb6cd5f5dfa34eb1`, 538 tests.
+- Ears that end their shoot: 5 per plant and 41% less leaf area. Ears in the axil of a leaf, as a second option of the bud beside the side shoot, leave the tip growing.
+- Ear cost 6, its water and upkeep 0.2 of a full-size leaf's, root water 0.02 of a unit's uptake, `seed_rate` 0.05, `wish` 0.005: 2,773 plants and leaf area 29,956 at 30 s (14% less), about 1 ear per plant, first ear at 17 leaves in the median and 5 in the lowest tenth, flowers 55% at a slider of 50% and 60 s.
+- `seed_rate` 0.2, `wish` 0.02: 20% less leaf area, first ear at 5 leaves in the median, flowers 49%. Values between are open.
+- Walking, `seed_rate` 0.25 to 1 with `wish` a tenth of it: flowers 43% at 50% and 30 s, leaf area not below today's.
+- After 3 s without water standing plants have about 14 shoots 15 s later if the tips outlive their leaves, 9 without the drought. Walking plants all regrow after 1.5 s; without the tips all die.
+- Walking, the foot leaves at 10 s: leaf area at 14, 16, 18 and 20 s is 6,659, 3,090, 112 and 19 (today 10,046, 5,504, 1,702 and 42). Leafless plants: 460 at 18 s, 197 at 20 s, 57 at 22 s.
+- Resting turns: standing grass 27% (today 0 to 3%), settled mix 59% (25%). Yet the step takes longer: slowest 5 s 10.4 ms against 8.3 on the same pinned cores, unoptimized.
 
-**From Phase 4:**
-- The grass's seeding works in a narrow range only: at `seed_worth` 6.3 or less, or `energy_value_min` 0.31, no plant seeds; from about 7.5 in standing seedlings are stunted. The stock's rule (spare energy, `reserve_s`) has no such edge.
-- In walking under deep shade (leaf area index 2.5 and more) a grass seedling can die of a seed it never finishes paying, against GF12.
-- Grass that seeds hardly rests (1% of its turns in standing, 57% before). Plants with `reproduction` rest while they pay for seeds, so this should go with the old rules. A prototype for today's rules saves about a third of a step in the settled standing mix: `implementation/glade/mix_prototype/seeding_rest/`.
-- About a quarter of all plants come from the plants' own seeds, so the share follows the slider partly because the automatic seeds are so many. Whether own seeds should count for more is a question for the grill, as is whether the flowers should stand higher: their tops are 2 to 4 cm below the grass (19 to 22 cm against 22 to 24).
+**Decisions (grill of Phase 5, 2026-12-28)**
+- **GF57 The grass makes its seeds in ears that are not drawn** (the user): the same rules everywhere, with an invisible organ. In the engine an ear is a flower like any other.
+- **GF58 At most 20% less leaf area than today's grass, less if possible, and no plant that stops after a few leaves to make an ear** (the user). Checked as: leaf area of grass alone, standing at 30 s, at least 80% of 34,793, aim 85%; at least 10 leaves in the median at a plant's first ear.
+- **GF59 An ear grows in the axil of a leaf,** as an option of the bud beside its side shoot (orchestrator, from the measurements). The tip goes on.
+- **GF60 On a shoot without stem pieces only the tip outlives a lost leaf;** its bud goes with it. In every species. Changes the last sentence of GF24 and GF36's last one.
+- **GF61 Roots cost water to keep, in every species, and wither unit by unit when they miss water or energy. A plant is dead when its last root unit has withered or nothing that could grow is left.** The last unit withers only on a plant without leaves, flowers and stem pieces. No timer. Until then a leafless plant is invisible and keeps its place.
+- **GF62 The trail behind a walking foot may fade about 1.5 s earlier than today.** Its length is tuned in the arena, not by ground that stays wet longer.
+- **GF63 Own seeds stay at about a quarter of all plants.** The slider sets the rest.
+- **GF64 Whether the flowers stand higher is judged at the gate,** from pictures of the present and a taller variant.
+
+Interfaces settled by the orchestrator:
+- `species.roots.water`: number at least 0, water per s one root unit uses; required.
+- `species.organs.flower.drawn`: boolean, optional, true if left out. `false`: the organ has no record, no height, is not counted by the world's readout and needs no bake. The engine does not read it; the light map takes an ear by its small `radius_m`.
+
+### 5.1 Roots that drink and wither, tips that outlive (Opus, wave 1)
+
+- **Owns:** `engine/`, `species/`, `sim/`, `params.mjs`, `dev/plant-row.mjs`; tests `glade-*` but those of 5.2
+- **Why Opus:** the order of serving, the bookkeeping, the rest gate and death all meet here.
+- **Scope:**
+  - `roots.water` and `organs.flower.drawn` in `engine/species.mjs` with checks and typedefs. Root water in every sum of a plant's water (`steadyWater`, `fullWater`, the rest memo, demand on the ground) and in the worth of a further root unit.
+  - GF61 for species with `reproduction`: roots are served first; what they miss of water or energy withers the outermost unit over `wilt_s`, and its energy is booked as lost. The gate wakes a plant whose roots miss something. A dead plant without organs leaves the pool at once.
+  - GF60 for species with `reproduction`. A leafless plant keeps its stores and grows again when that pays.
+  - The stock gets a value `root_water` (start 0.02 of its uptake, per preset) in its table and panel group. The grass gets `roots.water: 0` and stays on its old rules until 5.3.
+- **Must pass:**
+  - growth fingerprint of the grass unchanged: `cb6cd5f5dfa34eb1`, 46 runs
+  - water and energy balance after every step for stock over whole lives with droughts, in both modes and over 40 random settings
+  - tests, each failing without its rule: a unit withers when roots miss water, and when they miss energy; the last unit stays while a leaf, flower or piece lives; a leafless plant with water grows again; without water it dies and leaves the pool; the tip stays and the bud goes on a shoot without pieces; a shoot with pieces behaves as before
+  - resting plants compared with plants forced to decide, over random settings with droughts, for the stock
+  - the bounds of `glade-species-stock.test.js` as they stand; drought survival beside that of the base in the report; share of flowers in the mix at 0.5 beside the base
+  - `npm test` but for tests that need 5.2 (name them), fitness
+
+### 5.2 Ears that are not drawn (Sonnet, wave 1)
+
+- **Owns:** `render/`, `main.mjs`, `dev/plant.html`, `dev/plant-view.mjs`, `dev/plant/`; tests `glade-meadow-field`, `glade-part-records`, `glade-organ-*`, `glade-view`
+- **Scope:** `drawn: false` as in the interfaces: records, plant heights, the readout's flower count, `loadSpeciesLook` (no error for a missing bake). The plant page lists ears as organs and says that they are not drawn. A species whose only non-leaf organ is an undrawn flower must cost no more to pack than one of leaves alone. Until 5.1 is in, tests build such a species by spreading `drawn` over a checked one.
+- **Must pass:** the records of the grass and of the stock are the same as on the base over 20 s of a mix in both modes; tests that fail without each rule: no flower record, no height, no count, for a grass that carries hand-placed ears, with plants dying and slots moving; the leaves of an eared plant have the same records as without ears; records packed step by step equal those packed from nothing, for a mix of stock and eared grass; the world and the plant page load without console errors, with a screenshot of each; `npm test`, fitness
+
+### 5.3 The grass on the new rules, and the balance (Opus, wave 2)
+
+- **Owns:** `engine/`, `species/`, `params.mjs`, `panel.mjs`, `dev/plant-row.mjs`, `dev/step-bench.mjs`; all `glade-*` tests but those of 5.2
+- **Uses:** 5.1, 5.2
+- **Why Opus:** values are tuned against several targets at once, and what limits a target must be found before it is tuned.
+- **Scope:**
+  - The grass gets `reproduction` and an undrawn ear (GF57, GF59) with values for the ear's cost, water and upkeep, its seeds and `root_water`, named and grouped as the stock's; `seed_worth` goes. Start from the facts above.
+  - Tune by values, first standing, then walking, against the checks below. The stock's values may move within its own tests.
+  - Tests that state the old grass rules are rewritten to the new ones, never loosened without a reason in the report. The old paths in the engine stay until 5.4; list what no species reaches any more.
+- **Must pass:**
+  - GF58: leaf area at 30 s at least 27,834 (aim 29,574), median of at least 10 leaves at the first ear and at least 4 in the lowest tenth, each for 3 seeds; at least 2,500 plants at 30 s and 3,700 at 60 s
+  - share of flowering plants, mean of 3 seeds, within 5 points of the slider at 0.25, 0.5 and 0.75, standing at 60 s and walking at 30 s; over 180 s standing it moves by at most 5 points after 60 s
+  - walking: leaf area under the foot at 10 s not below the base; the fading trail beside the facts
+  - no edge: each new value 25% up and down leaves the grass seeding and the leaf area within 15% of the tuned one
+  - no seedling dies of a seed it has not finished paying (GF12), in shade of leaf area index 2.5 as well
+  - balances and the rest comparison as in 5.1, for grass and mix
+  - lone plants of both species, 40 per mode: leaves, shoots, ears, first ear and seeds in a table beside the base; the stock's bounds as they stand
+  - `npm test`, fitness
+
+### 5.4 The old rules go (Sonnet, wave 3)
+
+- **Owns:** `engine/`, `sim/`, `species/`, `dev/` but its bakes, comments in `render/` that name old rules; all `glade-*` tests
+- **Uses:** 5.3's list of paths no species reaches
+- **Scope:** every branch on `reproduces`, `livesByWorth` or `seeds.worth`, and all code, fields, parameters, comments and tests that only the old rules used, such as `wilt`, `dropLeaves`, `offerSeed` and serving the youngest leaf first. `reproduction` becomes required in `engine/species.mjs`. Test species without it get one. Names that only made sense beside the old rules lose their suffix (`dropByWorth`, `restInBloom`). No change of behaviour.
+- **Must pass:** the orchestrator's growth fingerprint of 5.3 unchanged, which by then covers grass, stock and mixes, random settings and droughts; the world and the plant page load without console errors; no hit for `reproduces|livesByWorth|seed_worth|seeds\.worth` in the glade folder outside `ROADMAP.md`; every remaining export has a user outside its own file; test count and each removed test named with its reason; `npm test`, fitness
+
+### 5.5 Speed (Opus, wave 4)
+
+- **Owns:** `engine/`, `sim/`, `dev/step-bench.mjs`; tests for what it adds
+- **Scope:** measure where the step of the standing grass and of both mixes spends its time, then skip needless work. Results stay the same; a shortcut that changes them needs the orchestrator's word. No target figure, but GF4's 5 ms on average for the grass holds.
+- **Must pass:** growth fingerprint unchanged; step times of grass, stock and mix in both modes against the head of 5.4 and `8d18edf`, 8 alternating runs on fixed cores; `npm test`, fitness
+
+**For the user at the gate:** screenshots and short videos of the grass and of the mix at 0.3 in both modes, the new reference numbers, a foot that leaves in walking, and flowers at today's height beside a taller variant (GF64). `BRIEF.md` and `CLAUDE.md` then describe the finished model.
 
 ## Deferred (not in this roadmap)
 

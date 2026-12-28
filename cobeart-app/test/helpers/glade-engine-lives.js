@@ -1,8 +1,10 @@
-// Lives of test plants with flowers and stem pieces under random settings, where their organs should stand by a
-// calculation apart from the engine's, and the comparison of resting turns with full decisions. Not a test file.
+// Whole lives of plants with droughts, test plants with flowers and stem pieces under random settings, where their
+// organs should stand by a calculation apart from the engine's, and the comparison of resting turns with full
+// decisions. Not a test file.
 const assert = require('node:assert/strict');
 const {
-  REPRODUCTION, STEM, close, createBed, decidedIn, feed, forgetRest, makeFlowering, makeSpecies, optionsOf, run,
+  REPRODUCTION, STEM, checkBooks, checkSizes, checkSlots, close, createBed, decidedIn, feed, forgetRest, held, isBare,
+  makeFlowering, makeSpecies, optionsOf, run,
 } = require('./glade-engine-species.js');
 
 const around = (random, value) => value * 2 ** (2 * random() - 1);
@@ -312,6 +314,37 @@ function droughts(draw) {
   };
 }
 
+/**
+ * Lives a plant through `wet` fed turns and then droughts up to `turns` in all, then without water until it is gone, at
+ * most `dryLimit` turns. Checks books, slots and sizes after every turn and calls `each(plant, before)` while the plant
+ * lives, `before` being its units and number of leaves until that turn. Returns whether it had a flower when the water
+ * stopped.
+ */
+function liveAndDie(engine, species, seed, draw, { wet, turns, dryLimit, what }, each) {
+  const plant = engine.createPlant(species, seed);
+  const bed = createBed(engine, species, { widens: true });
+  const shareOf = droughts(draw);
+  let books = held(engine, plant);
+  const turn = (share, when) => {
+    const before = { units: plant.units, leaves: plant.index.leaves.length };
+    const result = feed(engine, plant, species, bed, share);
+    checkBooks(engine, plant, books, result, result.water, when);
+    checkSlots(engine, plant, when);
+    checkSizes(plant, when);
+    books = held(engine, plant);
+    if (!plant.dead) each(plant, before);
+  };
+  for (let k = 0; k < turns && !plant.dead; k++) turn(k < wet ? 1 : shareOf(), `${what} step ${k}`);
+  const flowered = plant.flowers.length > 0;
+  for (let k = 0; !plant.gone; k++) {
+    assert.ok(k < dryLimit, `${what} goes on without water: ${engine.plantString(plant)}`);
+    turn(0, `${what} dry step ${k}`);
+  }
+  assert.equal(engine.plantEnergy(plant), 0);
+  assert.ok(isBare(bed), `${what} left shade`);
+  return flowered;
+}
+
 /** Energy paid into all a plant has not finished but its seed. */
 const paidInto = (engine, plant) => engine.openProjects(plant).filter(({ action }) => action !== 'seed')
   .reduce((sum, { paid }) => sum + paid, plant.rootEnergy);
@@ -409,5 +442,5 @@ function compareRest(engine, random, lives, driftOf, settings = randomSettings) 
 
 module.exports = {
   randomSettings, makeStemmed, stemmedSettings, standsOf, centreOf, noteSheaths, checkBlades, compareRest, smoothstep,
-  flowerWorthByHand, litByHand, scattered, droughts,
+  flowerWorthByHand, litByHand, scattered, droughts, liveAndDie,
 };

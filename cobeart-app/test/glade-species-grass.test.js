@@ -5,10 +5,10 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const {
-  loadEngine, SEEDS, DT, L, addFlower, createBed, fixedSpecies, flowerSymbol, shootSymbol, feed, run, livingLeaves,
-  held, checkBooks, checkSlots, checkSizes, isBare, optionsOf, seededRandom,
+  loadEngine, SEEDS, DT, L, createBed, fixedSpecies, flowerSymbol, shootSymbol, feed, run, livingLeaves,
+  held, optionsOf, seededRandom,
 } = require('./helpers/glade-engine-species.js');
-const { compareRest, droughts, scattered } = require('./helpers/glade-engine-lives.js');
+const { compareRest, droughts, liveAndDie, scattered } = require('./helpers/glade-engine-lives.js');
 const { withoutEars } = require('./helpers/glade-sim');
 const { posedLeaves } = require('./helpers/glade-leaf-records.js');
 
@@ -333,7 +333,6 @@ test('a lone grass plant grows many leaves before its first ear and then seeds, 
       const lives = ten.map((seed) => lifeOf(m, species, seed, 40));
       const seeds = lives.map(({ released }) => released);
       const firsts = lives.map(({ firstEar }) => firstEar);
-      console.log(`${preset}: seeds in 40 s ${seeds}, leaves at the first ear ${firsts}`);
       assert.ok(seeds.every((n) => n > 0), `${preset}: ${seeds} seeds`);
       assert.ok(firsts.every((leaves) => leaves !== null && leaves >= 10), `${preset}: first ears at ${firsts} leaves`);
       const none = ten.map((seed) => lifeOf(m, withoutEars(species), seed, 40).released);
@@ -374,31 +373,13 @@ test('water and energy balance after every step of whole lives with droughts, in
       const preset = life % 2 ? 'walking' : 'standing';
       const values = { ...m.grassDefaults(), ...m.GRASS_RATES[preset] };
       const species = m.createGrass(life < 2 * ten.length ? values : scattered(m.GRASS_VALUES, values, draw));
-      const plant = m.createPlant(species, life);
-      const bed = createBed(m, species, { widens: true });
-      const shareOf = droughts(draw);
-      let before = held(m, plant);
-      const turn = (share, what) => {
-        const { units, index: { leaves: { length: leaves } } } = plant;
-        const result = feed(m, plant, species, bed, share);
-        checkBooks(m, plant, before, result, result.water, what);
-        checkSlots(m, plant, what);
-        checkSizes(plant, what);
-        before = held(m, plant);
-        if (plant.dead) return;
-        seen.unitsLost += plant.units < units;
+      const lived = { wet: 120, turns: 500, dryLimit: 6 * 100, what: `life ${life}` };
+      seen.eared += liveAndDie(m, species, life, draw, lived, (plant, before) => {
+        seen.unitsLost += plant.units < before.units;
         seen.leafless += plant.index.leaves.length === 0;
-        seen.regrown += leaves === 0 && plant.index.leaves.length > 0;
-      };
-      for (let k = 0; k < 500 && !plant.dead; k++) turn(k < 120 ? 1 : shareOf(), `life ${life} step ${k}`);
-      seen.eared += plant.flowers.length > 0;
-      for (let k = 0; !plant.gone; k++) {
-        assert.ok(k < 6 * 100, `life ${life} goes on without water: ${m.plantString(plant)}`);
-        turn(0, `life ${life} dry step ${k}`);
-      }
+        seen.regrown += before.leaves === 0 && plant.index.leaves.length > 0;
+      });
       seen.gone++;
-      assert.equal(m.plantEnergy(plant), 0);
-      assert.ok(isBare(bed), `life ${life} left shade`);
     }
     assert.ok(Object.values(seen).every((n) => n >= 10), JSON.stringify(seen));
   });
@@ -430,7 +411,6 @@ test('through droughts and changing shade a resting plant does what one that mus
       };
     }, settings);
     const shown = `${what}: ${JSON.stringify(seen)}`;
-    console.log(`resting turns, ${shown}`);
     assert.ok(seen.rested > 300 && seen.decided > 600 && seen.withFlowers > 200 && seen.paidSeed > 100, shown);
     // The prices may move by 2% before a plant decides.
     assert.ok(seen.dropped + seen.paid <= 0.01 * seen.rested && seen.bestRatio < 1.03, shown);
@@ -441,12 +421,9 @@ test('an ear in the axil of an old leaf keeps the buds of younger leaves offerin
   const m = await load();
   // The main shoot of six leaves with their buds, an ear in the stead of the first.
   const leaves = [1, 2, 3, 4, 5, 6].flatMap((rank) => [{ ...L(), rank }, { kind: 'B', rank, azimuth: 0 }]);
-  const species = addFlower(fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), ...leaves], { seedWater: 0.1 }));
+  const species = fixedSpecies([shootSymbol(0, [0, 0, 0], 0, 0), ...leaves], { seedWater: 0.1 });
   const plant = m.createPlant(species, 1);
-  const { produce } = species.axiom();
-  const symbols = produce(() => 0.5);
   plant.leaves.forEach((leaf, i) => { leaf.rank = i + 1; });
-  assert.equal(symbols.length, 13);
   const bud = plant.symbols.find(({ kind, rank }) => kind === 'B' && rank === 1);
   m.buildAt(plant, [{ place: bud, symbols: [flowerSymbol(() => 0.5, 1, 1)], cost: 4 }]);
   feed(m, plant, species, createBed(m, species));

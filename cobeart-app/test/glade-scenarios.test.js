@@ -116,8 +116,8 @@ test('standing, foot still for 30 s: 910, 2,010 and 2,890 plants out to 2.9 m th
   assert.ok(at[30].count >= 2500 && at[30].area >= 27834, `${at[30].count} plants, ${at[30].area} leaves`);
   const leaves = [...firstEars.values()].sort((a, b) => a - b);
   const [tenth, median] = [0.1, 0.5].map((share) => leaves[Math.floor(share * leaves.length)]);
-  console.log(`standing: first ears at ${median} leaves, ${tenth} in the lowest tenth of ${leaves.length} plants`);
-  assert.ok(leaves.length > 1000 && median >= 10 && tenth >= 4, `${tenth} and ${median} leaves`);
+  assert.ok(leaves.length > 1000 && median >= 10 && tenth >= 4,
+    `${tenth} and ${median} leaves of ${leaves.length} plants`);
 });
 
 test('walking, foot still for 20 s: about 730 plants out to 1.4 m, a tenth of their leaf area 9 s after the lift, at ' +

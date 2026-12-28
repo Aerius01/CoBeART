@@ -5,10 +5,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const {
-  loadEngine, createBed, feed, held, checkBooks, checkSlots, checkSizes, isBare,
-} = require('./helpers/glade-engine-species.js');
-const { compareRest, droughts, scattered } = require('./helpers/glade-engine-lives.js');
+const { loadEngine } = require('./helpers/glade-engine-species.js');
+const { compareRest, droughts, liveAndDie, scattered } = require('./helpers/glade-engine-lives.js');
 
 const load = async () => ({
   ...await import('../public/worlds/glade/engine/stems.mjs'),
@@ -316,32 +314,13 @@ test('water and energy balance after every step of whole lives with droughts, in
       const preset = life % 2 ? 'walking' : 'standing';
       const values = life < 2 * SEEDS ? valuesOf(m, preset) : randomValues(m, preset, draw);
       const species = m.createStock(values);
-      const plant = engine.createPlant(species, life);
-      const bed = createBed(engine, species, { widens: true });
-      const shareOf = droughts(draw);
-      let before = held(engine, plant);
-      const turn = (share, what) => {
-        const { units } = plant;
-        const result = feed(engine, plant, species, bed, share);
-        checkBooks(engine, plant, before, result, result.water, what);
-        checkSlots(engine, plant, what);
-        checkSizes(plant, what);
-        before = held(engine, plant);
-        seen.unitsLost += !plant.dead && plant.units < units;
-        seen.leafless += !plant.dead && plant.index.leaves.length === 0;
-      };
       const grown = PRESETS[preset].grownAfter * 6;
-      for (let k = 0; k < 3 * grown && !plant.dead; k++) {
-        turn(k < grown ? 1 : shareOf(), `life ${life} step ${k}, ${JSON.stringify(values)}`);
-      }
-      seen.bloomed += plant.flowers.length > 0;
-      for (let k = 0; !plant.gone; k++) {
-        assert.ok(k < 6 * 60, `life ${life} goes on without water: ${engine.plantString(plant)}`);
-        turn(0, `life ${life} dry step ${k}`);
-      }
+      const lived = { wet: grown, turns: 3 * grown, dryLimit: 6 * 60, what: `life ${life}, ${JSON.stringify(values)}` };
+      seen.bloomed += liveAndDie(engine, species, life, draw, lived, (plant, before) => {
+        seen.unitsLost += plant.units < before.units;
+        seen.leafless += plant.index.leaves.length === 0;
+      });
       seen.gone++;
-      assert.equal(engine.plantEnergy(plant), 0);
-      assert.ok(isBare(bed), `life ${life} left shade`);
     }
     assert.ok(Object.values(seen).every((n) => n >= 10), JSON.stringify(seen));
   });

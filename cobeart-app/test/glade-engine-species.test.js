@@ -27,7 +27,7 @@ const FAULTS = [
   ['seedling.water', -1, 'seedling.water'], ['seedling.energy', Infinity, 'seedling.energy'],
   ['seedling.leaf_area', 0, 'seedling.leaf_area'],
   ['seeds', REMOVE, 'seeds'], ['seeds.range_mm', NaN, 'seeds.range_mm'], ['roots.water', REMOVE, 'roots.water'],
-  ['roots.water', -1, 'roots.water'], ['reproduction', 1, 'reproduction'],
+  ['roots.water', -1, 'roots.water'], ['roots.water', NaN, 'roots.water'], ['reproduction', 1, 'reproduction'],
   ['decisions.rates.base', 0, 'decisions.rates.base'], ['decisions.rates.hunger', -1, 'decisions.rates.hunger'],
   ['decisions.horizon_s', 0, 'decisions.horizon_s'], ['decisions.value_min.energy', 0, 'decisions.value_min.energy'],
   ['decisions.scarcity.water', -1, 'decisions.scarcity.water'],
@@ -87,13 +87,11 @@ test('validateSpecies accepts the test species and names the species and field o
   assert.throws(() => validateSpecies(null), /species <unnamed>: definition/);
 });
 
-test('reproduction, the flower and the water of roots are required, each named with the fix', async () => {
+test('a missing reproduction is named with the fix, and its values have ranges', async () => {
   const { validateSpecies, SpeciesError } = await loadEngine();
   assert.doesNotThrow(() => validateSpecies(makeFlowering()));
   const faults = [
     [(s) => { delete s.reproduction; }, /^species test flower: reproduction is missing; add it$/],
-    [(s) => { delete s.organs.flower; }, /^species test flower: organs\.flower is missing; add it$/],
-    [(s) => { delete s.roots.water; }, /^species test flower: roots\.water is missing; add it$/],
     ...['wish', 'steepness', 'seed_rate', 'memory_s'].map((key) => [
       (s) => { s.reproduction[key] = 0; }, new RegExp(`reproduction\\.${key} is 0; `)]),
     [(s) => { s.reproduction.offset = -1; }, /reproduction\.offset is -1; /],

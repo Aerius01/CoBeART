@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { withoutEars } = require('./helpers/glade-sim');
-const { expectedPrices, makeSpecies } = require('./helpers/glade-engine-species.js');
+const { expectedPrices } = require('./helpers/glade-engine-species.js');
 const { makeStemmed } = require('./helpers/glade-engine-lives.js');
 
 const load = async () => ({

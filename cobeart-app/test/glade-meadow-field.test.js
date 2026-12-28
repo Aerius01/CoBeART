@@ -1199,14 +1199,6 @@ test('new values of one species write its records anew and leave those of the ot
 /** An ear as the engine takes a flower, on a stalk far longer than any leaf, so that a height that counts it shows. */
 const EAR = { kind: 'F', rank: 1, size: 1, azimuth: 0, splay: 0, turn: 0, stalk_m: 1, phase: 0.5 };
 
-/** The grass with flowers that are not drawn, and with roots that use water, or a dried-out plant would never go. */
-const earedGrass = (api, values) => {
-  const grass = api.SPECIES.grass.create(values);
-  const roots = { ...grass.roots, water: 0.02 * grass.roots.uptake };
-  return addFlower({ ...grass, roots, seeds: { ...grass.seeds }, organs: { ...grass.organs } },
-    { drawn: false, radius_m: 0.001 });
-};
-
 /** Puts an ear into the axil of the leaf before the plant's first bud. */
 const placeEar = ({ buildAt }, plant) => {
   const place = plant.symbols.find(({ kind }) => kind === 'B');
@@ -1228,7 +1220,7 @@ test('in a mix of eared grass and stock the ears have no record, height or count
   const api = { ...await load(), ...await loadEngine() };
   const sim = await loadSim();
   const random = api.mulberry32(13);
-  const speciesList = [earedGrass(api, api.SPECIES.grass.defaults()),
+  const speciesList = [api.SPECIES.grass.create(api.SPECIES.grass.defaults()),
     api.SPECIES.stock.create(api.SPECIES.stock.defaults())];
   const meadowOf = await handMixed(api, sim, speciesList);
   const { state, params } = meadowOf;

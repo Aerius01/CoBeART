@@ -1,11 +1,10 @@
-// Roots that drink and wither (GF61) and tips that outlive their shoot's leaves (GF60), in species with the need to
-// reproduce, in public/worlds/glade/engine/.
+// Roots that drink and wither (GF61) and tips that outlive their shoot's leaves (GF60), in public/worlds/glade/engine/.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  DT, L, SEEDS, SEEDLESS, STEM, loadEngine, makeSpecies, makeFlowering, addFlower, fixedSpecies, shootSymbol,
-  leafSymbol, createBed, setRoof, isBare, step, feed, run, optionsOf, checkSlots, checkSizes, close, held, checkBooks, liveThrough,
-  seededRandom,
+  DT, L, SEEDLESS, STEM, loadEngine, makeSpecies, makeFlowering, addFlower, fixedSpecies, shootSymbol,
+  leafSymbol, createBed, setRoof, isBare, step, feed, run, optionsOf, checkSlots, checkSizes, close, held, checkBooks,
+  liveThrough, seededRandom,
 } = require('./helpers/glade-engine-species.js');
 const { randomSettings, stemmedSettings } = require('./helpers/glade-engine-lives.js');
 const { loadSim, addPlant, presetWith } = require('./helpers/glade-sim.js');
@@ -377,14 +376,8 @@ test('one root unit more is worth the water it brings less what it uses', async 
   }
 });
 
-test('the water of roots is required; drawn is optional', async () => {
+test('drawn is an optional boolean of the flower', async () => {
   const engine = await loadEngine();
-  const species = makeFlowering();
-  const withRoots = (roots) => ({ ...species, roots: { ...species.roots, ...roots } });
-  engine.validateSpecies(withRoots({ water: 0.01 }));
-  for (const water of [undefined, -1, NaN]) {
-    assert.throws(() => engine.validateSpecies(withRoots({ water })), /roots\.water/);
-  }
   for (const drawn of [undefined, true, false, 'yes', 1]) {
     const species = makeFlowering({}, drawn === undefined ? {} : { drawn });
     if (typeof drawn === 'string' || drawn === 1) assert.throws(() => engine.validateSpecies(species), /flower\.drawn/);

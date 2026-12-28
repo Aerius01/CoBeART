@@ -180,7 +180,7 @@ const L = (size = 1) => ({ kind: 'L', size });
 /**
  * A species whose axiom is the given symbols, with the rules of makeSpecies, for hand-made cases. Leaves are written
  * as {size}; they are born in string order. The seedling states the size of the stem pieces among them, for which the
- * species still needs addFlower and organs.stem.
+ * species still needs organs.stem.
  */
 function fixedSpecies(symbols, values = {}) {
   const species = makeSpecies(values);
@@ -348,7 +348,7 @@ const livingLeaves = (plant) => allLeaves(plant).filter((leaf) => leaf.death ===
  * Throws unless the leaf area, flower size and stem size of the index are the sums over the living organs of the
  * string, and its living shoots those with a living leaf, flower or stem piece between their S and their bracket.
  */
-function checkSizes({ symbols, index, flowering, stemmed }, what) {
+function checkSizes({ symbols, index, flowering }, what) {
   const sums = { L: 0, F: 0, T: 0 };
   const living = [];
   const open = [];
@@ -369,7 +369,6 @@ function checkSizes({ symbols, index, flowering, stemmed }, what) {
   close(index.leafArea, sums.L, `${what}: leaf area`);
   close(index.flowerSize, sums.F, `${what}: flower size`);
   close(index.stemSize, sums.T, `${what}: stem size`);
-  if (!flowering && !stemmed) return;
   const shoots = living.filter(({ lives }) => lives);
   assert.deepEqual(index.shoots.map(({ symbol }) => symbol.seq), shoots.map(({ symbol }) => symbol.seq),
     `${what}: living shoots`);

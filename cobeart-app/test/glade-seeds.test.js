@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  L, DT, loadEngine, makeSpecies, addFlower, fixedSpecies, flowerSymbol, shootSymbol, createBed, step, feed, allLeaves,
+  L, loadEngine, makeSpecies, addFlower, fixedSpecies, flowerSymbol, shootSymbol, createBed, step, feed,
   close, held, checkBooks, forgetRest, decidedIn,
 } = require('./helpers/glade-engine-species.js');
 const { makeStemmed } = require('./helpers/glade-engine-lives.js');

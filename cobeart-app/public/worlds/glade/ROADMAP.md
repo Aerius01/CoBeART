@@ -485,6 +485,7 @@ At the end of this phase grass and flowers live by one set of rules, and the old
 - **GF63 Own seeds stay at about a quarter of all plants.** The slider sets the rest.
 - **GF64 Whether the flowers stand higher is judged at the gate,** from pictures of the present and a taller variant.
 - **GF65 Ears grow from the fourth leaf of a shoot on** (`ear_place`, found in 5.3, as the stock's `flower_place`). Without it the walking grass made no seeds of its own at all.
+- **GF66 A bare tip is kept only while growing there would pay** (orchestrator, after 5.4). As for a bare stem piece (GF23), its worth is the best that could grow from it, judged as all dropping is at usual prices and at those of the moment (GF34). On a plant with nothing else alive the tips stay, and its roots end it (GF61). Without this a plant collects the tips of its dead shoots for good: on ground that dries and is watered every 19 s it has 65 shoots after 8 minutes, 43 of them bare, instead of 12, and the step takes about twice as long. In a steady standing glade 7 of 12 shoots are bare.
 
 Interfaces settled by the orchestrator:
 - `species.roots.water`: number at least 0, water per s one root unit uses; required.
@@ -536,7 +537,7 @@ Interfaces settled by the orchestrator:
 **After 5.3:** leaf area of grass alone, standing at 30 s, 30,400 (13% less), first ear at 17 leaves in the median and 15 in the lowest tenth; flowers at 0.25, 0.5 and 0.75: 23, 47 and 74% standing, 23, 47 and 72% walking. Growth fingerprint from here on: `implementation/glade/flowering_tools/growth2.sh <glade folder> <out file>`, 60 runs of grass, stock and mixes, `d2f767fa6458d7dc`. Open:
 - In walking only 3% of the grass comes from its own seeds (16% before), against GF63. More of them (`seed_rate` 0.75 to 1.5) push the flowers below 45% at a slider of 50%, or need a stock that breaks its bound on flowers per stem. For the user at the gate.
 - In walking `need_steepness` and `seed_rate` 25% off move those few seeds by up to 30%, the leaf area by 3%.
-- The step of the standing grass takes 7.2 ms on average, above GF4's 5: for 5.5.
+- The step of the standing grass takes 7.2 ms on average, above GF4's 5: for 5.6.
 
 ### 5.4 The old rules go (Sonnet, wave 3)
 
@@ -545,11 +546,22 @@ Interfaces settled by the orchestrator:
 - **Scope:** every branch on `reproduces`, `livesByWorth` or `seeds.worth`, and all code, fields, parameters, comments and tests that only the old rules used, such as `wilt`, `dropLeaves`, `offerSeed` and serving the youngest leaf first. `reproduction` becomes required in `engine/species.mjs`. Test species without it get one. Names that only made sense beside the old rules lose their suffix (`dropByWorth`, `restInBloom`). No change of behaviour.
 - **Must pass:** the orchestrator's growth fingerprint of 5.3 unchanged, which by then covers grass, stock and mixes, random settings and droughts; the world and the plant page load without console errors; no hit for `reproduces|livesByWorth|seed_worth|seeds\.worth` in the glade folder outside `ROADMAP.md`; every remaining export has a user outside its own file; test count and each removed test named with its reason; `npm test`, fitness
 
-### 5.5 Speed (Opus, wave 4)
+### 5.5 Bare tips that no longer pay go (Opus, wave 4)
+
+- **Owns:** `engine/`, `species/` (values), `dev/plant-row.mjs`; all `glade-*` tests
+- **Why Opus:** worth of a place, the rest gate and regrowth after a drought meet here.
+- **Scope:** GF66, in every species. What goes with a tip is its place and what was paid there, booked as for any lost place. Nothing else about growth changes on purpose; values are touched only if a target of 5.3 is missed.
+- **Must pass:**
+  - ground that dries and is watered again for 480 s (`implementation/glade/grass_tools/cycle.mjs`, `standing 0 480 8 11 1`, `8 9 1` and `10 30 4`): symbols and shoots per plant level off, at most 1.5 times those of a steady glade
+  - the targets of 5.3 for leaf area, first ear, plants, share and trail; plants come back after a drought as in the facts (leaves 15 s after 1.5 s without water in walking, 3 s in standing)
+  - tests that fail without the rule, without the guard for the last tips, and if only the prices of the moment count
+  - balances and the rest comparison as in 5.1, for grass, stock and mix; `npm test`, fitness
+
+### 5.6 Speed (Opus, wave 5)
 
 - **Owns:** `engine/`, `sim/`, `dev/step-bench.mjs`; tests for what it adds
 - **Scope:** measure where the step of the standing grass and of both mixes spends its time, then skip needless work. Results stay the same; a shortcut that changes them needs the orchestrator's word. No target figure, but GF4's 5 ms on average for the grass holds.
-- **Must pass:** growth fingerprint unchanged; step times of grass, stock and mix in both modes against the head of 5.4 and `8d18edf`, 8 alternating runs on fixed cores; `npm test`, fitness
+- **Must pass:** growth fingerprint unchanged; step times of grass, stock and mix in both modes against the head of 5.5 and `8d18edf`, 8 alternating runs on fixed cores; `npm test`, fitness
 
 **For the user at the gate:** screenshots and short videos of the grass and of the mix at 0.3 in both modes, the new reference numbers, a foot that leaves in walking, and flowers at today's height beside a taller variant (GF64). `BRIEF.md` and `CLAUDE.md` then describe the finished model.
 

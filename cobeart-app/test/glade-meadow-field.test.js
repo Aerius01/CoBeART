@@ -1194,10 +1194,11 @@ test('new values of one species write its records anew and leave those of the ot
 /** An ear as the engine takes a flower, on a stalk far longer than any leaf, so that a height that counts it shows. */
 const EAR = { kind: 'F', rank: 1, size: 1, azimuth: 0, splay: 0, turn: 0, stalk_m: 1, phase: 0.5 };
 
-/** The grass with flowers that are not drawn. */
+/** The grass with flowers that are not drawn, and with roots that use water, or a dried-out plant would never go. */
 const earedGrass = (api, values) => {
   const grass = api.SPECIES.grass.create(values);
-  return addFlower({ ...grass, seeds: { ...grass.seeds }, organs: { ...grass.organs } },
+  const roots = { ...grass.roots, water: 0.02 * grass.roots.uptake };
+  return addFlower({ ...grass, roots, seeds: { ...grass.seeds }, organs: { ...grass.organs } },
     { drawn: false, radius_m: 0.001 });
 };
 

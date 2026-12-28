@@ -567,6 +567,8 @@ Interfaces settled by the orchestrator:
 
 **For the user at the gate:** screenshots and short videos of the grass and of the mix at 0.3 in both modes, the new reference numbers, a foot that leaves in walking, and flowers at today's height beside a taller variant (GF64). `BRIEF.md` and `CLAUDE.md` then describe the finished model.
 
+**After 5.6:** the step takes 6 to 10% less in every meadow with identical results (same fingerprint). Mean from 10 s on: standing grass 4.75 ms, walking grass 3.6, stock 5.5 and 7.2, mix 4.0 and 5.1 (standing and walking). `step-bench`, which averages the last 3 s, still gives 5.6 ms for the standing grass once the glade is full (6.4 before), above GF4's 5. The cost is spread flat and no exact shortcut is left that closes the gap. Not taken: resting despite bare tips (no gain).
+
 ## Deferred (not in this roadmap)
 
 - **Falling petals** (the user likes this idea very much, 2026-12-26): petals of a wilting flower come loose, drop and lie on the ground for a while before they fade, as in the photo.

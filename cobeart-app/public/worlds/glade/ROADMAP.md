@@ -557,6 +557,8 @@ Interfaces settled by the orchestrator:
   - tests that fail without the rule, without the guard for the last tips, and if only the prices of the moment count
   - balances and the rest comparison as in 5.1, for grass, stock and mix; `npm test`, fitness
 
+**After 5.5:** growth fingerprint `d5cc3220211c4e64` (60 runs). A grass plant has 4.3 shoots instead of 11.6 and as much leaf area; on ground that dries again and again it keeps 4 to 6. Flowers in walking at 0.5 come to 43.5% for seeds 1 to 3 and 46.4% for 12 others: judge walking shares over at least 6 seeds. Step of the standing grass 6.3 ms.
+
 ### 5.6 Speed (Opus, wave 5)
 
 - **Owns:** `engine/`, `sim/`, `dev/step-bench.mjs`; tests for what it adds

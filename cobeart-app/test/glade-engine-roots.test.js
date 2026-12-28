@@ -345,6 +345,26 @@ test('a shoot with stem pieces keeps the places on them, and loses the buds of i
   assert.equal(plant.dead, true, engine.plantString(plant));
 });
 
+test('a plant whose last leaf is dropped from a withered stem is dead in the same step, its tip with the stem',
+  async () => {
+    const engine = await loadEngine();
+    const { species, plant, bed } = planted(engine, [MAIN, T, L(), APEX]);
+    feed(engine, plant, species, bed);
+    const [leaf] = plant.leaves;
+    const [piece] = plant.pieces;
+    // A piece at health 0 stays for as long as something lives on it.
+    piece.health = 0;
+    setRoof(engine, bed, true);
+    const before = held(engine, plant);
+    const result = feed(engine, plant, species, bed);
+    assert.deepEqual([result.drops, result.deaths, leaf.dropped], [1, 1, engine.JUST_DROPPED]);
+    assert.ok(leaf.health > 0 && piece.death === plant.time, `health ${leaf.health}`);
+    assert.deepEqual([plant.dead, plant.units, plant.water, engine.plantEnergy(plant)], [true, 0, 0, 0],
+      engine.plantString(plant));
+    checkBooks(engine, plant, before, result, result.water, 'the death');
+    checkSlots(engine, plant, 'the death');
+  });
+
 test('one root unit more is worth the water it brings less what it uses', async () => {
   const engine = await loadEngine();
   const prices = { water: { value: 2, interest: 0.2 }, energy: { value: 0.5, interest: 0.1 } };

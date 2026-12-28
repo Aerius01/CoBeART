@@ -188,9 +188,9 @@ function setApart(plant, shoot, tip) {
  * @param {Plant} plant changed in place, its organs indexed
  * @param {Species} species
  * @param {StepResult} books changed in place
- * @param {SpeciesSymbol[]} [removed] places lost before that are still in the string, from which they go now
  */
-export function retire(plant, species, books, removed = []) {
+export function retire(plant, species, books) {
+  const removed = [];
   const isDying = dies(plant);
   let parted = false;
   for (const ended of plant.shoots) {
@@ -331,8 +331,8 @@ export function dropLeavesAndFlowers(plant, species, around, now, books) {
     endWitheredPieces(plant, species, removed, books);
     // Only a shoot or stem piece that ends with it gives `retire` anything to do.
     if (books.deaths > deaths || !isLivingShoot(shoot)) {
-      indexOrgans(plant);
-      retire(plant, species, books, removed);
+      removeSymbols(plant, removed);
+      retire(plant, species, books);
       if (plant.dead) return 0;
       removed = [];
     } else removeOrgan(plant, organ);

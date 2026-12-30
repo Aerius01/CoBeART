@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GF`. Scope: a first flowering species, Virginia stock, that lives by the economy of the grass and shares the meadow with it. It is the template for flowering species, as the grass is for the others. Decisions are numbered `GF1`, `GF2` and so on.
 
-**Status (2026-12-27):** Phases 1 to 4 done. Next: Phase 5, the grass follows.
+**Status (2026-12-30):** complete, all 5 phases done. Followed by `GR`, the rework of the growth engine.
 
 **Sources:**
 - `BRIEF.md` in this folder is the source of truth for behaviour.
@@ -646,3 +646,14 @@ Built on `gf-4-meadow` from `dfbd6df`: renames and `pool.kind` `ee6aeb5`, 4.1 `7
   - A value that decides by a threshold can sit right on its edge. Scan its neighbours before settling it.
   - Pictures with a clock driven by the script run at true speed under any load and repeat pixel for pixel, which also checks refactors.
 - **Fixer models** (own choice; Jev): seed values Sonnet (opus, reach 0.96), slider texts and test bound Sonnet (opus, 0.94), leftovers Sonnet (opus, 0.95, blind checks), all right the first time.
+
+### Phase 5: The grass follows (2026-12-30)
+
+Built on `gf-5-grass` from `8d18edf`: 5.1 `4c70691`, 5.2 `58bac55` and `62abbe8`, 5.3 `309be96`, 5.4 `40eeb9d`, 5.5 `0e13d45`, 5.6 `6b8c780`; fixes of the reviews `ef7f0e5` to `b972f33`.
+
+- **Results:** grass and stock live by one set of rules and the old ones are gone. 567 JavaScript tests, fitness 0 violations. Numbers are under 5.3, 5.5 and 5.6.
+- **Speed:** a full standing glade of grass takes about 5.6 ms per step in Node and 4.6 to 5.1 in Electron's V8, which runs the show. Steps of 40 to 95 ms in `step-bench` are garbage collection that comes from never pausing; at 60 steps per s the slowest was about 14 ms. **Not measured:** the frame rate on the RTX 4070. The card had crashed at the gate, and the user then skipped the check.
+- **The user's decisions at the gate (2026-12-30):** the flowers keep their height (GF64); accepted are 3% of walking grass from its own seeds (against GF63), a trail that fades about 2 s sooner (GF62 allowed 1.5), and dead leaves that swing upright by up to 15 degrees when the foot returns to drying grass.
+- **Reviews:** correctness 3 rounds (1, 1 and 0 defects), structure (no defects, cleanups taken), optimization (no exact shortcut left), final correctness (only the swinging leaves).
+- **Left open:** two finds in `implementation/TODO.md`: sheaths that climb without limit under repeated drought, and an old lean that may be replayed once.
+- **Lesson:** set a time limit on speed work, and measure in the engine that runs the show.

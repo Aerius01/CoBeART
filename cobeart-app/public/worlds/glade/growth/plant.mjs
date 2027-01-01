@@ -4,8 +4,8 @@
 
 import { invest } from './choice.mjs';
 import { die, dropRing, dropWorst, isDead, wither } from './losses.mjs';
-import { atBase, serveWater, spendEnergy, supplyWith } from './network.mjs';
-import { countFlowers, findOptions } from './plan.mjs';
+import { asFull, atBase, serveWater, spendEnergy, supplyWith } from './network.mjs';
+import { countFlowers, findOptions, soilToBuildIn } from './plan.mjs';
 import { createShade, enterOrgan, growShade, readLight } from './shade.mjs';
 import { addLeaf, addPiece, createTree, drawDirection, organsOf, pieceFrom } from './tree.mjs';
 import { averaged, flowerWorthPerWater, leafPays, leafWorthPerWater, pricesOf, seedNeed } from './worth.mjs';
@@ -146,15 +146,19 @@ function makeSeeds(plant, time, upkeep, dt) {
 
 /**
  * All that a decision goes by and that can change while the plant itself stays as it is. Its light and that of its
- * plans depend on the map alone; pressures hold what the ground gives and what is served.
+ * plans depend on the map alone; pressures hold what the ground gives and what is served. The ground counts as prices,
+ * plans and rings judge it. Its share shows only in the supplies: by itself it changes on every turn.
  * @returns {readonly unknown[]}
  */
 function seenBy(plant, { map, place, soil, soilMore, soilLess }) {
   const { species, pieces, rings, prices, usual } = plant;
+  const toBuildIn = soilToBuildIn(soil);
   return [
     species, map, map.changes, map.extinction, place.x, place.y, place.rotation, place.mmPerModelMetre,
-    ...numbersOf(prices), ...numbersOf(usual), supplyWith(plant, soil, rings), supplyWith(plant, soilMore, rings + 1),
-    supplyWith(plant, soilLess, rings - 1), ...pieces.map(({ pressure }) => pressure),
+    ...numbersOf(prices), ...numbersOf(usual), supplyWith(plant, soil, rings), atBase(toBuildIn.wetness),
+    supplyWith(plant, toBuildIn, rings), supplyWith(plant, soilToBuildIn(soilMore), rings + 1),
+    supplyWith(plant, asFull(soil), rings), supplyWith(plant, asFull(soilLess), rings - 1),
+    ...pieces.map(({ pressure }) => pressure),
   ];
 }
 
@@ -168,8 +172,8 @@ function seenBy(plant, { map, place, soil, soilMore, soilLess }) {
 function decide(plant, around, pricesWith, dt) {
   const { prices, usual } = plant;
   const options = findOptions(plant, around, prices, pricesWith);
-  const inWet = { ...around, soil: { ...around.soil, wetness: 1 } };
-  const isUsual = usual === prices && atBase(around.soil.wetness) === atBase(1);
+  const inWet = { ...around, soil: asFull(around.soil) };
+  const isUsual = usual === prices && atBase(soilToBuildIn(around.soil).wetness) === atBase(1);
   const prospects = isUsual ? options : [...options, ...findOptions(plant, inWet, usual)];
   const branch = dropWorst(plant, around, prospects, prices);
   const loss = branch.hasLost ? branch : dropRing(plant, around);

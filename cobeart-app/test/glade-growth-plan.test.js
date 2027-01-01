@@ -10,6 +10,8 @@ const LEAST_LEFT = 0.02 * 10 / 14.352;
 /** s, after which every organ is full grown. */
 const LONG = 100;
 const WET = { wetness: 1, share: 100 };
+/** Share of its wetness at which the ground is judged for what may be built. */
+const DRIED = 0.75;
 
 const near = (actual, expected, label) => {
   const slack = 1e-9 * Math.max(1, Math.abs(expected));
@@ -363,14 +365,14 @@ test('what an option builds leaves all that was served with water, also once eve
 test('the ring is worth the water it adds', async () => {
   const lib = await load();
   for (const { species, plant, around, prices, label } of randomPlants(lib, 10)) {
-    around.soilMore = { wetness: 0.3, share: 90 };
+    Object.assign(around, { soil: { wetness: 0.4, share: 80 }, soilMore: { wetness: 0.3, share: 90 } });
     const { piece, action, cost, left, ratio, net, direction } = lib.findOptions(plant, around, prices).at(-1);
     assert.deepEqual([piece, action, direction], [null, 'ring', null]);
     const { root } = species;
     near(cost, root.cost * (plant.rings + 1) ** root.cost_power, label);
     near(left, cost - plant.ringPaid, label);
-    const more = lib.supplyWith(plant, around.soilMore, plant.rings + 1) -
-      lib.supplyWith(plant, around.soil, plant.rings);
+    const more = lib.supplyWith(plant, { wetness: 0.3 * DRIED, share: 90 }, plant.rings + 1) -
+      lib.supplyWith(plant, { wetness: 0.4 * DRIED, share: 80 }, plant.rings);
     const worth = (prices.water.value * (more - root.water) / prices.water.rate -
       prices.energy.value * root.upkeep / prices.energy.rate) * later(prices.water.rate, 1);
     near(ratio, worth / (Math.max(LEAST_LEFT, left) * prices.energy.value), label);
@@ -403,7 +405,7 @@ test('a plan keeps more pressure in hand than a build', async () => {
   const { leaf, root, stem } = species;
   const use = leaf.water * leaf.size;
   const rings = 2;
-  /** Pressure of the ground that leaves `rest` at the end of a stem of `count` pieces with a leaf on its tip alone. */
+  /** Pressure of dried ground that leaves `rest` at the end of a stem of `count` pieces with a leaf on its tip alone. */
   const groundFor = (count, rest) => {
     const length = stem.length_m;
     let loss = (root.water * rings + use + stem.water * length * count) / (root.conductance * rings);
@@ -411,7 +413,7 @@ test('a plan keeps more pressure in hand than a build', async () => {
     return rest + loss;
   };
   const optionsAt = (pressure, count) => {
-    const soil = { wetness: 0.4 * pressure, share: 100 };
+    const soil = { wetness: 0.4 * pressure / DRIED, share: 100 };
     const { plant, around } = plantOf(lib, straightStem(lib, species, count), { rings, soil });
     return lib.findOptions(plant, around, CHEAP);
   };
@@ -433,7 +435,8 @@ test('a piece without water gets a leaf only if its pressure holds once all leav
     const all = prepare(lib, plant, around).drunk;
     // Enough for all but the bare top.
     const share = all - 0.5 * stem.water * stem.length_m;
-    const soilWith = (pressure) => ({ wetness: 0.4 * pressure, share });
+    /** Ground that gives this pressure once dried. */
+    const soilWith = (pressure) => ({ wetness: 0.4 * pressure / DRIED, share });
     around.soil = soilWith(1);
     prepare(lib, plant, around);
     const fall = 1 - lib.pressuresAtFullNeed(plant, around.soil).get(top) + leaf.water * leaf.size * top.resistance;

@@ -2,7 +2,7 @@
 // no longer pay. A share of what they cost comes back into the store. Also when a plant is dead. The functions change
 // the plant and the light map in place. Pure module.
 
-import { storeOf, supplyWith } from './network.mjs';
+import { asFull, storeOf, supplyWith } from './network.mjs';
 import { leaveOrgan, takenByGrown } from './shade.mjs';
 import { allows } from './species.mjs';
 import { isTip, mayBranch, organsOf, pieceFrom, removeBranch, removeOrgan } from './tree.mjs';
@@ -173,10 +173,12 @@ export function dropWorst(plant, around, options, prices) {
 }
 
 /**
- * Drops the outer ring if the water it brings is worth less than its upkeep and own water at the usual prices (GR16).
+ * Drops the outer ring if the water it brings is worth less than its upkeep and own water at the usual prices (GR16),
+ * as if the ground were full: near the least pressure no ring brings anything, and a short want would cost a healthy
+ * one.
  * What would come back does not count: then a ring that is paid for in part could be worth finishing and worth
- * dropping at the same prices. Roots that are not served get no water with either number of rings, which says nothing
- * of what a ring brings: then withering decides.
+ * dropping at the same prices. Where the share of the ground is less than the roots themselves take, it is all that any
+ * number of rings would bring, which says nothing of what a ring is worth: then withering decides.
  * @param {Plant} plant as serveWater left it, with nothing lost since then
  * @param {Pick<Around, 'soil' | 'soilLess'>} around
  * @returns {Loss}
@@ -184,7 +186,8 @@ export function dropWorst(plant, around, options, prices) {
 export function dropRing(plant, { soil, soilLess }) {
   const { species, rings, usual } = plant;
   const isKept = rings < 2 || !plant.pieces[0].isServed ||
-    ringWorth(species, usual, supplyWith(plant, soil, rings) - supplyWith(plant, soilLess, rings - 1), 0) >= 0;
+    ringWorth(species, usual,
+      supplyWith(plant, asFull(soil), rings) - supplyWith(plant, asFull(soilLess), rings - 1), 0) >= 0;
   return isKept ? { hasLost: false, returned: 0 } : { hasLost: true, returned: loseRing(plant) };
 }
 

@@ -10,6 +10,7 @@ import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } fr
 
 /** @typedef {import('./tree.mjs').Direction} Direction */
 /** @typedef {import('./tree.mjs').Around} Around */
+/** @typedef {import('./tree.mjs').Soil} Soil */
 /** @typedef {import('./worth.mjs').Prices} Prices */
 /** @typedef {(more: number) => Prices} PricesWith what they become once the plant wants `more` water per s than now */
 
@@ -63,6 +64,12 @@ const MOST_AHEAD = 5;
  */
 const BUILD_MARGIN = 0.02;
 const PLAN_MARGIN = 0.05;
+/**
+ * Share of its wetness at which the ground is judged for what may be built. What is built drinks and dries the ground a
+ * little, which the plant cannot foresee: judged by the ground as it is, a new leaf would wither in poor ground, the
+ * ground would fill again, and the plant would build the same leaf for ever. Full ground still gives its full pressure.
+ */
+const DRIED_BY_BUILDING = 0.75;
 /** Energy below which what is left to pay counts as this much, or the return of a nearly paid step would be endless. */
 const LEAST_LEFT = 0.02 * 10 / 14.352;
 
@@ -72,6 +79,9 @@ const waterOf = ({ leaf, flower }, kind) => (kind === 'leaf' ? leaf.water * leaf
 
 const returnOf = (worth, left, { energy }) =>
   ({ ratio: worth / (Math.max(LEAST_LEFT, left) * energy.value), net: worth - left * energy.value });
+
+/** @param {Soil} soil as it is @returns {Soil} the one by which findOptions judges what may be built */
+export const soilToBuildIn = (soil) => ({ ...soil, wetness: DRIED_BY_BUILDING * soil.wetness });
 
 /**
  * How much more may be drawn at each piece, so that every piece served now keeps `margin` above the least pressure. A
@@ -230,7 +240,8 @@ function ringOption({ plant, around: { soil, soilMore }, prices }) {
   const { species, rings, ringPaid } = plant;
   const cost = ringCost(species, rings + 1);
   const left = cost - ringPaid;
-  const moreWater = supplyWith(plant, soilMore, rings + 1) - supplyWith(plant, soil, rings);
+  const moreWater = supplyWith(plant, soilToBuildIn(soilMore), rings + 1) -
+    supplyWith(plant, soilToBuildIn(soil), rings);
   const worth = ringWorth(species, prices, moreWater, species.pace.ring_s);
   return { piece: null, action: 'ring', cost, left, ...returnOf(worth, left, prices), direction: null };
 }
@@ -262,7 +273,7 @@ export function findOptions(plant, around, prices, pricesWith = () => prices) {
   const leafArea = species.leaf.size * pieces.filter(({ leaf }) => leaf !== null).length;
   const flowers = countFlowers(plant);
   const need = seedNeed(species, leafArea, flowers);
-  const pressures = pressuresAtFullNeed(plant, around.soil);
+  const pressures = pressuresAtFullNeed(plant, soilToBuildIn(around.soil));
   const judging = {
     plant, around, prices, pricesWith, need, pressures,
     spareToBuild: spareDraws(plant, pressures, BUILD_MARGIN), spareToPlan: spareDraws(plant, pressures, PLAN_MARGIN),

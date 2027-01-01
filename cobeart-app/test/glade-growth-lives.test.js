@@ -12,6 +12,9 @@ const COUNT = 40;
 const SETTLED_S = 180;
 const RICH = { rain: 0.2, full: 0.12 };
 
+/** Rain per cell and s that leaves a lone plant short of water. */
+const POOR = [0.005, 0.01];
+
 /** The 40 lives per species that the first tests look at, lived once. */
 const lives = load().then((lib) => lib.SPECIES.map((species) => ({
   name: species.name, all: upTo(COUNT).map((seed) => lib.liveAlone(species, seed, [60, 240])),
@@ -77,6 +80,41 @@ test('in wet ground hardly any organ withers', async () => {
       return gone;
     });
     assert.ok(withered.length <= MOST_WITHERED[species.name], `${species.name}: ${withered.join(', ')}`);
+  }
+});
+
+// What is built dries the ground a little. Judged without that, a leaf withers in poor ground soon after it was built,
+// the ground fills again, and the plant builds it anew for ever.
+test('in poor ground nobody builds and loses the same leaf for ever', async () => {
+  const lib = await load();
+  for (const species of lib.SPECIES) {
+    for (const rain of POOR) {
+      for (const seed of [4, 8, 9, 11, 13]) {
+        const { hasDied, lastChange } = lib.liveAlone(species, seed, [SETTLED_S, 220], { rain });
+        const label = `${species.name} ${seed} at rain ${rain}`;
+        assert.ok(!hasDied, `${label} died`);
+        assert.ok(lastChange < SETTLED_S, `${label} changed at ${lastChange} s`);
+      }
+    }
+  }
+});
+
+test('a drought of 4 s costs no healthy ring in poor ground', async () => {
+  const lib = await load();
+  for (const species of lib.SPECIES) {
+    for (const seed of [7, 8, 11]) {
+      const lab = lib.createLab({ rain: 0.01 });
+      const { plant } = lib.addPlant(lab, species, seed, 50, 50);
+      lib.runUntil(lab, 60);
+      lab.rain = 0;
+      let { rings, rootHealth } = plant;
+      lib.runUntil(lab, 64, ({ time, grown }) => {
+        assert.ok(grown.length === 1, `${species.name} ${seed} died at ${time} s`);
+        assert.ok(plant.rings >= rings || rootHealth < 0.5,
+          `${species.name} ${seed} dropped a ring of health ${rootHealth} at ${time} s`);
+        ({ rings, rootHealth } = plant);
+      });
+    }
   }
 });
 

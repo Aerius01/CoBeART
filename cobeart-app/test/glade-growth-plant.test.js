@@ -263,20 +263,24 @@ test('dry ground does not cost a bare piece either once the averaged prices have
     // Nothing is finished within a turn, and there is so much energy and so strong a root that only the share of the
     // ground limits the plant: then its prices stay the same while the ground gets drier.
     const slow = lib.changeSpecies(species, { pace: { build_s: 2 }, root: { conductance: 10 } });
-    for (let seed = 1; seed <= 40; seed++) {
-      const { plant, turnIn } = grownAlone(lib, species, seed, 4 + seed / 10);
-      Object.assign(plant, { species: slow, rings: 1, energy: 1e6 });
-      const share = 2.5 * turnIn(WET).drunk;
-      turnIn({ wetness: 1, share });
-      plant.usual = plant.prices;
-      const pieces = [...plant.pieces];
-      turnIn({ wetness: 0.16, share });
-      if (!pieces.some(isBareTip) || plant.usual !== plant.prices) continue;
-      arrived++;
-      assert.ok(pieces.every((piece) => plant.pieces.includes(piece)), `${species.name} ${seed} dropped a piece`);
+    // Ground that gives no full pressure, and ground that would not if it were a little drier.
+    for (const wetness of [0.16, 0.41]) {
+      for (let seed = 1; seed <= 40; seed++) {
+        const { plant, turnIn } = grownAlone(lib, species, seed, 4 + seed / 10);
+        Object.assign(plant, { species: slow, rings: 1, energy: 1e6 });
+        const share = 2.5 * turnIn(WET).drunk;
+        turnIn({ wetness: 1, share });
+        plant.usual = plant.prices;
+        const pieces = [...plant.pieces];
+        turnIn({ wetness, share });
+        if (!pieces.some(isBareTip) || plant.usual !== plant.prices) continue;
+        arrived++;
+        assert.ok(pieces.every((piece) => plant.pieces.includes(piece)),
+          `${species.name} ${seed} dropped a piece at wetness ${wetness}`);
+      }
     }
   }
-  assert.ok(arrived >= 4, `the prices of only ${arrived} plants with a bare tip arrived`);
+  assert.ok(arrived >= 8, `the prices of only ${arrived} plants with a bare tip arrived`);
 });
 
 test('a bare piece stays while something pays on it now, though not at the usual prices', async () => {
@@ -477,7 +481,7 @@ test('a resting plant decides again as soon as anything a plan could see has cha
       assert.ok(!rests(changes()), `the ${species.name} rests although ${label}`);
     };
     wakes('a ring more would bring less', () => ({ soilMore: { wetness: 1, share: 0 } }));
-    wakes('a ring less would cost nothing', () => ({ soilLess: { wetness: 0.3, share: 1 } }));
+    wakes('a ring less would bring less', () => ({ soilLess: { wetness: 1, share: 0 } }));
     wakes('the ground is drier', () => ({ soil: { wetness: 0.39, share: 1 } }));
     wakes('the light falls differently', () => { lab.map.extinction *= 1.01; return {}; });
     // Too far away to shade any of its leaves now.
@@ -502,7 +506,7 @@ test('a resting plant also decides again when a change leaves its supply and its
       assert.ok(rests(around), `the ${species.name} does not stay at rest`);
       const shownBy = () => [plant.prices, plant.usual, lib.supplyWith(plant, around.soil, plant.rings)];
       const before = structuredClone(shownBy());
-      const changed = change(around);
+      const changed = change(around, plant);
       assert.ok(!rests(changed), `the ${species.name} rests although ${label}`);
       assert.deepEqual([plant.prices, plant.usual, lib.supplyWith(plant, changed.soil, plant.rings)], before, label);
     };
@@ -510,6 +514,11 @@ test('a resting plant also decides again when a change leaves its supply and its
     const share = 1.05 * drunk;
     wakes('pressure falls', species, { wetness: 1, share },
       (around) => ({ ...around, soil: { wetness: 0.39, share } }));
+    wakes('pressure would fall if the ground dried a little', species, { wetness: 1, share },
+      (around) => ({ ...around, soil: { wetness: 0.5, share } }));
+    wakes('its rings would bring less in full ground', species, { wetness: 0.3, share: 1 }, (around, plant) => ({
+      ...around, soil: { wetness: 0.3, share: 1.2 * lib.supplyWith(plant, around.soil, plant.rings) },
+    }));
     // With so much energy its price stays the same, whatever the light.
     const rich = lib.changeSpecies(species, { leaf: { income: 50 * species.leaf.income } });
     wakes('the light falls differently', rich, WET, (around) => {

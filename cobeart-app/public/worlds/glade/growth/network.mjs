@@ -47,6 +47,9 @@ const FULL_CHARGE_STORE = 0.25;
  */
 export const atBase = (wetness) => Math.min(1, wetness / FULL_WETNESS);
 
+/** @param {Soil} soil @returns {Soil} the same as if it were full, with the share it gives now */
+export const asFull = (soil) => ({ ...soil, wetness: 1 });
+
 /** `rootUse` is the water the roots themselves take. */
 function solveFlows({ pieces, rings, species: { root, stem } }, pressure, rootUse) {
   if (rings === 0) {

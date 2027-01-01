@@ -66,6 +66,7 @@ function loseRing(plant) {
   const cost = ringCost(plant.species, plant.rings) + plant.ringPaid;
   plant.rings--;
   plant.ringPaid = 0;
+  plant.rootHealth = 1;
   return giveBack(plant, cost);
 }
 
@@ -105,10 +106,7 @@ export function wither(plant, around, { areRootsServed, missed }, dt) {
   }
   if (plant.rings > 0) {
     plant.rootHealth = healthAfter(plant.rootHealth, harmTo(areRootsServed, missed, root.wilt_s), dt);
-    if (plant.rootHealth <= 0) {
-      note(loseRing(plant));
-      plant.rootHealth = 1;
-    }
+    if (plant.rootHealth <= 0) note(loseRing(plant));
   }
   return { hasLost, returned };
 }
@@ -177,14 +175,15 @@ export function dropWorst(plant, around, options, prices) {
 /**
  * Drops the outer ring if the water it brings is worth less than its upkeep and own water at the usual prices (GR16).
  * What would come back does not count: then a ring that is paid for in part could be worth finishing and worth
- * dropping at the same prices.
+ * dropping at the same prices. Roots that are not served get no water with either number of rings, which says nothing
+ * of what a ring brings: then withering decides.
  * @param {Plant} plant as serveWater left it, with nothing lost since then
  * @param {Pick<Around, 'soil' | 'soilLess'>} around
  * @returns {Loss}
  */
 export function dropRing(plant, { soil, soilLess }) {
   const { species, rings, usual } = plant;
-  const isKept = rings < 2 ||
+  const isKept = rings < 2 || !plant.pieces[0].isServed ||
     ringWorth(species, usual, supplyWith(plant, soil, rings) - supplyWith(plant, soilLess, rings - 1), 0) >= 0;
   return isKept ? { hasLost: false, returned: 0 } : { hasLost: true, returned: loseRing(plant) };
 }
@@ -196,9 +195,7 @@ function leafOnNewPieces(species, from, action, most) {
   let left = species.leaf.cost * species.leaf.size - from.paid[action];
   let piece = pieceFrom(species, from, ANY_DIRECTION, action, 0);
   while (left <= most) {
-    // The first piece of a branch is allowed by the rule for branches.
-    const isBud = action === 'branch' && piece.place === 1;
-    if (!isBud && !allows(species, 'stem', piece.order, piece.place)) return Infinity;
+    if (!allows(species, 'stem', piece.order, piece.place)) return Infinity;
     left += species.stem.cost * piece.length_m;
     if (allows(species, 'leaf', piece.order, piece.place)) return left;
     piece = pieceFrom(species, piece, ANY_DIRECTION, 'stem', 0);

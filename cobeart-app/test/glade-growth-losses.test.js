@@ -553,6 +553,44 @@ test('a ring goes when a smaller root gets the same water and stays when it pays
   assert.equal(lib.dropRing(free, { soil: wet, soilLess: wet }).hasLost, true, 'water that is worth nothing');
 });
 
+test('no ring is dropped for want of water while the roots are not served; withering takes it', async () => {
+  const lib = await load();
+  const { root } = lib.STOCK;
+  // Dry ground, and ground that holds less than the roots themselves take.
+  for (const soil of [{ wetness: 0, share: 100 }, { wetness: 1, share: root.water }]) {
+    const around = createAround(lib);
+    const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), around, { rings: 3 });
+    assert.equal(serveAll(lib, plant, soil).areRootsServed, false);
+    assert.deepEqual(lib.dropRing(plant, { soil, soilLess: soil }), { hasLost: false, returned: 0 });
+    assert.equal(plant.rings, 3);
+    assert.equal(lib.wither(plant, around, { areRootsServed: false, missed: 0 }, root.wilt_s).hasLost, true);
+    assert.equal(plant.rings, 2);
+  }
+});
+
+test('the harm of a dropped ring goes with it', async () => {
+  const lib = await load();
+  const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), createAround(lib),
+    { rings: 3, rootHealth: 0.5, usual: pricesAt(lib.STOCK, 1, 0) });
+  const wet = { wetness: 1, share: 100 };
+  serveAll(lib, plant, wet);
+  assert.equal(lib.dropRing(plant, { soil: wet, soilLess: wet }).hasLost, true);
+  assert.equal(plant.rootHealth, 1);
+});
+
+test('a ring is judged at the usual prices, not at those of the moment', async () => {
+  const lib = await load();
+  const worthless = pricesAt(lib.STOCK, 1, 0);
+  const dear = pricesAt(lib.STOCK, 0.3, 1);
+  const wet = { wetness: 1, share: 100 };
+  for (const [usual, prices, isLost] of [[dear, worthless, false], [worthless, dear, true]]) {
+    const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), createAround(lib),
+      { usual, prices });
+    serveAll(lib, plant, wet);
+    assert.equal(lib.dropRing(plant, { soil: wet, soilLess: wet }).hasLost, isLost);
+  }
+});
+
 test('building a ring and dropping it never both pay at equal prices', async () => {
   const lib = await load();
   const chance = chanceFrom(lib, 5);
@@ -649,6 +687,8 @@ test('the rules decide where a bare plant could get a leaf', async () => {
   assert.equal(isDeadWith(under({ leaf: { main: null, side: null } }), 3, 1000), true, 'nowhere');
   const endsBelow = under({ leaf: { main: { from: 3 } }, stem: { main: { from: 1, to: 2 } }, branch: { main: null } });
   assert.equal(isDeadWith(endsBelow, 2, 1000), true, 'the stem ends below it');
+  const lateSides = under({ leaf: { main: null }, stem: { side: { from: 2 } } });
+  assert.equal(isDeadWith(lateSides, 3, 1000), true, 'no branch may begin');
 });
 
 test('a dead plant leaves the light map and has no rings', async () => {

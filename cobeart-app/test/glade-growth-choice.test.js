@@ -1,32 +1,12 @@
 // How plants choose among what pays, pay for it and build it, by single turns and over whole lives.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadGrowth, optionsIn, handTree, chanceFrom } = require('./helpers/glade-growth-plants');
+const {
+  loadGrowth, near, createAround, optionsIn, handTree, chanceFrom,
+} = require('./helpers/glade-growth-plants');
 
-const GLADE = '../public/worlds/glade';
-const ARENA = { x: [-250, 250], y: [-250, 250] };
 const TURN_S = 1 / 6;
-const WET = { wetness: 1, share: 100 };
 const CHEAP = { energy: { value: 0.5, rate: 0.2 }, water: { value: 2, rate: 0.2 } };
-
-const near = (actual, expected, label, slack = 1e-9) =>
-  assert.ok(Math.abs(actual - expected) <= slack, `${label}: ${actual} is not ${expected}`);
-
-async function load() {
-  const [growth, ...modules] = await Promise.all([loadGrowth(),
-    ...['growth/shade', 'growth/network', 'growth/worth', 'growth/outlook', 'growth/plan', 'growth/choice',
-      'engine/light']
-      .map((file) => import(`${GLADE}/${file}.mjs`))]);
-  return Object.assign({}, growth, ...modules);
-}
-
-function createAround(lib, time = 0) {
-  const map = lib.createLightMap(ARENA, 1);
-  return {
-    map, own: lib.createOwnIndex(map), place: { x: 2, y: 5, rotation: 1, mmPerModelMetre: 1000 }, time,
-    soil: WET, soilMore: WET, soilLess: WET,
-  };
-}
 
 function plantOf(lib, tree, around, { rings = 2, energy = 1 } = {}) {
   const plant = Object.assign(tree, { rings, energy, ringPaid: 0, shade: lib.createShade() });
@@ -52,7 +32,7 @@ const paidOf = ({ pieces, ringPaid }) =>
   pieces.reduce((sum, { paid }) => sum + Object.values(paid).reduce((a, b) => a + b, 0), ringPaid);
 
 test('options are drawn by their weights', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const chance = chanceFrom(lib, 5);
   const count = 100000;
   for (const ratios of [[2, 3, 5], [1.01, 1.5, 1.5, 1.2], [1.0001, 40], [7]]) {
@@ -75,7 +55,7 @@ test('options are drawn by their weights', async () => {
 });
 
 test('at the strictest choice the best wins without chance, also against a near tie', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const noChance = () => assert.fail('asked for chance');
   const paying = [2, 2 + 1e-12, 2 - 1e-12, 1.5].map((ratio) => optionWith(ratio));
   for (let turn = 0; turn < 4; turn++) {
@@ -91,7 +71,7 @@ test('at the strictest choice the best wins without chance, also against a near 
 const stateOf = (plant) => structuredClone({ ...plant, species: null });
 
 test('where nothing pays, or nothing is held, nothing changes', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const around = createAround(lib);
     const plant = plantOf(lib, handTree(lib, species, [{ leaf: true }, {}]), around);
@@ -110,7 +90,7 @@ test('where nothing pays, or nothing is held, nothing changes', async () => {
 });
 
 test('a bare plant pays for the nearest leaf alone, or else for the nearest stem piece or branch', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const around = createAround(lib);
     const spread = (axis, energy) => {
@@ -149,7 +129,7 @@ test('a bare plant pays for the nearest leaf alone, or else for the nearest stem
 });
 
 test('a plant with a leaf pays first for what its weights draw', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const around = createAround(lib);
     const plant = plantOf(lib, handTree(lib, species, [{ leaf: true }, {}, {}]), around);
@@ -172,7 +152,7 @@ test('a plant with a leaf pays first for what its weights draw', async () => {
 });
 
 test('a leaf takes its time to be paid, in full and with nothing left over', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     for (const dt of [TURN_S, 0.033, 0.0137, 1]) {
       const around = createAround(lib);
@@ -197,7 +177,7 @@ test('a leaf takes its time to be paid, in full and with nothing left over', asy
 });
 
 test('a cost that no store can pay at once is paid as income comes', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const around = createAround(lib);
   const plant = plantOf(lib, handTree(lib, lib.STOCK, [{ leaf: true }, {}]), around, { energy: 0 });
   let turns = 0;
@@ -213,7 +193,7 @@ test('a cost that no store can pay at once is paid as income comes', async () =>
 });
 
 test('the first payment closes the other organ of the piece and settles a direction', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const species = lib.changeSpecies(lib.STOCK,
     { rules: { flower: { main: { from: 2 }, side: null } }, mind: { choice: 0 } });
   const first = { leaf: 0, flower: 0 };
@@ -239,7 +219,7 @@ test('the first payment closes the other organ of the piece and settles a direct
 });
 
 test('a stem piece that is lost grows again in a new direction', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const around = createAround(lib);
   const plant = plantOf(lib, handTree(lib, lib.STOCK, [{ leaf: true }, {}]), around, { energy: 50 });
   const tip = plant.pieces[2];
@@ -255,7 +235,7 @@ test('a stem piece that is lost grows again in a new direction', async () => {
 
 /** A map with the plant's organs alone, entered at their present size. */
 function filledAnew(lib, plant, around) {
-  const fresh = { ...around, ...createAround(lib, around.time) };
+  const fresh = { ...around, ...createAround(lib, { time: around.time }) };
   const copy = { ...plant, shade: lib.createShade() };
   const slots = lib.organsOf(plant).map((organ) => [organ, organ.slot]);
   for (const [organ] of slots) {
@@ -285,7 +265,7 @@ function liveTurn(lib, plant, around, prices) {
 }
 
 test('over 100 lives what is built is what was planned and paid, and the books hold', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const built = { leaf: 0, flower: 0, stem: 0, branch: 0, ring: 0 };
   for (let life = 0; life < 100; life++) {
     const species = lib.SPECIES[life % 2];

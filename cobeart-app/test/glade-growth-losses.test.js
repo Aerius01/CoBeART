@@ -2,32 +2,19 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  loadGrowth, optionsIn, handTree, straightStem, randomTree, chanceFrom,
+  loadGrowth, near, createAround, optionsIn, handTree, straightStem, randomTree, chanceFrom,
 } = require('./helpers/glade-growth-plants');
 
-const GLADE = '../public/worlds/glade';
-const ARENA = { x: [-250, 250], y: [-250, 250] };
 const PLACE = { x: 3, y: -4, rotation: 0.4, mmPerModelMetre: 1000 };
 /** Long after every organ has its full size. */
 const LATE = 1000;
 const TURNS = [1 / 6, 1 / 60];
 const WELL = { areRootsServed: true, missed: 0 };
 
-const near = (actual, expected, label, slack = 1e-9) =>
-  assert.ok(Math.abs(actual - expected) <= slack, `${label}: ${actual} is not ${expected}`);
 const sum = (list, of) => list.reduce((total, each) => total + of(each), 0);
 
-async function load() {
-  const files = ['growth/shade', 'growth/network', 'growth/worth', 'growth/outlook', 'growth/plan', 'growth/losses',
-    'engine/light'];
-  const modules = await Promise.all(files.map((file) => import(`${GLADE}/${file}.mjs`)));
-  return Object.assign({}, await loadGrowth(), ...modules);
-}
-
-const createAround = (lib, time = LATE, extinction = 1) => {
-  const map = lib.createLightMap(ARENA, extinction);
-  return { map, own: lib.createOwnIndex(map), place: PLACE, time };
-};
+/** An Around in which every organ born at 0 has its full size. */
+const lateAround = (lib, options) => createAround(lib, { time: LATE, place: PLACE, ...options });
 
 const pricesAt = (species, energy, water, rate = 0.18) =>
   ({ energy: { value: energy, rate }, water: { value: water * species.leaf.income / species.leaf.water, rate } });
@@ -65,7 +52,7 @@ const hasOrgan = (organ) => organ.piece[organ.kind] === organ;
 
 /** A map with the present organs of the plant only. */
 function assertMapOf(lib, plant, around, label) {
-  const fresh = createAround(lib, around.time, around.map.extinction);
+  const fresh = lateAround(lib, { time: around.time, extinction: around.map.extinction });
   const twin = { species: plant.species, pieces: plant.pieces, shade: lib.createShade() };
   const organs = lib.organsOf(plant);
   const slots = organs.map(({ slot }) => slot);
@@ -111,14 +98,14 @@ const randomOptions = ({ pieces }, chance) => pieces.filter(() => chance() < 0.3
 // Withering
 
 test('organs wither in the stated times at long and short turns, and water and energy add up', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const { wilt_water_s: water, wilt_energy_s: energy } = species.pace;
     for (const dt of TURNS) {
       for (const [isServed, missed, time] of [
         [false, 0, water], [true, 1, energy], [true, 0.5, 2 * energy], [false, 1, 1 / (1 / water + 1 / energy)],
       ]) {
-        const around = createAround(lib);
+        const around = lateAround(lib);
         const plant = plantOf(lib, straightStem(lib, species, 2, { leaves: [1], flowers: [2] }), around);
         const organs = lib.organsOf(plant);
         setServed(lib, plant, isServed, missed);
@@ -137,11 +124,11 @@ test('organs wither in the stated times at long and short turns, and water and e
 });
 
 test('a bare stem withers from its tip down, each piece in its time, by water or energy', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const { wilt_water_s: water, wilt_energy_s: energy } = lib.STOCK.pace;
   for (const dt of TURNS) {
     for (const [isServed, missed, time] of [[false, 0, water], [true, 1, energy]]) {
-      const around = createAround(lib);
+      const around = lateAround(lib);
       const plant = plantOf(lib, straightStem(lib, lib.STOCK, 3), around, { rings: 0 });
       setServed(lib, plant, isServed);
       const stem = plant.pieces.slice(1);
@@ -161,11 +148,11 @@ test('a bare stem withers from its tip down, each piece in its time, by water or
 });
 
 test('the roots lose their rings one by one, down to none', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const { root: { wilt_s: water }, pace: { wilt_energy_s: energy } } = lib.STOCK;
   for (const dt of TURNS) {
     for (const [areRootsServed, missed, time] of [[false, 0, water], [true, 1, energy]]) {
-      const around = createAround(lib);
+      const around = lateAround(lib);
       const plant = plantOf(lib, straightStem(lib, lib.STOCK, 0), around, { rings: 3 });
       const losses = [];
       for (let turn = 1; turn * dt < 4 * time; turn++) {
@@ -185,9 +172,9 @@ test('the roots lose their rings one by one, down to none', async () => {
 });
 
 test('what is served again recovers by 0.1 per s up to 1, and a served plant loses nothing', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const dt of TURNS) {
-    const around = createAround(lib);
+    const around = lateAround(lib);
     const plant = plantOf(lib, straightStem(lib, lib.GRASS, 3, { leaves: [1, 2] }), around);
     const all = [...lib.organsOf(plant), plant.pieces[3]];
     setServed(lib, plant, false);
@@ -210,9 +197,9 @@ test('what is served again recovers by 0.1 per s up to 1, and a served plant los
 });
 
 test('a drought takes the organs first and then the pieces from the tips down', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (let seed = 1; seed <= 10; seed++) {
-    const around = createAround(lib);
+    const around = lateAround(lib);
     const plant = plantOf(lib, randomTree(lib, lib.SPECIES[seed % 2], seed), around);
     for (let turn = 0; plant.pieces.length > 1; turn++) {
       assert.ok(turn < 10_000, 'it goes on for ever');
@@ -233,7 +220,7 @@ test('a drought takes the organs first and then the pieces from the tips down', 
 // Books
 
 test('the store gains the stated share of what was lost, as far as there is room, and the map follows', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const seen = { full: 0, part: 0, whole: 0, over: 0 };
   const lost = {};
   for (let seed = 1; seed <= 120; seed++) {
@@ -257,7 +244,7 @@ test('the store gains the stated share of what was lost, as far as there is room
       },
     };
     for (const [name, act] of Object.entries(acts)) {
-      const around = createAround(lib);
+      const around = lateAround(lib);
       const plant = randomPlant(lib, species, seed, around, chance);
       const before = { energy: plant.energy, invested: investedIn(lib, plant) };
       const { hasLost, returned } = act(plant, around);
@@ -279,9 +266,9 @@ test('the store gains the stated share of what was lost, as far as there is room
 });
 
 test('books hold too when many things wither in one turn', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (let seed = 1; seed <= 20; seed++) {
-    const around = createAround(lib);
+    const around = lateAround(lib);
     const plant = randomPlant(lib, lib.SPECIES[seed % 2], seed, around, chanceFrom(lib, seed));
     const { energy } = plant;
     const invested = investedIn(lib, plant);
@@ -297,7 +284,7 @@ test('books hold too when many things wither in one turn', async () => {
 // Dropping on purpose: one case for each rule
 
 /** A plant by hand that decides at `prices`, and at `usual` if given. */
-function decides(lib, species, axis, { usual = cheap(species), ...state } = {}, around = createAround(lib)) {
+function decides(lib, species, axis, { usual = cheap(species), ...state } = {}, around = lateAround(lib)) {
   const plant = plantOf(lib, handTree(lib, species, axis), around, { usual, ...state });
   const drop = (options = [], prices = usual) => {
     lib.readLight(plant, around);
@@ -309,7 +296,7 @@ function decides(lib, species, axis, { usual = cheap(species), ...state } = {}, 
 const LEAF = { leaf: true };
 
 test('a side branch of negative worth does not count against its parent', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   // The leaf carries its own stem with little to spare; the bare branch costs far more than that.
   const bare = Array.from({ length: 12 }, () => ({ splay: 1 }));
   const { plant, drop } = decides(lib, lib.STOCK, [{ leaf: true, branch: bare }]);
@@ -330,7 +317,7 @@ test('a side branch of negative worth does not count against its parent', async 
 });
 
 test('a side branch that pays keeps the piece that carries it', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const leaf of [true, false]) {
     const { drop } = decides(lib, lib.STOCK, [{ branch: [{ splay: 0.3, leaf }] }]);
     assert.equal(drop(), !leaf);
@@ -338,7 +325,7 @@ test('a side branch that pays keeps the piece that carries it', async () => {
 });
 
 test('a bare stem stays while an option on it pays, and else goes from its tip down, one piece per turn', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const { plant, drop } = decides(lib, species, Array.from({ length: 9 }, () => ({})));
     const stem = [...plant.pieces];
@@ -362,8 +349,8 @@ test('a bare stem stays while an option on it pays, and else goes from its tip d
 });
 
 test('a leaf that still grows is judged full grown', async () => {
-  const lib = await load();
-  const around = createAround(lib, 0.05);
+  const lib = await loadGrowth();
+  const around = lateAround(lib, { time: 0.05 });
   const { plant, drop } = decides(lib, lib.STOCK, [LEAF], {}, around);
   const { leaf } = plant.pieces[1];
   assert.ok(lib.leafWorth(lib.STOCK, plant.usual, leaf.light, 0) < 0, 'by what it catches now it would go');
@@ -371,7 +358,7 @@ test('a leaf that still grows is judged full grown', async () => {
 });
 
 test('what pays at the usual prices or at those of the moment stays; what pays at neither goes', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const axis of [[LEAF], [LEAF, LEAF], [LEAF, LEAF, { flower: true }]]) {
     for (const [usual, now, isLost] of [
       [cheap, dry, false], [dry, cheap, false], [cheap, cheap, false], [dry, dry, true],
@@ -384,9 +371,9 @@ test('what pays at the usual prices or at those of the moment stays; what pays a
 });
 
 test('the light a leaf takes from the plant\'s others counts', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   // Upper leaves right above lower ones, in a light map that shades strongly.
-  const around = createAround(lib, LATE, 6);
+  const around = lateAround(lib, { extinction: 6 });
   const axis = Array.from({ length: 6 }, (_, i) => ({ leaf: true, turn: -i * Math.PI * (3 - Math.sqrt(5)) }));
   const { plant } = decides(lib, lib.STOCK, axis, {}, around);
   const own = (organ, taken) => lib.leafWorth(lib.STOCK, plant.usual, organ.grownLight - taken, 0) -
@@ -405,7 +392,7 @@ test('the light a leaf takes from the plant\'s others counts', async () => {
 });
 
 test('what comes back counts against keeping a thing', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   // At this light the leaf just pays; what its cost would bring back is worth more.
   const { plant, around } = decides(lib, lib.STOCK, [LEAF]);
   const { leaf } = plant.pieces[1];
@@ -430,7 +417,7 @@ test('what comes back counts against keeping a thing', async () => {
 });
 
 test('a flower is judged by the need for it beside the others, built or begun', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const axis = (flowers) => [LEAF, LEAF, LEAF, ...Array.from({ length: 8 }, (_, i) => ({ flower: i < flowers }))];
   const hold = (plant) => plant.pieces.map((piece) => optionOn(piece, 100));
   const keeps = (flowers, begun) => {
@@ -501,12 +488,12 @@ function slowValues(lib, plant, around, options, prices) {
 }
 
 test('on random plants the worst thing is dropped, one per turn, until all that is left pays', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const dropped = { leaf: 0, flower: 0, piece: 0, growing: 0 };
   for (let seed = 1; seed <= 60; seed++) {
     const species = lib.SPECIES[seed % 2];
     const chance = chanceFrom(lib, 1000 + seed);
-    const around = createAround(lib, LATE, 1 + 4 * chance());
+    const around = lateAround(lib, { extinction: 1 + 4 * chance() });
     const plant = randomPlant(lib, species, seed, around, chance);
     plant.usual = randomPrices(species, chance);
     const prices = randomPrices(species, chance);
@@ -541,8 +528,8 @@ test('on random plants the worst thing is dropped, one per turn, until all that 
 const serveAll = (lib, plant, soil) => lib.serveWater(plant, soil, () => 1);
 
 test('a ring goes when a smaller root gets the same water and stays when it pays; the last never goes', async () => {
-  const lib = await load();
-  const around = createAround(lib);
+  const lib = await loadGrowth();
+  const around = lateAround(lib);
   const wet = { wetness: 1, share: 100 };
   const axis = () => straightStem(lib, lib.STOCK, 4, { leaves: [1, 2, 3, 4] });
   const scarceWater = pricesAt(lib.STOCK, 0.3, 1);
@@ -560,7 +547,7 @@ test('a ring goes when a smaller root gets the same water and stays when it pays
   limited.usual = pricesAt(lib.STOCK, 1, 0);
   assert.equal(dropRingIn(lib, limited, wet).hasLost, false);
 
-  const free = plantOf(lib, axis(), createAround(lib), { rings: 4, usual: scarceWater });
+  const free = plantOf(lib, axis(), lateAround(lib), { rings: 4, usual: scarceWater });
   serveAll(lib, free, wet);
   assert.equal(dropRingIn(lib, free, wet).hasLost, false);
   free.usual = pricesAt(lib.STOCK, 1, 0);
@@ -568,11 +555,11 @@ test('a ring goes when a smaller root gets the same water and stays when it pays
 });
 
 test('no ring is dropped for want of water while the roots are not served; withering takes it', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const { root } = lib.STOCK;
   // Dry ground, and ground that holds less than the roots themselves take.
   for (const soil of [{ wetness: 0, share: 100 }, { wetness: 1, share: root.water }]) {
-    const around = createAround(lib);
+    const around = lateAround(lib);
     const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), around, { rings: 3 });
     serveAll(lib, plant, soil);
     assert.equal(plant.pieces[0].isServed, false);
@@ -584,8 +571,8 @@ test('no ring is dropped for want of water while the roots are not served; withe
 });
 
 test('the harm of a dropped ring goes with it', async () => {
-  const lib = await load();
-  const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), createAround(lib),
+  const lib = await loadGrowth();
+  const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), lateAround(lib),
     { rings: 3, rootHealth: 0.5, usual: pricesAt(lib.STOCK, 1, 0) });
   const wet = { wetness: 1, share: 100 };
   serveAll(lib, plant, wet);
@@ -594,12 +581,12 @@ test('the harm of a dropped ring goes with it', async () => {
 });
 
 test('a ring is judged at the usual prices, not at those of the moment', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const worthless = pricesAt(lib.STOCK, 1, 0);
   const dear = pricesAt(lib.STOCK, 0.3, 1);
   const wet = { wetness: 1, share: 100 };
   for (const [usual, prices, isLost] of [[dear, worthless, false], [worthless, dear, true]]) {
-    const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), createAround(lib),
+    const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), lateAround(lib),
       { usual, prices });
     serveAll(lib, plant, wet);
     assert.equal(dropRingIn(lib, plant, wet).hasLost, isLost);
@@ -607,7 +594,7 @@ test('a ring is judged at the usual prices, not at those of the moment', async (
 });
 
 test('building a ring and dropping it never both pay at equal prices', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const chance = chanceFrom(lib, 5);
   const seen = { build: 0, drop: 0 };
   for (let i = 0; i < 10000; i++) {
@@ -633,7 +620,7 @@ test('building a ring and dropping it never both pay at equal prices', async () 
       return lib.organsOf(plant).map(({ isServed }) => isServed).join();
     };
 
-    const around = createAround(lib);
+    const around = lateAround(lib);
     plant.shade = lib.createShade();
     for (const organ of lib.organsOf(plant)) lib.enterOrgan(plant, around, organ);
     lib.readLight(plant, around);
@@ -663,11 +650,11 @@ test('building a ring and dropping it never both pay at equal prices', async () 
 // Death
 
 test('a bare plant lives while it has a ring and its store covers what is left to pay for a leaf', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const leaf = species.leaf.cost * species.leaf.size;
     const perMetre = species.stem.cost;
-    const bare = (count) => plantOf(lib, straightStem(lib, species, count), createAround(lib));
+    const bare = (count) => plantOf(lib, straightStem(lib, species, count), lateAround(lib));
     const limit = (plant, needed, label) => {
       plant.energy = needed + 1e-9;
       assert.equal(lib.isDead(plant), false, `${species.name}, ${label}: lives`);
@@ -691,19 +678,19 @@ test('a bare plant lives while it has a ring and its store covers what is left t
     Object.assign(rootless, { rings: 0, energy: 100 });
     assert.equal(lib.isDead(rootless), true, 'no ring');
     for (const organ of ['leaf', 'flower']) {
-      const plant = plantOf(lib, handTree(lib, species, [{ [organ]: true }]), createAround(lib), { rings: 0 });
+      const plant = plantOf(lib, handTree(lib, species, [{ [organ]: true }]), lateAround(lib), { rings: 0 });
       assert.equal(lib.isDead(plant), false, `a living ${organ}`);
     }
   }
 });
 
 test('the rules decide where a bare plant could get a leaf', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const under = (rules) => lib.changeSpecies(lib.GRASS, { rules });
   const leaf = lib.GRASS.leaf.cost * lib.GRASS.leaf.size;
   const piece = lib.GRASS.stem.cost * lib.GRASS.stem.length_m;
   const isDeadWith = (species, count, energy) =>
-    lib.isDead(plantOf(lib, straightStem(lib, species, count), createAround(lib), { energy }));
+    lib.isDead(plantOf(lib, straightStem(lib, species, count), lateAround(lib), { energy }));
   const check = (species, count, needed, label) => {
     assert.equal(isDeadWith(species, count, needed + 1e-9), false, label);
     assert.equal(isDeadWith(species, count, needed - 1e-9), true, label);
@@ -719,9 +706,9 @@ test('the rules decide where a bare plant could get a leaf', async () => {
 });
 
 test('a dead plant leaves the light map and has no rings', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (let seed = 1; seed <= 10; seed++) {
-    const around = createAround(lib);
+    const around = lateAround(lib);
     const plant = randomPlant(lib, lib.SPECIES[seed % 2], seed, around, chanceFrom(lib, seed));
     const { energy } = plant;
     lib.die(plant, around);

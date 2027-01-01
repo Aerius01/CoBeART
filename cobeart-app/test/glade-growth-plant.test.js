@@ -1,20 +1,10 @@
 // The turn of a plant of the new growth engine: its books, its rest, and its place among others.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadGrowth, optionsIn, chanceFrom } = require('./helpers/glade-growth-plants');
+const { loadGrowth, near, optionsIn, chanceFrom } = require('./helpers/glade-growth-plants');
 
-const GLADE = '../public/worlds/glade';
 const SETTINGS = 40;
 
-async function load() {
-  const files = ['dev/growth-world', 'growth/plant', 'growth/network', 'growth/shade', 'growth/worth', 'growth/outlook',
-    'growth/plan'];
-  const modules = await Promise.all(files.map((file) => import(`${GLADE}/${file}.mjs`)));
-  return Object.assign({}, await loadGrowth(), ...modules);
-}
-
-const near = (actual, expected, label) =>
-  assert.ok(Math.abs(actual - expected) <= 1e-9, `${label}: ${actual} is not ${expected}`);
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 
 /**
@@ -86,7 +76,7 @@ const isPassedOver = (leaf, leaves) => !leaf.isServed && leaves.some((other) => 
 });
 
 test('the books of energy and water balance after every turn, in 40 random settings with droughts', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const seen = { losses: 0, withered: 0, shortages: 0, seeds: 0, deaths: 0, arrivals: 0 };
   for (let setting = 0; setting < SETTINGS; setting++) {
     const ripe = new Map();
@@ -156,7 +146,7 @@ const stateOf = ({ pieces, rings, ringPaid, rootHealth, energy, seeds, random, p
 ]);
 
 test('plants that rest equal plants that decide on every turn, in 40 random settings with droughts', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   let rested = 0;
   let woken = 0;
   for (let setting = 0; setting < SETTINGS; setting++) {
@@ -198,7 +188,7 @@ function grownAlone(lib, species, seed, time) {
 }
 
 test('a plant that rests equals one that decides in ground that gives less than its full pressure', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const soil = { wetness: 0.3, share: 1 };
   for (const species of lib.SPECIES) {
     const [resting, deciding] = [0, 1].map(() => grownAlone(lib, species, 1, 60));
@@ -218,7 +208,7 @@ const WET = { wetness: 1, share: 1 };
 const DRY = { wetness: 0, share: 0 };
 
 test('a ring that brings no more water is dropped on purpose', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const { plant, turnIn } = grownAlone(lib, species, 1, 60);
     const { drunk } = turnIn(WET);
@@ -235,7 +225,7 @@ test('a ring that brings no more water is dropped on purpose', async () => {
 });
 
 test('no ring is built and dropped for ever where the share of the ground limits the roots', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   // Full ground would let the roots take more than this share, drier ground would not.
   const soil = { wetness: 0.3, share: 0.05 };
   for (const species of lib.SPECIES) {
@@ -254,7 +244,7 @@ test('no ring is built and dropped for ever where the share of the ground limits
 });
 
 test('a moment of want does not make a plant drop a stem that would pay at the usual prices', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const wants = {
     'less water': (drunk) => ({ wetness: 1, share: 0.7 * drunk }),
     'drier ground': () => ({ wetness: 0.2, share: 1 }),
@@ -277,7 +267,7 @@ test('a moment of want does not make a plant drop a stem that would pay at the u
 });
 
 test('dry ground does not cost a bare piece either once the averaged prices have arrived', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   let arrived = 0;
   for (const species of lib.SPECIES) {
     // Nothing is finished within a turn, and there is so much energy and so strong a root that only the share of the
@@ -304,7 +294,7 @@ test('dry ground does not cost a bare piece either once the averaged prices have
 });
 
 test('a bare piece stays while something pays on it now, though not at the usual prices', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   let bare = 0;
   for (const species of lib.SPECIES) {
     for (let seed = 1; seed <= 20; seed++) {
@@ -328,7 +318,7 @@ test('a bare piece stays while something pays on it now, though not at the usual
 });
 
 test('a bare plant whose store covers a leaf gets one in wet ground and lives', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     for (let seed = 1; seed <= 20; seed++) {
       const { plant, aroundIn, turnIn } = grownAlone(lib, species, seed, 20);
@@ -350,7 +340,7 @@ test('a bare plant whose store covers a leaf gets one in wet ground and lives', 
 });
 
 test('a leaf photosynthesises just when its light is worth the water', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const seen = { on: 0, off: 0 };
   for (const species of lib.SPECIES) {
     const { income, water, photo_share: share, size } = species.leaf;
@@ -373,7 +363,7 @@ test('a leaf photosynthesises just when its light is worth the water', async () 
 });
 
 test('flowers without water make no seeds', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const { plant, turnIn } = grownAlone(lib, species, 1, 60);
     plant.energy = 5;
@@ -407,7 +397,7 @@ function servedBy(lib, plant, around, organs, rankOf) {
 }
 
 test('in a shortage a flower ranks by all other flowers, built or begun, and not by itself', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const seen = { refused: 0, begun: 0, byItself: 0, byBuilt: 0 };
   for (const species of lib.SPECIES) {
     for (let seed = 1; seed <= 30; seed++) {
@@ -442,7 +432,7 @@ test('in a shortage a flower ranks by all other flowers, built or begun, and not
 });
 
 test('what plants drink leaves the ground, whoever comes first', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const grow = (order) => {
     const lab = lib.createLab({ rain: 0.006, full: 0.06, extinction: 0 });
     for (const x of order) lib.addPlant(lab, lib.STOCK, 7, x, 50);
@@ -465,7 +455,7 @@ test('what plants drink leaves the ground, whoever comes first', async () => {
 });
 
 test('a seedling has one piece with its leaf in the light map, and a dead plant leaves nothing there', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const lab = lib.createLab({ rain: 0 });
     const { plant } = lib.addPlant(lab, species, 3, 50, 50);
@@ -480,7 +470,7 @@ test('a seedling has one piece with its leaf in the light map, and a dead plant 
 });
 
 test('a resting plant decides again as soon as anything a plan could see has changed', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const soil = { wetness: 1, share: 1 };
   for (const species of lib.SPECIES) {
     const lab = lib.createLab();
@@ -510,7 +500,7 @@ test('a resting plant decides again as soon as anything a plan could see has cha
 });
 
 test('a resting plant also decides again when a change leaves its supply and its prices as they are', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     /** A turn of a settled plant after a change; its prices and supply must not show it. */
     const wakes = (label, kind, soil, change) => {

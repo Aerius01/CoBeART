@@ -2,12 +2,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  loadGrowth, handTree, straightStem, randomStep, randomTree, chanceFrom,
+  loadGrowth, near, handTree, straightStem, randomStep, randomTree, chanceFrom,
 } = require('./helpers/glade-growth-plants');
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
-const near = (actual, expected, label, slack = 1e-12) =>
-  assert.ok(Math.abs(actual - expected) <= slack, `${label}: ${actual} is not ${expected}`);
 
 /** A stem with a leaning branch that carries another, on top of the tuft. */
 const AXIS = [
@@ -52,7 +50,7 @@ test('ends equal a slow walk down to the ground, and places and orders follow th
         sum[1] += length * Math.sin(at.splay) * Math.sin(at.azimuth);
         sum[2] += length * Math.cos(at.splay);
       }
-      sum.forEach((value, i) => near(piece.end[i], value, `${species.name} end ${i}`));
+      sum.forEach((value, i) => near(piece.end[i], value, `${species.name} end ${i}`, 1e-12));
     }
     assert.deepEqual([...new Set(pieces.map(({ order }) => order))], [0, 1, 2]);
     assert.deepEqual(pieces.filter(({ order }) => order === 1).map(({ place }) => place), [1, 2, 3]);
@@ -145,7 +143,7 @@ test('a leaf and a flower shade as the drawn ones of their species', async () =>
   for (const species of [GRASS, STOCK]) {
     const piece = handTree(growth, species, [{ jitter: 0.2, turn: 1 }]).pieces[1];
     const shape = leafShape(species, piece);
-    near(shape.azimuth, 1 + GOLDEN + 0.2, 'azimuth');
+    near(shape.azimuth, 1 + GOLDEN + 0.2, 'azimuth', 1e-12);
     assert.equal(shape.angle_offset, species.leaf.angle_rad);
     assert.equal(shape.sheath_m, 0);
     const area = (leaf, factor) => {
@@ -154,7 +152,7 @@ test('a leaf and a flower shade as the drawn ones of their species', async () =>
       return out.reduce((sum, value, i) => (i % 4 === 3 ? sum + value : sum), 0);
     };
     const size = area(shape, species.leaf.area_factor) / area({ ...shape, scale: 1 }, 1);
-    near(size, species.leaf.size, `${species.name} size`);
+    near(size, species.leaf.size, `${species.name} size`, 1e-12);
     const flower = flowerShape(species, piece);
     assert.deepEqual(flower, {
       size: 1, azimuth: shape.azimuth, splay: species.flower.stalk_splay_rad, turn: shape.azimuth,
@@ -163,7 +161,7 @@ test('a leaf and a flower shade as the drawn ones of their species', async () =>
     const out = new Float64Array(4 * BLADE_POINTS);
     flowerPoints(piece.end, flower, species.flower, species.flower.opening_age, out);
     const disc = out.reduce((sum, value, i) => (i % 4 === 3 ? sum + value : sum), 0);
-    near(disc, Math.PI * species.flower.radius_m ** 2, `${species.name} open disc`);
+    near(disc, Math.PI * species.flower.radius_m ** 2, `${species.name} open disc`, 1e-12);
   }
 });
 

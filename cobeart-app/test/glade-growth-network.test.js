@@ -2,7 +2,7 @@
 
 const { test, before } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadGrowth, straightStem, randomTree, chanceFrom } = require('./helpers/glade-growth-plants.js');
+const { loadGrowth, near, straightStem, randomTree, chanceFrom } = require('./helpers/glade-growth-plants.js');
 
 const LEAST = 0.2;
 const WET = { wetness: 1, share: 1e6 };
@@ -13,8 +13,6 @@ before(async () => {
   net = await import('../public/worlds/glade/growth/network.mjs');
 });
 
-const near = (actual, expected, tolerance, what) =>
-  assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual}, expected ${expected}`);
 const sum = (numbers) => numbers.reduce((a, b) => a + b, 0);
 
 /** Makes a tree a plant, with random light, health and use of light. */
@@ -74,15 +72,15 @@ test('pressure, flow and resistance equal a slow walk to the ground', () => {
     // Any draws, so that far more than what could be served is solved too.
     for (const piece of pieces) piece.draw = chance() < 0.3 ? 0 : chance() * 0.02;
     const total = net.solvePressure(plant, net.atBase(wetness));
-    near(total, sum(pieces.map(({ draw }) => draw)) + rings * species.root.water, 1e-9, 'total');
+    near(total, sum(pieces.map(({ draw }) => draw)) + rings * species.root.water, 'total');
     for (const piece of pieces) {
       const above = (low) => sum(pieces.filter((each) => each === low || wayDown(each).includes(low))
         .map(({ draw }) => draw));
       const way = wayDown(piece);
       const atRoots = 1 / (species.root.conductance * rings);
       near(piece.pressure, Math.min(1, wetness / 0.4) - total * atRoots -
-        sum(way.map((low) => species.stem.resistance * low.length_m * above(low))), 1e-9, 'pressure');
-      near(piece.resistance, atRoots + sum(way.map(({ length_m }) => species.stem.resistance * length_m)), 1e-9,
+        sum(way.map((low) => species.stem.resistance * low.length_m * above(low))), 'pressure');
+      near(piece.resistance, atRoots + sum(way.map(({ length_m }) => species.stem.resistance * length_m)),
         'resistance');
     }
   }
@@ -100,8 +98,8 @@ test('with plenty all are served without asking for a rank', () => {
     const drunk = net.serveWater(plant, WET, () => assert.fail('asked for a rank'));
     assert.ok([...plant.pieces, ...organs].every(({ isServed }) => isServed));
     const slow = slowWater(plant, new Set(plant.pieces), new Set(organs), 1);
-    near(drunk, slow.total, 1e-9, 'drunk');
-    for (const piece of plant.pieces) near(piece.pressure, slow.pressureAt(piece), 1e-9, 'pressure');
+    near(drunk, slow.total, 'drunk');
+    for (const piece of plant.pieces) near(piece.pressure, slow.pressureAt(piece), 'pressure');
   }
 });
 
@@ -132,19 +130,19 @@ test('in a shortage water goes by rank, as far as ground and pressure allow', ()
 
     assert.ok(drunk <= soil.share);
     const slow = slowWater(plant, pieces, served, Math.min(1, soil.wetness / 0.4));
-    near(drunk, slow.total, 1e-9, 'drunk');
+    near(drunk, slow.total, 'drunk');
     for (const piece of plant.pieces) {
-      near(piece.pressure, slow.pressureAt(piece), 1e-9, 'pressure');
+      near(piece.pressure, slow.pressureAt(piece), 'pressure');
       if (piece.isServed) assert.ok(piece.pressure >= LEAST);
       if (piece.isServed && piece.parent !== null) assert.ok(piece.parent.isServed);
       const carried = [piece.leaf, piece.flower].filter((organ) => organ?.isServed);
       near(piece.draw, (piece.isServed ? plant.species.stem.water * piece.length_m : 0) +
-        sum(carried.map((organ) => needOf(plant.species, organ))), 1e-12, 'draw');
+        sum(carried.map((organ) => needOf(plant.species, organ))), 'draw', 1e-12);
     }
 
     const withWay = (list) => new Set([plant.pieces[0], ...list.flatMap(({ piece }) => wayDown(piece))]);
     organs.forEach((organ, i) => {
-      near(organ.need, needOf(plant.species, organ), 1e-15, 'need');
+      near(organ.need, needOf(plant.species, organ), 'need', 1e-15);
       if (organ.isServed) return void assert.ok(organ.piece.isServed);
       const before = organs.filter((other, k) => other.isServed &&
         (ranks.get(other) > ranks.get(organ) || (ranks.get(other) === ranks.get(organ) && k < i)));
@@ -187,7 +185,7 @@ test('pressures at full need are those with every served leaf photosynthesising,
     const full = served(organs).map((organ) => ({ ...organ, makesEnergy: true }));
     const slow = slowWater(plant, served(plant.pieces), full, net.atBase(soil.wetness));
     for (const piece of plant.pieces) {
-      near(pressures.get(piece), slow.pressureAt(piece), 1e-9, 'pressure');
+      near(pressures.get(piece), slow.pressureAt(piece), 'pressure');
       seen.lower += pressures.get(piece) < piece.pressure - 1e-6;
     }
     seen.unserved += full.length < organs.length;
@@ -284,7 +282,7 @@ test('the supply equals a slow recomputation and never falls with more rings', (
       const mean = sum(organs.map((organ, i) => needOf(species, organ) * factors[i])) /
         sum(organs.map((organ) => needOf(species, organ)));
       const expected = organs.length > 0 ? flow * mean : room * conductance * rings;
-      near(supply, room > 0 ? Math.min(soil.share, expected + water * rings) : 0, 1e-9, 'supply');
+      near(supply, room > 0 ? Math.min(soil.share, expected + water * rings) : 0, 'supply');
       assert.ok(supply >= last, `${rings} rings give ${supply}, one less ${last}`);
       last = supply;
     }
@@ -302,8 +300,8 @@ test('with one organ the supply is the flow at which its pressure reaches the li
       const pieces = plant.pieces.map((piece) => ({ ...piece, draw: piece.draw * factor }));
       const scaled = { ...plant, rings, pieces };
       scaled.pieces.forEach((piece, i) => { piece.parent = i === 0 ? null : scaled.pieces[i - 1]; });
-      near(net.solvePressure(scaled, net.atBase(soil.wetness)), supply, 1e-12, 'flow');
-      near(scaled.pieces.at(-1).pressure, LEAST, 1e-12, 'pressure');
+      near(net.solvePressure(scaled, net.atBase(soil.wetness)), supply, 'flow', 1e-12);
+      near(scaled.pieces.at(-1).pressure, LEAST, 'pressure', 1e-12);
     }
   }
 });
@@ -311,7 +309,7 @@ test('with one organ the supply is the flow at which its pressure reaches the li
 test('a plant without flow is offered what its roots let through', () => {
   const plant = asPlant(growth.createTree(growth.STOCK, 1, 0), () => 0.5, 1);
   // Before its first turn nothing has been written on the plant.
-  near(net.supplyWith(plant, WET, 2), 0.8 * growth.STOCK.root.conductance * 2, 1e-12, 'supply');
+  near(net.supplyWith(plant, WET, 2), 0.8 * growth.STOCK.root.conductance * 2, 'supply', 1e-12);
   assert.equal(net.supplyWith(plant, { wetness: 1, share: 0.01 }, 2), 0.01);
   assert.equal(net.supplyWith(plant, WET, 0), 0);
 });
@@ -326,10 +324,10 @@ test('the energy books balance over random lives', () => {
     const organs = growth.organsOf(plant);
     const size = (species.leaf.length_m * species.leaf.width_m) / (0.2 * 0.013);
     const store = species.store.base + species.store.per_ring * rings + species.store.per_m * length;
-    near(net.storeOf(plant), store, 1e-12, 'store');
+    near(net.storeOf(plant), store, 'store', 1e-12);
     const upkeep = species.root.upkeep * rings + species.stem.upkeep * length +
       sum(organs.map(({ kind }) => (kind === 'leaf' ? species.leaf.upkeep * size : species.flower.upkeep)));
-    near(net.upkeepOf(plant), upkeep, 1e-12, 'upkeep');
+    near(net.upkeepOf(plant), upkeep, 'upkeep', 1e-12);
     for (let turn = 0; turn < 60; turn++) {
       if (turn % 20 === 0) plant.energy = [0, store * 1.2, store * chance()][(turn / 20 + seed) % 3];
       const sun = Math.floor(turn / 10) % 2 === 0 ? 0 : 6;
@@ -339,18 +337,18 @@ test('the energy books balance over random lives', () => {
       const spent = net.spendEnergy(plant, dt);
       const income = sum(organs.map((organ) => (organ.kind === 'leaf' && organ.isServed && organ.makesEnergy
         ? species.leaf.income * size * organ.light * organ.health : 0)));
-      near(spent.income, income, 1e-12, 'income');
-      near(spent.made, income * dt, 1e-12, 'made');
-      near(spent.paid, Math.min(before + income * dt, upkeep * dt), 1e-12, 'paid');
-      near(plant.energy, before + spent.made - spent.lost - spent.paid, 1e-12, 'energy');
-      near(spent.missed, 1 - spent.paid / (upkeep * dt), 1e-12, 'missed');
+      near(spent.income, income, 'income', 1e-12);
+      near(spent.made, income * dt, 'made', 1e-12);
+      near(spent.paid, Math.min(before + income * dt, upkeep * dt), 'paid', 1e-12);
+      near(plant.energy, before + spent.made - spent.lost - spent.paid, 'energy', 1e-12);
+      near(spent.missed, 1 - spent.paid / (upkeep * dt), 'missed', 1e-12);
       assert.ok(plant.energy >= 0 && spent.lost >= 0 && plant.energy <= Math.max(store, before) + 1e-12);
       // Nothing is lost while there is room.
-      if (spent.lost > 1e-12) near(plant.energy, Math.max(store, before), 1e-12, 'a store that lost energy');
+      if (spent.lost > 1e-12) near(plant.energy, Math.max(store, before), 'a store that lost energy', 1e-12);
       assert.ok(organs.every(({ missedEnergy }) => missedEnergy === spent.missed));
       const charge = Math.min(1, before / (0.25 * store));
       assert.ok(pieces.every((piece) => piece.charge === pieces[0].charge));
-      near(pieces[0].charge, charge, 1e-12, 'charge');
+      near(pieces[0].charge, charge, 'charge', 1e-12);
       if (before > store) seen.above++;
       else if (spent.lost > 0) seen.full++;
       else if (spent.missed > 0) seen.empty++;
@@ -380,7 +378,7 @@ test('with a resistance the charge equals a slow walk, and organs cut off miss a
       (piece.flower === null ? 0 : species.flower.upkeep);
     const through = (low) => sum(pieces.filter((each) => wayDown(each).includes(low)).map(shortfall));
     for (const piece of pieces) {
-      near(piece.charge, base - sum(wayDown(piece).map((low) => resistance * low.length_m * through(low))), 1e-9,
+      near(piece.charge, base - sum(wayDown(piece).map((low) => resistance * low.length_m * through(low))),
         'charge');
     }
     for (const { piece, missedEnergy } of organs) {

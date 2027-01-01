@@ -2,28 +2,18 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  loadGrowth, handTree, straightStem, randomStep, randomTree, chanceFrom,
+  loadGrowth, near, createAround, handTree, straightStem, randomStep, randomTree, chanceFrom,
 } = require('./helpers/glade-growth-plants');
 
-const GLADE = '../public/worlds/glade';
-const ARENA = { x: [-250, 250], y: [-250, 250] };
 const KINDS = ['leaf', 'flower'];
 /** Age in phyllochrons far beyond the growth of any organ. */
 const LONG = 100;
 
-const near = (actual, expected, label, slack = 1e-9) =>
-  assert.ok(Math.abs(actual - expected) <= slack, `${label}: ${actual} is not ${expected}`);
-
-async function load() {
-  const [growth, shade, light, blade] = await Promise.all([
-    loadGrowth(), ...['growth/shade', 'engine/light', 'engine/blade'].map((file) => import(`${GLADE}/${file}.mjs`))]);
-  return { ...growth, ...shade, light, blade };
-}
-
-function createWorld({ light }, extinction = 1) {
-  const map = light.createLightMap(ARENA, extinction);
-  return { map, own: light.createOwnIndex(map) };
-}
+const load = async () => ({
+  ...await loadGrowth(),
+  light: await import('../public/worlds/glade/engine/light.mjs'),
+  blade: await import('../public/worlds/glade/engine/blade.mjs'),
+});
 
 const placeAt = (x, y, rotation = 0, mmPerModelMetre = 1000) => ({ x, y, rotation, mmPerModelMetre });
 
@@ -103,7 +93,7 @@ const lostTo = (lib, { map, place }, { species }, points, victims, others) => vi
 
 /** A map with every organ of the plants at its present age. */
 function filledAnew(lib, plants, around) {
-  const fresh = createWorld(lib);
+  const fresh = createAround(lib);
   const levels = fresh.map.shade.length / (fresh.map.nx * fresh.map.ny);
   for (const { plant, place } of plants) {
     for (const organ of lib.organsOf(plant)) {
@@ -119,7 +109,7 @@ function filledAnew(lib, plants, around) {
 test('after 1,000 random steps the map equals one filled anew, and is empty once all have left', async () => {
   const lib = await load();
   for (const species of lib.SPECIES) {
-    const world = createWorld(lib);
+    const world = createAround(lib);
     const chance = chanceFrom(lib, 11);
     const plants = [placeAt(-20, 3, 0.4), placeAt(15, -8, 2, 900)].map((place, i) =>
       ({ place, plant: plantOf(lib, lib.createTree(species, i + 1, 0), { ...world, place, time: 0 }) }));
@@ -158,7 +148,7 @@ test('light and what is taken equal slow sums over all points, for built and pla
   for (const kind of KINDS) seen[`growing ${kind}`] = seen[`grown ${kind}`] = 0;
   for (const species of lib.SPECIES) {
     for (let seed = 1; seed <= 12; seed++) {
-      const world = createWorld(lib, 0.5 + 0.2 * seed);
+      const world = createAround(lib, { extinction: 0.5 + 0.2 * seed });
       const time = 60;
       const plants = [placeAt(-12, 5, seed), placeAt(10, -6, 2 * seed, 800 + 20 * seed)].map((place, i) => {
         const tree = randomTree(lib, species, 10 * seed + i, { steps: 60 });
@@ -216,7 +206,7 @@ test('a planned organ has the light and takes what it does once built, at every 
     for (let seed = 1; seed <= 6; seed++) {
       for (const kind of KINDS) {
         for (const isImagined of [false, true]) {
-          const around = { ...createWorld(lib), place: placeAt(7, -4, seed), time: 200 };
+          const around = createAround(lib, { place: placeAt(7, -4, seed), time: 200 });
           const plant = plantOf(lib, randomTree(lib, species, seed, { steps: 80 }), around);
           const empty = plant.pieces.slice(1).filter((piece) =>
             piece.leaf === null && piece.flower === null && (!isImagined || lib.isTip(piece)));
@@ -252,7 +242,7 @@ test('a lone leaf on an upright piece catches more and more, up to 1', async () 
   const lib = await load();
   for (const species of lib.SPECIES) {
     for (const scale of [1000, 700]) {
-      const around = { ...createWorld(lib), place: placeAt(3, 4, 1, scale), time: 0 };
+      const around = createAround(lib, { place: placeAt(3, 4, 1, scale), time: 0 });
       const plant = plantOf(lib, straightStem(lib, species, 3, { leaves: [3] }), around);
       const [leaf] = lib.organsOf(plant);
       lib.readLight(plant, around);
@@ -281,7 +271,7 @@ const AXIS = [
 test('a grown plant writes nothing, also if it was last written just before its growth ended', async () => {
   const lib = await load();
   for (const species of lib.SPECIES) {
-    const around = { ...createWorld(lib), place: placeAt(0, 0), time: 0 };
+    const around = createAround(lib, { place: placeAt(0, 0), time: 0 });
     const plant = plantOf(lib, handTree(lib, species, AXIS), around);
     const end = Math.max(species.leaf.grown_s, species.flower.open_s);
     around.time = Math.min(species.leaf.grown_s, species.flower.open_s) - 1e-6;
@@ -307,7 +297,7 @@ test('a plant that moves or changes its scale is written anew, grown or not', as
   const lib = await load();
   for (const species of lib.SPECIES) {
     for (const time of [0.4, 50]) {
-      const around = { ...createWorld(lib), place: placeAt(0, 0), time };
+      const around = createAround(lib, { place: placeAt(0, 0), time });
       const plant = plantOf(lib, handTree(lib, species, AXIS), around);
       for (const place of [placeAt(60, 0), placeAt(60, -70), placeAt(60, -70, 2), placeAt(60, -70, 2, 600)]) {
         const before = around.map.shade.slice();
@@ -332,7 +322,7 @@ test('a plant that moves or changes its scale is written anew, grown or not', as
 
 test('slots are used again, and the blades outgrow their first size unharmed', async () => {
   const lib = await load();
-  const around = { ...createWorld(lib), place: placeAt(0, 0), time: 0.3 };
+  const around = createAround(lib, { place: placeAt(0, 0), time: 0.3 });
   const plant = plantOf(lib, straightStem(lib, lib.GRASS, 40), around);
   const first = plant.shade.blades.length;
   for (const piece of plant.pieces.slice(1)) lib.enterOrgan(plant, around, lib.addLeaf(plant, piece, 0));
@@ -360,7 +350,7 @@ test('slots are used again, and the blades outgrow their first size unharmed', a
 
 test('two plants share one index in turn', async () => {
   const lib = await load();
-  const world = createWorld(lib);
+  const world = createAround(lib);
   const plants = [[lib.STOCK, placeAt(0, 0)], [lib.GRASS, placeAt(8, 4, 1)]].map(([species, place]) => {
     const around = { ...world, place, time: 0.5 };
     return { around, plant: plantOf(lib, handTree(lib, species, AXIS), around) };
@@ -377,7 +367,7 @@ test('two plants share one index in turn', async () => {
 
 test('wrong calls say what to do', async () => {
   const lib = await load();
-  const around = { ...createWorld(lib), place: placeAt(0, 0), time: 0 };
+  const around = createAround(lib, { place: placeAt(0, 0), time: 0 });
   const plant = plantOf(lib, straightStem(lib, lib.STOCK, 3, { leaves: [1] }), around);
   const [leaf] = lib.organsOf(plant);
   assert.throws(() => lib.enterOrgan(plant, around, leaf), /has slot 0 already; enter each organ once/);
@@ -394,7 +384,7 @@ test('wrong calls say what to do', async () => {
 test('a flower that opens at once is full grown from birth', async () => {
   const lib = await load();
   const species = lib.changeSpecies(lib.STOCK, { flower: { open_s: 0 } });
-  const around = { ...createWorld(lib), place: placeAt(0, 0), time: 0 };
+  const around = createAround(lib, { place: placeAt(0, 0), time: 0 });
   const plant = plantOf(lib, straightStem(lib, species, 2, { flowers: [2] }), around);
   lib.readLight(plant, around);
   assert.equal(plant.shade.growing.size, 0);

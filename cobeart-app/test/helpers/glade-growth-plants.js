@@ -1,16 +1,39 @@
 // Plants of the new growth engine for tests: built by hand from a short description, or at random from a seed.
 
-const GROWTH = '../../public/worlds/glade';
+const assert = require('node:assert/strict');
+
+const GLADE = '../../public/worlds/glade';
+const FILES = [
+  'growth/species', 'growth/species/grass', 'growth/species/stock', 'growth/tree', 'growth/shade', 'growth/network',
+  'growth/worth', 'growth/outlook', 'growth/plan', 'growth/choice', 'growth/losses', 'growth/plant', 'engine/light',
+  'dev/growth-world',
+];
 
 /**
- * @returns {Promise<object>} the exports of growth/species.mjs and growth/tree.mjs, with GRASS, STOCK, `rng` (the
- *   module sim/rng.mjs) and `SPECIES` = [GRASS, STOCK]
+ * @returns {Promise<object>} the exports of all modules of growth/, of engine/light.mjs and dev/growth-world.mjs, with
+ *   `rng` (the module sim/rng.mjs) and `SPECIES` = [GRASS, STOCK]
  */
 async function loadGrowth() {
-  const [species, tree, { GRASS }, { STOCK }, rng] = await Promise.all([
-    'growth/species.mjs', 'growth/tree.mjs', 'growth/species/grass.mjs', 'growth/species/stock.mjs', 'sim/rng.mjs',
-  ].map((file) => import(`${GROWTH}/${file}`)));
-  return { ...species, ...tree, GRASS, STOCK, SPECIES: [GRASS, STOCK], rng };
+  const [rng, ...modules] = await Promise.all(['sim/rng', ...FILES].map((file) => import(`${GLADE}/${file}.mjs`)));
+  const lib = Object.assign({}, ...modules);
+  return { ...lib, rng, SPECIES: [lib.GRASS, lib.STOCK] };
+}
+
+/** @type {(actual: number, expected: number, label: string, slack?: number) => void} */
+const near = (actual, expected, label, slack = 1e-9) =>
+  assert.ok(Math.abs(actual - expected) <= slack, `${label}: ${actual} is not ${expected}`);
+
+const WET = { wetness: 1, share: 100 };
+const PLACE = { x: 2, y: 5, rotation: 1, mmPerModelMetre: 1000 };
+
+/**
+ * @param {object} lib from loadGrowth
+ * @param {{time?: number, extinction?: number, place?: object, soil?: object}} [options] the soil with any rings
+ * @returns {object} an Around with an empty light map, 50 cm wide
+ */
+function createAround(lib, { time = 0, extinction = 1, place = PLACE, soil = WET } = {}) {
+  const map = lib.createLightMap({ x: [-250, 250], y: [-250, 250] }, extinction);
+  return { map, own: lib.createOwnIndex(map), place, time, soil, soilMore: soil, soilLess: soil };
 }
 
 /**
@@ -132,8 +155,10 @@ function randomTree(growth, species, seed, { steps = 100 } = {}) {
   return tree;
 }
 
-/** @returns {object[]} what findOptions finds in the ground of `around`; `lib` has growth/plan and growth/outlook */
+/** @returns {object[]} what findOptions finds in the ground of `around` */
 const optionsIn = (lib, plant, around, ...prices) =>
   lib.findOptions(plant, around, lib.outlookOf(plant, around), ...prices);
 
-module.exports = { optionsIn, loadGrowth, handTree, straightStem, randomStep, randomTree, chanceFrom };
+module.exports = {
+  loadGrowth, near, WET, createAround, optionsIn, handTree, straightStem, randomStep, randomTree, chanceFrom,
+};

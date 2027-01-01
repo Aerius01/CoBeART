@@ -1,29 +1,16 @@
 // What a plant finds to build, against the same steps built for real and worths written out by hand.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadGrowth, optionsIn, straightStem, randomTree, chanceFrom } = require('./helpers/glade-growth-plants');
+const {
+  loadGrowth, near, WET, createAround, optionsIn, straightStem, randomTree, chanceFrom,
+} = require('./helpers/glade-growth-plants');
 
-const GLADE = '../public/worlds/glade';
-const ARENA = { x: [-250, 250], y: [-250, 250] };
 const ORGANS = ['leaf', 'flower'];
 const LEAST_LEFT = 0.02 * 10 / 14.352;
 /** s, after which every organ is full grown. */
 const LONG = 100;
-const WET = { wetness: 1, share: 100 };
 /** Share of its wetness at which the ground is judged for what may be built. */
 const DRIED = 0.75;
-
-const near = (actual, expected, label) => {
-  const slack = 1e-9 * Math.max(1, Math.abs(expected));
-  assert.ok(Math.abs(actual - expected) <= slack, `${label}: ${actual} is not ${expected}`);
-};
-
-async function load() {
-  const [growth, ...modules] = await Promise.all([loadGrowth(),
-    ...['growth/shade', 'growth/network', 'growth/worth', 'growth/outlook', 'growth/plan', 'engine/light']
-      .map((file) => import(`${GLADE}/${file}.mjs`))]);
-  return Object.assign({}, growth, ...modules);
-}
 
 const pricesFrom = (chance) => ({
   energy: { value: 0.3 + 0.7 * chance(), rate: 0.18 + 0.05 * chance() },
@@ -38,11 +25,8 @@ const CHEAP = { energy: { value: 0.5, rate: 0.2 }, water: { value: 2, rate: 0.2 
 
 /** Makes a tree a plant whose organs are full grown, in wet ground, lit and served. */
 function plantOf(lib, tree, { rings = 2, soil = WET, rotation = 0 } = {}) {
-  const map = lib.createLightMap(ARENA, 1);
-  const around = {
-    map, own: lib.createOwnIndex(map), place: { x: 3, y: -4, rotation, mmPerModelMetre: 1000 }, time: LONG,
-    soil, soilMore: soil, soilLess: soil,
-  };
+  const place = { x: 3, y: -4, rotation, mmPerModelMetre: 1000 };
+  const around = createAround(lib, { place, time: LONG, soil });
   const plant = Object.assign(tree, { rings, energy: 1, ringPaid: 0, shade: lib.createShade() });
   for (const organ of lib.organsOf(plant)) {
     organ.birth = 0;
@@ -217,7 +201,7 @@ const holdsWith = (lib, plant, piece, use) => atFullNeed(lib, plant, () => {
 });
 
 test('leaf and flower options equal the worth of the organ once built, by hand', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const seen = { leaf: 0, flower: 0, paying: 0, paid: 0, taking: 0 };
   for (const state of randomPlants(lib, 60)) {
     const { species, plant, around, prices, pricesWith, label } = state;
@@ -249,7 +233,7 @@ test('leaf and flower options equal the worth of the organ once built, by hand',
 });
 
 test('a plan is the best of all stops of its directions, each as if built step by step', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const seen = { stem: 0, branch: 0, nothing: 0, further: 0, leaf: 0, flower: 0, paid: 0 };
   for (const state of randomPlants(lib, 30)) {
     const { species, plant, around, prices, pricesWith, label } = state;
@@ -295,7 +279,7 @@ function sharedResistance(a, b) {
 }
 
 test('the spare draw of every piece equals the least over all served pieces', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const seen = { none: 0, some: 0, otherBranch: 0 };
   for (const { plant, label } of randomPlants(lib, 60)) {
     const served = plant.pieces.filter(({ isServed }) => isServed);
@@ -317,7 +301,7 @@ test('the spare draw of every piece equals the least over all served pieces', as
 });
 
 test('what an option builds leaves all that was served with water, also once every leaf photosynthesises', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const seen = { leaf: 0, flower: 0, stem: 0, branch: 0, planned: 0 };
   for (const state of randomPlants(lib, 300)) {
     const { plant, around, prices, pricesWith, species, label } = state;
@@ -363,7 +347,7 @@ test('what an option builds leaves all that was served with water, also once eve
 });
 
 test('the ring is worth the water it adds', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const { species, plant, around, prices, label } of randomPlants(lib, 10)) {
     Object.assign(around, { soil: { wetness: 0.4, share: 80 }, soilMore: { wetness: 0.3, share: 90 } });
     const { piece, action, cost, left, ratio, net, direction } = optionsIn(lib, plant, around, prices).at(-1);
@@ -382,7 +366,7 @@ test('the ring is worth the water it adds', async () => {
 });
 
 test('an imagined stem ends at the fifth piece and at the first place for a flower', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const ratioWith = (rules) => {
     const species = lib.changeSpecies(lib.GRASS, { flower: { worth: 0 }, stem: { resistance: 1 }, rules });
     const { plant, around } = plantOf(lib, straightStem(lib, species, 1, { leaves: [1] }));
@@ -401,7 +385,7 @@ test('an imagined stem ends at the fifth piece and at the first place for a flow
 });
 
 test('a plan keeps more pressure in hand than a build', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const species = lib.changeSpecies(lib.GRASS, { rules: { flower: { main: null, side: null } } });
   const { leaf, root, stem } = species;
   const use = leaf.water * leaf.size;
@@ -429,7 +413,7 @@ test('a plan keeps more pressure in hand than a build', async () => {
 });
 
 test('a piece without water gets a leaf only if its pressure holds once all leaves photosynthesise', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   const { leaf, stem } = lib.GRASS;
   const hasLeaf = (more) => {
     const { plant, around } = plantOf(lib, straightStem(lib, lib.GRASS, 3, { leaves: [1] }));
@@ -454,7 +438,7 @@ test('a piece without water gets a leaf only if its pressure holds once all leav
 });
 
 test('a piece built for a leaf gets a leaf option that pays', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   let built = 0;
   for (const state of randomPlants(lib, 30)) {
     const { plant, around, prices, pricesWith, species, label } = state;
@@ -478,7 +462,7 @@ test('a piece built for a leaf gets a leaf option that pays', async () => {
 });
 
 test('looking again draws nothing, finds the same and leaves the light map as it was', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const { plant, around, prices } of randomPlants(lib, 10)) {
     const before = plant.random.slice();
     const { changes } = around.map;
@@ -492,7 +476,7 @@ test('looking again draws nothing, finds the same and leaves the light map as it
 });
 
 test('without roots only a ring can be built', async () => {
-  const lib = await load();
+  const lib = await loadGrowth();
   for (const species of lib.SPECIES) {
     const { plant, around } = plantOf(lib, straightStem(lib, species, 3, { leaves: [1] }), { rings: 0 });
     const paying = optionsIn(lib, plant, around, CHEAP).filter(({ ratio }) => ratio > 0);

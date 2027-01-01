@@ -7,11 +7,6 @@ const fixture = require('./fixtures/glade-growth-worth.json');
 /** A full leaf's area over the prototype's 10 cm2: energy amounts and worths scale by it. */
 const K = 10 / 14.352;
 
-async function load() {
-  const [growth, worth] = await Promise.all([loadGrowth(), import('../public/worlds/glade/growth/worth.mjs')]);
-  return { ...growth, ...worth };
-}
-
 /** The species with the fixture's values converted without rounding. */
 function exactly({ changeSpecies }, species, { leaf, stem, flower, root, seed, mind }) {
   return changeSpecies(species, {
@@ -39,7 +34,7 @@ function equals(actual, expected, label) {
 }
 
 test('every function equals the prototype\'s after conversion', async () => {
-  const lab = await load();
+  const lab = await loadGrowth();
   const species = {
     grass: exactly(lab, lab.GRASS, fixture.species.grass),
     stock: exactly(lab, lab.STOCK, fixture.species.stock),
@@ -103,7 +98,7 @@ function assertFalls(values, label) {
 const assertRises = (values, label) => assertFalls(values.map((value) => -value), `minus ${label}`);
 
 test('prices fall as the store or the supply grows', async () => {
-  const lab = await load();
+  const lab = await loadGrowth();
   for (const species of lab.SPECIES) {
     for (const [key, price, most] of [['energy', 'energy', 100], ['income', 'energy', 30], ['supply', 'water', 2]]) {
       const prices = series(200, 0, most).map((amount) => lab.pricesOf(species, { ...STATE, [key]: amount })[price]);
@@ -114,7 +109,7 @@ test('prices fall as the store or the supply grows', async () => {
 });
 
 test('worths and the wish are monotonic', async () => {
-  const lab = await load();
+  const lab = await loadGrowth();
   for (const species of lab.SPECIES) {
     for (const state of [STATE, { ...STATE, energy: 0, income: 0, supply: 0 }, { ...STATE, supply: 1, energy: 50 }]) {
       const prices = lab.pricesOf(species, state);
@@ -138,7 +133,7 @@ test('worths and the wish are monotonic', async () => {
 });
 
 test('averaged prices arrive by 1 - 1/e after the averaging time, in any steps', async () => {
-  const { averaged } = await load();
+  const { averaged } = await loadGrowth();
   const from = { energy: { value: 0.3, rate: 0.18 }, water: { value: 2, rate: 0.2 } };
   const to = { energy: { value: 2.5, rate: 0.4 }, water: { value: 90, rate: 0.5 } };
   const kept = structuredClone([from, to]);
@@ -161,7 +156,7 @@ test('averaged prices arrive by 1 - 1/e after the averaging time, in any steps',
 });
 
 test('nothing held, needed, brought or grown stays finite', async () => {
-  const lab = await load();
+  const lab = await loadGrowth();
   const states = [];
   for (const energy of [0, 5]) {
     for (const income of [0, 5]) {

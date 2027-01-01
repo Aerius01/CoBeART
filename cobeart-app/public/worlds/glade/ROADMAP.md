@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GR`. Scope: one new growth engine for all species of Glade. A plant is a network of stem pieces with leaves and flowers, limited by water pressure, and decides by the value of its options. It replaces the engine of `GE`, `GM` and `GF`. Decisions are numbered `GR1`, `GR2` and so on.
 
-**Status (2026-12-30):** draft, no phase started. Next: Phase 1.
+**Status (2027-01-01):** Phase 1 running on `gr-1-engine`, grilled 2027-01-01 (GR21 to GR27).
 
 **How detailed this is:** each phase has its own grill. Phase 1 has packages worked out as a proposal; the later ones have only their goal, rough packages, what must hold and the questions known so far. Files, interfaces and checks of a package are settled in its phase.
 
@@ -88,6 +88,15 @@ To be verified at the start of each phase.
 - **GR19 Plentiful energy is a matter of tuning** costs and income (Phase 4).
 - **GR20 Speed does not hold back the design:** implement, then time, optimise and reevaluate (Phase 5).
 
+**Grill of Phase 1 (2027-01-01)**
+- **GR21 An empty place may grow again** what it lost: leaf, flower or stem piece. Replaces GF24.
+- **GR22 The stock's tuft and its ring of leaning stems are rules in its data** (GF38), not left to emerge.
+- **GR23 Plants store no water.** They drink what they use at the moment; wilting time is the only buffer.
+- **GR24 Whether and how the grass's ears are drawn is decided in Phase 2.** To the engine they are flowers.
+- **GR25 A bare plant lives on** while its roots live and its store can still pay for a leaf. Roots wither too.
+- **GR26 Shade grows with the organ** (the user, against the recommendation): a leaf or flower shades by its present size, as today (GF53), which keeps the simulation truer. Plans and judgements use the full-grown size. Full shade from birth is a possible concession if speed becomes a problem (Phase 5).
+- **GR27 Light uses the shape of the drawn blade,** at the prototype's leaf sizes.
+
 **Still in force from `GF`:** blind seeds (GF10), seeds paid only from what is spare (GF37), survival of blooming (GF12), leaf or flower at one place decided by the first payment (GF25), flowers and wide leaves shade by their drawn size (GF17, GF39), the look (GF16, GF18 to GF20, GF26, GF40 to GF48), the share slider (GF2).
 
 ## What the prototype showed
@@ -110,39 +119,37 @@ Lessons to build in from the start:
 - **A plan is judged more strictly than a build** (pressure margin 0.05 against 0.02), or a plant builds and drops the same piece for ever.
 - **The worth of a ring counts the losses in the stems too,** or plants do not grow the roots they need.
 - **Fault, water by turn order:** plants took their share of what was left at their turn. Of two equal plants on scarce ground the first drank about 30% more. Phase 3 must do better (GR15).
-- **Fault, leaf and flower on one piece:** both options were paid in the same turn (9 of 428 pieces). 1.4 must close the other option at the first payment.
+- **Fault, leaf and flower on one piece:** both options were paid in the same turn (9 of 428 pieces). 1.5 must close the other option at the first payment.
 
 ## Phase 1: The engine
 
 At the end a single plant of either species lives by GR1 to GR16 in Node, tested, beside the old engine. The world does not use it yet and looks the same.
 
-Proposal, for the grill to confirm or change:
-- **New folder `growth/`** in the glade folder. It imports `engine/light.mjs`, `engine/blade.mjs` and `sim/rng.mjs` and nothing else of the old engine. Phase 3 deletes the rest of `engine/`.
-- **Lengths in m, areas in full-size leaves, energy in full-size leaves, water in the ground's unit,** as today. The prototype uses cm and 10 cm² of leaf; 1.1 converts its values.
+- **New folder `growth/`** in the glade folder. It imports `engine/light.mjs`, `engine/blade.mjs` and `sim/rng.mjs` and nothing else of the old engine, and changes none of them. Phase 3 deletes the rest of `engine/`.
+- **Units:** m, s, rad; leaf area and energy in full-size leaves (200 x 13 mm, 14.352 cm² flat; 1 energy is what one costs); water in the prototype's unit. The prototype uses cm and 10 cm² of leaf, so with `k = 10 / 14.352`: energy amounts and costs x k; a wish per leaf area / k; per cm x 100 to per m; what is given per 10 cm² of leaf stays for energy and is / k for water.
 
-**Interfaces (draft)**
-- **`Piece`** (`growth/tree.mjs`): `parent`, `kids`, `end` [x, y, z], `azimuth`, `splay`, `length_m`, `place` (from 1 on its axis), `order` (0 is the main axis), `birth`, `leaf`, `flower`, `paid` per action. Piece 0 is the crown, without length. The list keeps parents before children, so one pass up and one pass down solve any sum over the network.
+**Verified 2027-01-01:** `placeBlade` and `placeFlower` of `engine/light.mjs` take plain shapes and serve the new plants as they are: a leaf on a piece is `shoot = {base: piece.end, azimuth, splay}`, `sheath_m: 0`, `enclosing_m: 0`, and `areaFactor` widens it. 567 tests, fitness and the prototype's table pass and repeat.
+
+**Interfaces**
+- **`Piece`** (`growth/tree.mjs`): `parent`, `kids`, `end` [x, y, z] in plant coordinates, `azimuth`, `splay`, `length_m`, `place` (from 1 on its axis), `order` (0 is the main axis), `turn` (azimuth its axis's leaves count from), `jitter` (of its leaf's azimuth), `birth`, `health`, `leaf`, `flower`, `paid` `{leaf, flower, stem, branch}`. Piece 0 is the crown, without length. The list keeps parents before children, so one pass up and one pass down solve any sum over the network.
+- **`Organ`** (`growth/tree.mjs`): `kind` ('leaf' or 'flower'), `piece`, `birth`, `health`, `slot` in the plant's blades, and the shape that `placeBlade` or `placeFlower` reads.
+- **`Direction`** `{azimuth, splay, turn, jitter}`: all that chance decides about a piece and its leaf. It is drawn when a plan is made, so that what is built is what was planned.
 - **`allows(species, action, order, place)`** (`growth/species.mjs`): the only reader of the rules.
+- **`shade.mjs`:** the only writer of the light map.
 - **`solvePressure(plant, atBase)`** (`growth/network.mjs`): writes `flow`, `pressure` and `resistance` of every piece from its `draw`.
 - **`Prices`** (`growth/worth.mjs`): `{energy: {value, rate}, water: {value, rate}}`, once for the moment and once averaged.
-- **`Option`** (`growth/plan.mjs`): `{piece, action, cost, left, worth, ratio, direction}`; it pays when `ratio` is above 1.
-- **`around`:** what the world hands a plant for its turn: light map, place, wetness of its ground, its share of water, both also for one ring more and one less. The engine never reads the grid.
-
-**For the grill**
-- May a place grow again what it lost? GF24 says never; the prototype allows it.
-- Do grass flowers become visible ears (GF57 hides them)? How should the seed heads look?
-- Is the stock's tuft plus ring of leaning stems (GF38) given by rules as data, or left to emerge?
-- Does a plant keep a small water store, as today, or drink only for the moment, as in the prototype?
+- **`Option`** (`growth/plan.mjs`): `{piece, action, cost, left, worth, ratio, direction}`, `piece` null for a ring; it pays when `ratio` is above 1.
+- **`Around`** (typedef in `growth/tree.mjs`), what the world hands a plant for its turn: `{map, own, place, time, soil, soilMore, soilLess}`, each soil `{wetness, share}`: the mean fill of its cells from 0 to 1, and the water per s it may take; with its rings, one more and one less. The engine never reads the grid.
 
 ### 1.1 Species as data, and the tree (Sonnet, wave 1)
 
-- **Owns:** `growth/species.mjs`, `growth/tree.mjs`, `growth/species/grass.mjs`, `growth/species/stock.mjs`; tests `growth-species`, `growth-tree`, `helpers/growth-plants.js`
+- **Owns:** `growth/species.mjs`, `growth/tree.mjs`, `growth/species/grass.mjs`, `growth/species/stock.mjs`; tests `glade-growth-species`, `glade-growth-tree`, `helpers/glade-growth-plants.js`
 - **Scope:** the typedef and checks of a species (values, rules, errors that name value and fix); `allows`; creating, adding and removing pieces, leaves and flowers with their geometry; removing a branch with all it carries; the two species with the prototype's values converted; a test helper that builds plants by hand.
-- **Must pass:** each check fails on a bad value with its name in the message; positions of a hand-built tree match a slow recomputation from the ground within 1e-12; order of the list holds after 1,000 random builds and removals; converted costs and flows per cm² and cm equal the prototype's; no species name outside `growth/species/`.
+- **Must pass:** each check fails on a bad value with its name in the message; positions of a hand-built tree match a slow recomputation from the ground within 1e-12; the list's order, `kids` and the count of branches hold after 1,000 random builds and removals; a removed branch is returned whole and nothing else is touched; an imagined piece and its leaf equal the built ones exactly; converted costs and flows per cm² and cm equal the prototype's within 0.5%, each value of `species.mjs` of the prototype named in the test; no species name outside `growth/species/`.
 
 ### 1.2 Water and energy in the network (Opus, wave 2)
 
-- **Owns:** `growth/network.mjs`; test `growth-network`
+- **Owns:** `growth/network.mjs`; test `glade-growth-network`
 - **Uses:** 1.1
 - **Why Opus:** serving in a shortage changes the flows it depends on.
 - **Scope:** pressure from roots to tips (GR4); serving everyone, or by a given rank in a shortage with the pieces on the way (GR10); energy made, upkeep paid, store size (GR8). The energy pressure exists with a resistance, which is 0 in both species. How much water the plant could draw with n rings, losses in the stems included.
@@ -150,31 +157,39 @@ Proposal, for the grill to confirm or change:
 
 ### 1.3 Prices and worth (Sonnet, wave 2)
 
-- **Owns:** `growth/worth.mjs`; test `growth-worth`
+- **Owns:** `growth/worth.mjs`; test `glade-growth-worth`, its fixture
 - **Uses:** 1.1
 - **Scope:** price curves for water and energy, averaged prices, the S-curve of the wish for seeds (GR2), worth of leaf, flower, piece and ring with discounting. Formulas as in the prototype's `plant.mjs`, "Prices and worth".
 - **Must pass:** worths equal the prototype's for 200 random inputs within 1e-9 after conversion (fixture written once from the prototype, committed in `test/fixtures/`); every curve monotonic over its range; a further flower is always worth less than the one before; averaged prices reach a new steady value by 63% after the averaging time.
 
-### 1.4 Planning and choice (Opus, wave 3)
+### 1.4 Light and shade (Opus, wave 2)
 
-- **Owns:** `growth/plan.mjs`, `growth/choice.mjs`; tests `growth-plan`, `growth-choice`
-- **Uses:** 1.1 to 1.3
+- **Owns:** `growth/shade.mjs`; test `glade-growth-shade`
+- **Uses:** 1.1
+- **Why Opus:** a growing organ must be judged by what it will be, in a map that holds what it is.
+- **Scope:** entering organs in the light map, moving them on as they grow (GR26), taking them out; the light an organ catches now and would catch full grown; the same for one not built yet; what an organ takes from the plant's own leaves. Light in units of what a full-grown leaf of the species catches unshaded on an upright piece.
+- **Must pass:** after 1,000 random builds, steps of growth and removals the map equals one filled anew, and is zero once all are gone; light equals a slow sum over all points; a planned leaf has the light it has once grown, when nothing else changed (1e-9); an organ's own shade never counts against it; reading leaves the map as it was; a grown plant writes nothing.
+
+### 1.5 Planning and choice (Opus, wave 3)
+
+- **Owns:** `growth/plan.mjs`, `growth/choice.mjs`; tests `glade-growth-plan`, `glade-growth-choice`
+- **Uses:** 1.1 to 1.4
 - **Why Opus:** plans and builds must agree, or plants churn.
-- **Scope:** the options of a plant and the walk up imagined stems (GR14), with own shade and light taken from own leaves; the draw and the payments (GR12, GR13); the first payment settles the direction and closes the other option of leaf or flower.
-- **Must pass:** a planned leaf has the same light, once built, as in its plan when nothing else changed (1e-9); share of draws over 100,000 tries within 1 point of the stated weights; at the strictest value always the best; nothing drawn when nothing pays, and the random state unchanged; no piece with leaf and flower over 100 lives; payments never exceed the store.
+- **Scope:** the options of a plant and the walk up imagined stems (GR14); the draw and the payments (GR12, GR13); the first payment settles the direction and closes the other option of leaf or flower.
+- **Must pass:** a planned leaf has the same light, once grown, as in its plan when nothing else changed (1e-9); share of draws over 100,000 tries within 1 point of the stated weights; at the strictest value always the best; nothing drawn when nothing pays, and the random state unchanged; no piece with leaf and flower over 100 lives; payments never exceed the store.
 
-### 1.5 Losses (Opus, wave 3)
+### 1.6 Losses (Opus, wave 3)
 
-- **Owns:** `growth/losses.mjs`; test `growth-losses`
-- **Uses:** 1.1 to 1.3, and `Option` as written above; tests make their options by hand
+- **Owns:** `growth/losses.mjs`; test `glade-growth-losses`
+- **Uses:** 1.1 to 1.4, and `Option` as written above; tests make their options by hand
 - **Why Opus:** wrong here means plants that strip themselves or never let go.
-- **Scope:** withering of what got no water or energy; dropping by branch (GR11) and of rings (GR16); what comes back of the cost; death when nothing is left that could grow.
-- **Must pass:** a side branch of negative worth does not count against its parent; a bare stem with a paying option stays, without one it goes from the tip down; a short drought drops nothing on purpose that pays at averaged prices; each rule has a test that fails without it.
+- **Scope:** withering of what got no water or energy, roots too (GR25); dropping by branch (GR11) and of rings (GR16); what comes back of the cost; death (GR25).
+- **Must pass:** a side branch of negative worth does not count against its parent; a bare stem with a paying option stays, without one it goes from the tip down; an organ that still grows is judged full grown; a short drought drops nothing on purpose that pays at averaged prices; a bare plant with roots and enough store lives; each rule has a test that fails without it.
 
-### 1.6 A life, and the lab (Opus, wave 4)
+### 1.7 A life, and the lab (Opus, wave 4)
 
-- **Owns:** `growth/plant.mjs`, `dev/growth-lab.mjs`; tests `growth-plant`, `growth-lives`
-- **Uses:** 1.1 to 1.5
+- **Owns:** `growth/plant.mjs`, `dev/growth-lab.mjs`; tests `glade-growth-plant`, `glade-growth-lives`
+- **Uses:** 1.1 to 1.6
 - **Scope:** the order of a turn: light, water, energy, prices, losses, seeds, options, building. Books of water and energy. Rest after a decision without action. The lab runs lone plants, a crowd and droughts from the command line, in parallel, in under a minute, and prints a table as in "What the prototype showed".
 - **Must pass:**
   - books balance after every turn for both species over whole lives with droughts and 40 random settings (1e-9)
@@ -192,9 +207,10 @@ At the end the plant page shows both species of the new engine with real leaves,
 
 **Packages:** 2.1 drawing records from the new plants (Opus), 2.2 the plant page on the new engine, with sliders, a drought button and the pressure and options of a clicked plant (Sonnet, after 2.1), 2.3 shapes by values and rules only (Opus, after 2.2).
 
-**Must hold:** the record layouts of `render/organ/` stay, so shaders and bakes serve both engines until Phase 3; what is drawn stands where the light map has it; the checks of 1.6 still pass.
+**Must hold:** the record layouts of `render/organ/` stay, so shaders and bakes serve both engines until Phase 3; what is drawn stands where the light map has it; the checks of 1.7 still pass.
 
 **For the grill**
+- Do grass flowers become visible ears (GF57 hides them, GR24)? How should the seed heads look?
 - Is the grass's lower part drawn as tubes, as leaf sheaths around the stem, or hidden?
 - Which photos should the grass follow?
 - How should a plant short of water look, and how does a lost branch fade?
@@ -239,6 +255,8 @@ At the end the values are right for single plants and for the meadow. Only value
 At the end the meadow runs in real time. Time first, then skip needless work; lower quality is the last resort. Today's step takes 4.7 ms on average and 13.6 in its slowest 5 s, as a reference and not a target.
 
 **Packages:** 5.1 where the time goes (Opus), 5.2 skipping work that need not be done (Opus, after 5.1), 5.3 chance against always the best, the comparison the user asked for (Sonnet, after 5.2). More follow from 5.1 if needed.
+
+**Possible concession** (the user, GR26): full shade from birth instead of shade that grows with the organ. It changes the growth, so it goes to the user first.
 
 **Must hold:** shortcuts leave the growth exactly the same.
 

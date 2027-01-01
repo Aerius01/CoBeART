@@ -231,6 +231,28 @@ test('a moment of want does not make a plant drop a stem that would pay at the u
   assert.ok(bare >= 10, `only ${bare} bare tips`);
 });
 
+test('a bare plant whose store covers a leaf gets one in wet ground and lives', async () => {
+  const lib = await load();
+  for (const species of lib.SPECIES) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { plant, aroundIn, turnIn } = grownAlone(lib, species, seed, 20);
+      const around = aroundIn(WET);
+      for (const { piece, kind } of lib.organsOf(plant)) {
+        lib.leaveOrgan(plant, around, lib.removeOrgan(plant, piece, kind));
+      }
+      // What the plant uses while it builds comes on top.
+      plant.energy = species.leaf.cost * species.leaf.size + lib.upkeepOf(plant);
+      const label = `${species.name} ${seed}`;
+      let hasLeaf = false;
+      for (let turn = 0; turn < 180; turn++) {
+        assert.ok(!turnIn(WET).hasDied, `${label} died in turn ${turn}`);
+        hasLeaf ||= plant.pieces.some(({ leaf }) => leaf !== null);
+        assert.ok(hasLeaf || turn < 30, `${label} has no leaf after 5 s`);
+      }
+    }
+  }
+});
+
 test('a leaf photosynthesises just when its light is worth the water', async () => {
   const lib = await load();
   const seen = { on: 0, off: 0 };

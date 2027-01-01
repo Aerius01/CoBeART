@@ -108,6 +108,68 @@ test('where nothing pays, or nothing is held, nothing changes', async () => {
   }
 });
 
+test('a bare plant pays for the nearest leaf alone, or else for the nearest stem piece or branch', async () => {
+  const lib = await load();
+  for (const species of lib.SPECIES) {
+    const around = createAround(lib);
+    const spread = (axis, energy) => {
+      const plant = plantOf(lib, handTree(lib, species, axis), around, { energy });
+      const [, low, middle, top] = plant.pieces;
+      const towards = { azimuth: 0, splay: 0, turn: 0, jitter: 0 };
+      const growth = { cost: 0.5, direction: towards };
+      for (const piece of plant.pieces) piece.directions = {};
+      const options = [
+        optionWith(9), optionWith(8, { piece: low, action: 'leaf', left: 0.9 }),
+        optionWith(2, { piece: middle, action: 'leaf', left: 0.6 }),
+        optionWith(1, { piece: top, action: 'leaf', left: 0.1 }),
+        optionWith(7, { piece: low, action: 'branch', left: 0.4, ...growth }),
+        optionWith(3, { piece: top, action: 'stem', left: 0.3, ...growth }),
+      ];
+      const payFor = (list) => {
+        const before = plant.pieces.map(({ paid }) => ({ ...paid }));
+        const ring = plant.ringPaid;
+        lib.invest(plant, around, list, 0.01);
+        const paid = plant.pieces.flatMap((piece, i) => Object.keys(piece.paid)
+          .filter((action) => piece.paid[action] > before[i][action]).map((action) => `${action} ${i}`));
+        return [...paid, ...(plant.ringPaid > ring ? ['ring'] : [])];
+      };
+      return { options, payFor };
+    };
+    const bare = spread([{}, {}, {}], 1);
+    assert.deepEqual(bare.payFor(bare.options), ['leaf 2']);
+    const withoutLeaf = bare.options.filter(({ action }) => action !== 'leaf');
+    assert.deepEqual(bare.payFor(withoutLeaf), ['stem 3']);
+    assert.deepEqual(bare.payFor(withoutLeaf.filter(({ action }) => action !== 'stem')), ['branch 1']);
+    for (const organ of [{ leaf: true }, { flower: true }]) {
+      const other = spread([{}, {}, {}, organ], 1);
+      assert.deepEqual(other.payFor(other.options), ['leaf 1', 'branch 1', 'leaf 2', 'stem 3', 'ring']);
+    }
+  }
+});
+
+test('a plant with a leaf pays first for what its weights draw', async () => {
+  const lib = await load();
+  for (const species of lib.SPECIES) {
+    const around = createAround(lib);
+    const plant = plantOf(lib, handTree(lib, species, [{ leaf: true }, {}, {}]), around);
+    const ratios = [2, 3, 5];
+    const first = [0, 0, 0];
+    const count = 20000;
+    for (let i = 0; i < count; i++) {
+      // Too little for a second one.
+      plant.energy = 1e-6;
+      const before = [plant.pieces[2].paid.leaf, plant.pieces[3].paid.leaf, plant.ringPaid];
+      lib.invest(plant, around, [optionWith(ratios[0], { piece: plant.pieces[2], action: 'leaf', left: 0.5 }),
+        optionWith(ratios[1], { piece: plant.pieces[3], action: 'leaf' }), optionWith(ratios[2])], TURN_S);
+      const after = [plant.pieces[2].paid.leaf, plant.pieces[3].paid.leaf, plant.ringPaid];
+      first[after.findIndex((paid, k) => paid > before[k])]++;
+    }
+    const weights = ratios.map((ratio) => Math.exp(species.mind.choice * ((ratio - 1) / 4 - 1)));
+    const whole = weights.reduce((a, b) => a + b, 0);
+    first.forEach((drawn, i) => near(drawn / count, weights[i] / whole, `${species.name}, option ${i}`, 0.01));
+  }
+});
+
 test('a leaf takes its time to be paid, in full and with nothing left over', async () => {
   const lib = await load();
   for (const species of lib.SPECIES) {

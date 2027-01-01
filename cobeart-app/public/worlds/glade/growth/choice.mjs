@@ -3,7 +3,7 @@
 
 import { enterOrgan } from './shade.mjs';
 import { STRICTEST_CHOICE } from './species.mjs';
-import { addFlower, addLeaf, addPiece, draw, pieceFrom } from './tree.mjs';
+import { addFlower, addLeaf, addPiece, draw, organsOf, pieceFrom } from './tree.mjs';
 
 /** @typedef {import('./plan.mjs').Option} Option */
 /** @typedef {import('./plan.mjs').Plant} Plant */
@@ -56,8 +56,21 @@ function book(plant, { piece, action, direction }, paid) {
 const isOrgan = ({ action }) => action === 'leaf' || action === 'flower';
 
 /**
+ * Survival comes first (GR1): a plant without leaf or flower earns nothing and lives only while its store can pay for a
+ * leaf (GR25). Spread over several things the store would finish none of them, so it goes into the nearest leaf, or
+ * into the nearest stem piece or branch where no leaf pays.
+ * @param {Option[]} paying
+ * @returns {Option[]} that one option, or all where there is none of these
+ */
+function nearestLeaf(paying) {
+  const leaves = paying.filter(({ action }) => action === 'leaf');
+  const ways = leaves.length > 0 ? leaves : paying.filter(({ action }) => action === 'stem' || action === 'branch');
+  return ways.length > 0 ? [ways.reduce((a, b) => (b.left < a.left ? b : a))] : paying;
+}
+
+/**
  * Draws among the options that pay, pays the one drawn as far as its pace and the store allow, builds it if that was
- * the rest, and goes on with the others while energy is left.
+ * the rest, and goes on with the others while energy is left. A bare plant pays for one thing only, without a draw.
  * @param {Plant} plant
  * @param {Around} around
  * @param {Option[]} options from findOptions, with nothing built or lost since; not changed
@@ -70,6 +83,7 @@ export function invest(plant, around, options, dt) {
   const before = plant.energy;
   let paying = options.filter(({ ratio }) => ratio > 1);
   const isActive = paying.length > 0;
+  if (organsOf(plant).length === 0) paying = nearestLeaf(paying);
   while (paying.length > 0 && plant.energy > 0) {
     const option = drawOption(paying, mind.choice, () => draw(plant));
     const { cost, left } = option;

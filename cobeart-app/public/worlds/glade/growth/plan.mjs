@@ -4,8 +4,8 @@
 
 import { asFull, LEAST_PRESSURE, pressuresAtFullNeed, supplyWith } from './network.mjs';
 import { plannedLight, plannedTaken } from './shade.mjs';
-import { allows } from './species.mjs';
-import { drawDirection, isTip, mayBranch, pieceFrom } from './tree.mjs';
+import { allows, organCost, organWater } from './species.mjs';
+import { countFlowers, drawDirection, growthFrom, leafAreaOf, mayCarry, pieceFrom } from './tree.mjs';
 import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } from './worth.mjs';
 
 /** @typedef {import('./tree.mjs').Direction} Direction */
@@ -73,10 +73,6 @@ const DRIED_BY_BUILDING = 0.75;
 /** Energy below which what is left to pay counts as this much, or the return of a nearly paid step would be endless. */
 const LEAST_LEFT = 0.02 * 10 / 14.352;
 
-const costOf = ({ leaf, flower }, kind) => (kind === 'leaf' ? leaf.cost * leaf.size : flower.cost);
-
-const waterOf = ({ leaf, flower }, kind) => (kind === 'leaf' ? leaf.water * leaf.size : flower.water);
-
 const returnOf = (worth, left, { energy }) =>
   ({ ratio: worth / (Math.max(LEAST_LEFT, left) * energy.value), net: worth - left * energy.value });
 
@@ -118,7 +114,7 @@ export function spareDraws({ pieces }, pressures, margin) {
  */
 function organWorth({ plant, around, pricesWith }, piece, kind, { need, delay, drawn, least }) {
   const { species } = plant;
-  const prices = pricesWith(drawn + waterOf(species, kind));
+  const prices = pricesWith(drawn + organWater(species, kind));
   const built = delay + species.pace.build_s;
   const light = plannedLight(plant, around, piece, kind);
   const worthWith = (taken) => (kind === 'leaf'
@@ -128,12 +124,10 @@ function organWorth({ plant, around, pricesWith }, piece, kind, { need, delay, d
   return unhindered > least ? worthWith(plannedTaken(plant, around, piece, kind)) : unhindered;
 }
 
-/** Whether a leaf or flower may be built there now. The first payment for one of the two closes the other. */
-function mayCarry({ plant: { species }, pressures, spareToBuild }, piece, kind) {
-  const other = kind === 'leaf' ? 'flower' : 'leaf';
-  const use = waterOf(species, kind);
-  return piece.leaf === null && piece.flower === null && piece.paid[other] === 0 &&
-    allows(species, kind, piece.order, piece.place) && use <= spareToBuild.get(piece) &&
+/** Whether a leaf or flower built there now would get its water, and leave the others theirs. */
+function hasWaterFor({ plant: { species }, pressures, spareToBuild }, piece, kind) {
+  const use = organWater(species, kind);
+  return use <= spareToBuild.get(piece) &&
     // The spare draw says nothing of a piece that is not served.
     pressures.get(piece) - use * piece.resistance >= LEAST_PRESSURE + BUILD_MARGIN;
 }
@@ -141,7 +135,7 @@ function mayCarry({ plant: { species }, pressures, spareToBuild }, piece, kind) 
 /** @returns {Option} */
 function organOption(judging, piece, kind, need) {
   const { plant: { species }, prices } = judging;
-  const cost = costOf(species, kind);
+  const cost = organCost(species, kind);
   const left = cost - piece.paid[kind];
   const least = Math.max(LEAST_LEFT, left) * prices.energy.value;
   const worth = organWorth(judging, piece, kind, { need, delay: 0, drawn: 0, least });
@@ -157,9 +151,9 @@ function bestOrgan(judging, piece, { delay, drawn }, holds) {
   const { plant: { species }, prices, need } = judging;
   let best = null;
   for (const kind of ORGANS) {
-    const use = waterOf(species, kind);
+    const use = organWater(species, kind);
     if (!allows(species, kind, piece.order, piece.place) || !holds(use)) continue;
-    const cost = costOf(species, kind);
+    const cost = organCost(species, kind);
     const price = cost * prices.energy.value;
     const worth = organWorth(judging, piece, kind, { need, delay, drawn, least: price });
     const net = worth - price;
@@ -248,19 +242,6 @@ function ringOption({ plant, around: { soil, soilMore }, prices }) {
   return { piece: null, action: 'ring', cost, left, ...returnOf(worth, left, prices), direction: null };
 }
 
-/** The steps by which the stem can go on from a piece. A branch also needs its first piece to be allowed. */
-function growthFrom(species, piece) {
-  const { order, place } = piece;
-  const actions = [];
-  if (isTip(piece) && allows(species, 'stem', order, place + 1)) actions.push('stem');
-  if (mayBranch(species, piece) && allows(species, 'stem', order + 1, 1)) actions.push('branch');
-  return actions;
-}
-
-/** @param {Pick<Plant, 'pieces'>} plant @returns {number} flowers built or begun */
-export const countFlowers = ({ pieces }) =>
-  pieces.filter(({ flower, paid }) => flower !== null || paid.flower > 0).length;
-
 /**
  * Finds all that could be built next, paying or not. Changes nothing but the `directions` of pieces that had none, for
  * which the plant's random numbers move on.
@@ -272,7 +253,7 @@ export const countFlowers = ({ pieces }) =>
  */
 export function findOptions(plant, around, prices, pricesWith = () => prices) {
   const { species, pieces } = plant;
-  const leafArea = species.leaf.size * pieces.filter(({ leaf }) => leaf !== null).length;
+  const leafArea = leafAreaOf(plant);
   const flowers = countFlowers(plant);
   const need = seedNeed(species, leafArea, flowers);
   const pressures = pressuresAtFullNeed(plant, soilToBuildIn(around.soil));
@@ -283,7 +264,7 @@ export function findOptions(plant, around, prices, pricesWith = () => prices) {
   const options = [];
   for (const piece of pieces) {
     for (const kind of ORGANS) {
-      if (!mayCarry(judging, piece, kind)) continue;
+      if (!mayCarry(species, piece, kind) || !hasWaterFor(judging, piece, kind)) continue;
       const isCounted = kind === 'flower' && piece.paid.flower > 0;
       options.push(organOption(judging, piece, kind, isCounted ? seedNeed(species, leafArea, flowers - 1) : need));
     }

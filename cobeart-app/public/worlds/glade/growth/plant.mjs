@@ -5,9 +5,12 @@
 import { invest } from './choice.mjs';
 import { die, dropRing, dropWorst, isDead, wither } from './losses.mjs';
 import { asFull, atBase, serveWater, spendEnergy, supplyWith } from './network.mjs';
-import { countFlowers, findOptions, soilToBuildIn } from './plan.mjs';
+import { findOptions, soilToBuildIn } from './plan.mjs';
 import { createShade, enterOrgan, growShade, readLight } from './shade.mjs';
-import { addLeaf, addPiece, createTree, drawDirection, organsOf, pieceFrom } from './tree.mjs';
+import { organWater } from './species.mjs';
+import {
+  addLeaf, addPiece, countFlowers, createTree, drawDirection, leafAreaOf, organsOf, pieceFrom,
+} from './tree.mjs';
 import { averaged, flowerWorthPerWater, leafPays, leafWorthPerWater, pricesOf, seedNeed } from './worth.mjs';
 
 /** @typedef {import('./species.mjs').Species} Species */
@@ -95,15 +98,16 @@ function rankIn(plant) {
   const { species, usual } = plant;
   // Before its first prices a plant has a single organ, and nothing to rank.
   if (usual === null) return () => 0;
-  const need = seedNeed(species, leavesOf(plant).length * species.leaf.size, countFlowers(plant) - 1);
+  const need = seedNeed(species, leafAreaOf(plant), countFlowers(plant) - 1);
   return ({ kind, grownLight: light }) => (kind === 'leaf' ? leafWorthPerWater(species, usual, light)
     : flowerWorthPerWater(species, usual, { need, light }));
 }
 
 /** Water per s that the whole plant would drink with every leaf photosynthesising. */
-function thirstOf({ species: { root, stem, leaf, flower }, rings, pieces }) {
-  const organs = (piece) => (piece.leaf === null ? 0 : leaf.water * leaf.size) +
-    (piece.flower === null ? 0 : flower.water);
+function thirstOf({ species, rings, pieces }) {
+  const { root, stem } = species;
+  const organs = ({ leaf, flower }) => (leaf === null ? 0 : organWater(species, 'leaf')) +
+    (flower === null ? 0 : organWater(species, 'flower'));
   return pieces.reduce((sum, piece) => sum + stem.water * piece.length_m + organs(piece), root.water * rings);
 }
 

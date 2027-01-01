@@ -2,6 +2,7 @@
 // with the flow; energy lies in one store at the base. The functions that take a plant write on its pieces and organs.
 // Flows are per s, energy in full-size leaves. Pure module.
 
+import { organWater } from './species.mjs';
 import { organsOf } from './tree.mjs';
 
 /** @typedef {import('./tree.mjs').Soil} Soil */
@@ -83,10 +84,8 @@ export const solvePressure = (plant, pressure) =>
 
 const pieceWater = ({ stem }, { length_m: length }) => stem.water * length;
 
-function waterNeed({ leaf, flower }, organ) {
-  if (organ.kind === 'flower') return flower.water;
-  return leaf.water * leaf.size * (organ.makesEnergy ? 1 : 1 - leaf.photo_share);
-}
+const waterNeed = (species, { kind, makesEnergy }) =>
+  organWater(species, kind) * (kind === 'flower' || makesEnergy ? 1 : 1 - species.leaf.photo_share);
 
 /**
  * Gives water to all if ground and pressure allow. In a shortage the roots come first, then the organs by rank, each

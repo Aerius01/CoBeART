@@ -191,6 +191,14 @@ export function changeSpecies(species, parts) {
   return createSpecies(raw);
 }
 
+/** @typedef {'leaf' | 'flower'} OrganKind */
+
+/** @param {Readonly<Species>} species @param {OrganKind} kind @returns {number} energy to build one */
+export const organCost = ({ leaf, flower }, kind) => (kind === 'leaf' ? leaf.cost * leaf.size : flower.cost);
+
+/** @param {Readonly<Species>} species @param {OrganKind} kind @returns {number} water per s, of a leaf that earns */
+export const organWater = ({ leaf, flower }, kind) => (kind === 'leaf' ? leaf.water * leaf.size : flower.water);
+
 /**
  * The only reader of the rules' ranges.
  * @param {Readonly<Species>} species

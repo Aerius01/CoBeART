@@ -198,6 +198,29 @@ export function mayBranch(species, piece) {
 }
 
 /**
+ * @param {Readonly<Species>} species
+ * @param {Piece} piece
+ * @param {import('./species.mjs').OrganKind} kind
+ * @returns {boolean} whether such an organ may be built there now; the first payment for one kind closes the other
+ */
+export const mayCarry = (species, piece, kind) =>
+  piece.leaf === null && piece.flower === null && piece.paid[kind === 'leaf' ? 'flower' : 'leaf'] === 0 &&
+  allows(species, kind, piece.order, piece.place);
+
+/**
+ * @param {Readonly<Species>} species
+ * @param {Piece} piece
+ * @returns {('stem' | 'branch')[]} the steps by which the stem can go on from it now: the rules allow the new piece
+ */
+export function growthFrom(species, piece) {
+  const { order, place } = piece;
+  const actions = [];
+  if (isTip(piece) && allows(species, 'stem', order, place + 1)) actions.push('stem');
+  if (mayBranch(species, piece) && allows(species, 'stem', order + 1, 1)) actions.push('branch');
+  return actions;
+}
+
+/**
  * @param {Tree} tree
  * @param {Piece} piece made by pieceFrom from a piece of the tree
  * @returns {Piece} the same, now part of the tree
@@ -279,3 +302,11 @@ export function removeBranch(tree, piece) {
 /** @param {Tree} tree @returns {Organ[]} its leaves and flowers in the order of their pieces */
 export const organsOf = ({ pieces }) =>
   pieces.flatMap(({ leaf, flower }) => [leaf, flower].filter((organ) => organ !== null));
+
+/** @param {Pick<Tree, 'species' | 'pieces'>} tree @returns {number} of all its leaves, in full-size leaves */
+export const leafAreaOf = ({ species, pieces }) =>
+  species.leaf.size * pieces.filter(({ leaf }) => leaf !== null).length;
+
+/** @param {Pick<Tree, 'pieces'>} tree @returns {number} flowers built or begun */
+export const countFlowers = ({ pieces }) =>
+  pieces.filter(({ flower, paid }) => flower !== null || paid.flower > 0).length;

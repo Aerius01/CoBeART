@@ -4,8 +4,10 @@
 
 import { asFull, storeOf, supplyWith } from './network.mjs';
 import { leaveOrgan, takenByGrown } from './shade.mjs';
-import { allows } from './species.mjs';
-import { isTip, mayBranch, organsOf, pieceFrom, removeBranch, removeOrgan } from './tree.mjs';
+import { allows, organCost } from './species.mjs';
+import {
+  countFlowers, growthFrom, leafAreaOf, mayCarry, organsOf, pieceFrom, removeBranch, removeOrgan,
+} from './tree.mjs';
 import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } from './worth.mjs';
 
 /** @typedef {import('./tree.mjs').Piece} Piece */
@@ -32,8 +34,6 @@ const ANY_DIRECTION = Object.freeze({ azimuth: 0, splay: 0, turn: 0, jitter: 0 }
 
 // What comes back
 
-const organCost = ({ leaf, flower }, { kind }) => (kind === 'flower' ? flower.cost : leaf.cost * leaf.size);
-
 /** Energy that lies in a piece itself: its cost and what was paid towards things not built on it yet. */
 const pieceCost = ({ stem }, { length_m: length, paid }) =>
   stem.cost * length + paid.leaf + paid.flower + paid.stem + paid.branch;
@@ -50,7 +50,7 @@ function giveBack(plant, cost) {
 function loseOrgan(plant, around, { piece, kind }) {
   const organ = removeOrgan(plant, piece, kind);
   leaveOrgan(plant, around, organ);
-  return giveBack(plant, organCost(plant.species, organ));
+  return giveBack(plant, organCost(plant.species, kind));
 }
 
 function losePiece(plant, around, piece) {
@@ -59,7 +59,7 @@ function losePiece(plant, around, piece) {
   const organs = organsOf({ pieces: gone });
   for (const organ of organs) leaveOrgan(plant, around, organ);
   return giveBack(plant, gone.reduce((sum, each) => sum + pieceCost(species, each), 0) +
-    organs.reduce((sum, organ) => sum + organCost(species, organ), 0));
+    organs.reduce((sum, organ) => sum + organCost(species, organ.kind), 0));
 }
 
 function loseRing(plant) {
@@ -115,15 +115,12 @@ export function wither(plant, around, { areRootsServed, missed }, dt) {
 
 /** @returns {(organ: Organ) => number} worth of an organ full grown, less what comes back of it */
 function organJudge(plant, around, atBest) {
-  const { species, pieces } = plant;
-  const { leaf, mind } = species;
-  const leafArea = pieces.filter((piece) => piece.leaf !== null).length * leaf.size;
-  const flowers = pieces.filter(({ flower, paid }) => flower !== null || paid.flower > 0).length;
-  const need = seedNeed(species, leafArea, flowers - 1);
+  const { species } = plant;
+  const need = seedNeed(species, leafAreaOf(plant), countFlowers(plant) - 1);
   return (organ) => {
     const light = organ.grownLight;
     const taken = takenByGrown(plant, around, organ);
-    const back = mind.recover * organCost(species, organ);
+    const back = species.mind.recover * organCost(species, organ.kind);
     return atBest((prices) => (organ.kind === 'leaf' ? leafWorth(species, prices, light - taken, 0)
       : flowerWorth(species, prices, { need, light, taken, delay: 0 })) - back * prices.energy.value);
   };
@@ -195,7 +192,7 @@ export function dropRing(plant, { soil, soilLess }) {
 
 /** Left to pay for a leaf on new pieces above `from`; Infinity if the rules allow none or it is beyond `most`. */
 function leafOnNewPieces(species, from, action, most) {
-  let left = species.leaf.cost * species.leaf.size - from.paid[action];
+  let left = organCost(species, 'leaf') - from.paid[action];
   let piece = pieceFrom(species, from, ANY_DIRECTION, action, 0);
   while (left <= most) {
     if (!allows(species, 'stem', piece.order, piece.place)) return Infinity;
@@ -214,12 +211,9 @@ export function isDead(plant) {
   const { species, pieces, rings, energy } = plant;
   if (organsOf(plant).length > 0) return false;
   if (rings === 0) return true;
-  // The first payment for a flower has closed a piece to leaves.
-  const canPay = pieces.some(({ order, place, paid }) => place > 0 && paid.flower === 0 &&
-    allows(species, 'leaf', order, place) && species.leaf.cost * species.leaf.size - paid.leaf <= energy);
-  return !canPay && !pieces.some((piece) =>
-    (isTip(piece) && leafOnNewPieces(species, piece, 'stem', energy) <= energy) ||
-    (mayBranch(species, piece) && leafOnNewPieces(species, piece, 'branch', energy) <= energy));
+  return !pieces.some((piece) =>
+    (mayCarry(species, piece, 'leaf') && organCost(species, 'leaf') - piece.paid.leaf <= energy) ||
+    growthFrom(species, piece).some((action) => leafOnNewPieces(species, piece, action, energy) <= energy));
 }
 
 /**

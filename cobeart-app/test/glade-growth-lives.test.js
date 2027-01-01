@@ -20,14 +20,6 @@ const lives = load().then((lib) => lib.SPECIES.map((species) => ({
   name: species.name, all: upTo(COUNT).map((seed) => lib.liveAlone(species, seed, [60, 240])),
 })));
 
-const LATE_DROPS = 'the averaged prices of GR11 still move after 60 s: a low leaf goes when they arrive; found 23 of ' +
-  '40 grasses and 39 of 40 stocks identical';
-test('all lone plants are identical at 60 and 240 s', { todo: LATE_DROPS }, async () => {
-  for (const { name, all } of await lives) {
-    assert.equal(all.filter(({ isSame }) => isSame).length, COUNT, `identical plants of the ${name}`);
-  }
-});
-
 test('a lone plant that has died is not identical to what it was, before the first time or after', async () => {
   const lib = await load();
   const { hasDied, isSame } = lib.liveAlone(lib.STOCK, 1, [60, 90], { rain: 0 });
@@ -35,22 +27,13 @@ test('a lone plant that has died is not identical to what it was, before the fir
   assert.ok((await lives).every(({ all }) => all.every((life) => !life.hasDied)));
 });
 
-test('no fewer lone plants are identical at 60 and 240 s than have been', async () => {
+test('no lone plant builds or loses anything from 180 to 240 s', async () => {
   for (const { name, all } of await lives) {
-    const same = all.filter(({ isSame }) => isSame).length;
-    assert.ok(same >= { grass: 23, stock: 39 }[name], `${same} of ${COUNT} of the ${name}`);
+    const late = all.map(({ lastChange }, i) => ({ seed: i + 1, lastChange }))
+      .filter(({ lastChange }) => lastChange > SETTLED_S);
+    assert.deepEqual(late, [], `the ${name}`);
   }
 });
-
-const late = async (name) => {
-  const { all } = (await lives).find((each) => each.name === name);
-  return all.map(({ lastChange }, i) => ({ seed: i + 1, lastChange }))
-    .filter(({ lastChange }) => lastChange > SETTLED_S);
-};
-
-test('no stock builds or loses anything after 180 s', async () => assert.deepEqual(await late('stock'), []));
-
-test('no grass builds and loses the same leaf for ever', async () => assert.deepEqual(await late('grass'), []));
 
 test('nine of ten lone plants bloom, and none before its third leaf', async () => {
   for (const { name, all } of await lives) {

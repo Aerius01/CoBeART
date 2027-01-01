@@ -113,14 +113,18 @@ const numbersOf = ({ energy, water }) => [energy.value, energy.rate, water.value
  * Prices of the moment and the averaged ones. These only ever come closer to steady ones, so that without an end to it
  * a settled plant would never see the same prices twice and never rest. While prices still move the average is left
  * alone: it would otherwise follow a slow drought step by step.
- * @returns {import('./plan.mjs').PricesWith} of the moment
+ *
+ * What is not built yet will drink, and so dry the ground. Its prices go by the supply of that drier ground, as its
+ * pressure does in findOptions: by the ground as it is, a leaf looks cheap in poor ground, is built, water gets dear,
+ * the leaf goes and is built again for ever.
+ * @returns {import('./plan.mjs').PricesWith} for what is not built yet
  */
 function learnPrices(plant, { soil }, { income, upkeep }, dt) {
   const { species, rings, energy } = plant;
-  const supply = supplyWith(plant, soil, rings);
+  const pricesFor = (ground, wanted) =>
+    pricesOf(species, { energy, income, upkeep, supply: supplyWith(plant, ground, rings), wanted });
   const wanted = thirstOf(plant);
-  const pricesWith = (more) => pricesOf(species, { energy, income, upkeep, supply, wanted: wanted + more });
-  const now = pricesWith(0);
+  const now = pricesFor(soil, wanted);
   const usual = averaged(plant.usual, now, dt, species.mind.memory_s);
   const present = numbersOf(now);
   const isSteady = plant.prices !== null && numbersOf(plant.prices).every((number, i) => number === present[i]);
@@ -128,7 +132,7 @@ function learnPrices(plant, { soil }, { income, upkeep }, dt) {
     numbersOf(usual).every((number, i) => Math.abs(number - present[i]) <= ARRIVED * present[i]);
   plant.prices = now;
   plant.usual = hasArrived ? now : usual;
-  return pricesWith;
+  return (more) => pricesFor(soilToBuildIn(soil), wanted + more);
 }
 
 /** Open flowers make seeds from what the store can spare. Returns the energy spent and the seeds that are whole. */

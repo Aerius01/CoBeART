@@ -25,6 +25,13 @@ test('all lone plants are identical at 60 and 240 s', { todo: LATE_DROPS }, asyn
   }
 });
 
+test('no fewer lone plants are identical at 60 and 240 s than have been', async () => {
+  for (const { name, all } of await lives) {
+    const same = all.filter(({ isSame }) => isSame).length;
+    assert.ok(same >= { grass: 23, stock: 39 }[name], `${same} of ${COUNT} of the ${name}`);
+  }
+});
+
 const late = async (name) => {
   const { all } = (await lives).find((each) => each.name === name);
   return all.map(({ lastChange }, i) => ({ seed: i + 1, lastChange }))

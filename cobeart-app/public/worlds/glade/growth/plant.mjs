@@ -5,7 +5,7 @@
 import { invest } from './choice.mjs';
 import { die, dropRing, dropWorst, isDead, wither } from './losses.mjs';
 import { serveWater, spendEnergy, supplyWith } from './network.mjs';
-import { findOptions } from './plan.mjs';
+import { countFlowers, findOptions } from './plan.mjs';
 import { createShade, enterOrgan, growShade, readLight } from './shade.mjs';
 import { addLeaf, addPiece, createTree, drawDirection, organsOf, pieceFrom } from './tree.mjs';
 import { averaged, flowerWorthPerWater, leafPays, leafWorthPerWater, pricesOf, seedNeed } from './worth.mjs';
@@ -88,13 +88,14 @@ function catchLight(plant, around) {
 
 /**
  * Worth of an organ per water at the usual prices, full grown, or a young leaf would be left to dry for being young.
+ * A flower being paid for counts against the others, as where it was chosen.
  * @returns {(organ: Organ) => number}
  */
 function rankIn(plant) {
   const { species, usual } = plant;
   // Before its first prices a plant has a single organ, and nothing to rank.
   if (usual === null) return () => 0;
-  const need = seedNeed(species, leavesOf(plant).length * species.leaf.size, flowersOf(plant).length - 1);
+  const need = seedNeed(species, leavesOf(plant).length * species.leaf.size, countFlowers(plant) - 1);
   return ({ kind, grownLight: light }) => (kind === 'leaf' ? leafWorthPerWater(species, usual, light)
     : flowerWorthPerWater(species, usual, { need, light }));
 }

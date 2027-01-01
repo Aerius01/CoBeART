@@ -7,7 +7,7 @@ const GLADE = '../public/worlds/glade';
 const SETTINGS = 40;
 
 async function load() {
-  const files = ['dev/growth-lab', 'growth/plant', 'growth/network'];
+  const files = ['dev/growth-lab', 'growth/plant', 'growth/network', 'growth/shade', 'growth/worth'];
   const modules = await Promise.all(files.map((file) => import(`${GLADE}/${file}.mjs`)));
   return Object.assign({}, await loadGrowth(), ...modules);
 }
@@ -178,6 +178,149 @@ test('plants that rest equal plants that decide on every turn, in 40 random sett
     resting.forEach((states, turn) => assert.deepEqual(states, deciding[turn], `setting ${setting}, turn ${turn}`));
   }
   assert.ok(rested > 5000 && woken > 40, `${rested} turns rested, ${woken} times woken`);
+});
+
+/** A plant that has lived alone for `time` s, what it would see next in ground that the test gives, and turns in it. */
+function grownAlone(lib, species, seed, time) {
+  const lab = lib.createLab();
+  const { plant } = lib.addPlant(lab, species, seed, 50, 50);
+  lib.runUntil(lab, time);
+  const place = { x: 50, y: 50, rotation: 0, mmPerModelMetre: 1000 };
+  const aroundIn = (soil) => ({ map: lab.map, own: lab.own, place, time: lab.time + lib.TURN_S, soil, soilMore: soil,
+    soilLess: soil });
+  const turnIn = (soil) => {
+    const turn = lib.takeTurn(plant, aroundIn(soil), lib.TURN_S);
+    lab.time += lib.TURN_S;
+    return turn;
+  };
+  return { plant, aroundIn, turnIn };
+}
+const WET = { wetness: 1, share: 1 };
+const DRY = { wetness: 0, share: 0 };
+
+test('a ring that brings no more water is dropped on purpose', async () => {
+  const lib = await load();
+  for (const species of lib.SPECIES) {
+    const { plant, turnIn } = grownAlone(lib, species, 1, 60);
+    const { drunk } = turnIn(WET);
+    plant.rings += 2;
+    const { rings } = plant;
+    // The ground gives all that is drunk and hardly more, with a ring less as well.
+    const scarce = { wetness: 1, share: 1.1 * drunk };
+    for (let turn = 0; turn < 600 && plant.rings === rings; turn++) {
+      turnIn(scarce);
+      assert.equal(plant.rootHealth, 1, `the roots of the ${species.name} suffer`);
+    }
+    assert.equal(plant.rings, rings - 1, `rings of the ${species.name}`);
+  }
+});
+
+test('a moment of want does not make a plant drop a stem that would pay at the usual prices', async () => {
+  const lib = await load();
+  let bare = 0;
+  for (const species of lib.SPECIES) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { plant, turnIn } = grownAlone(lib, species, seed, 4 + seed / 10);
+      const { drunk } = turnIn(WET);
+      const pieces = [...plant.pieces];
+      bare += pieces.filter(({ kids, leaf, flower }) => kids.length === 0 && leaf === null && flower === null).length;
+      turnIn({ wetness: 1, share: 0.7 * drunk });
+      assert.ok(pieces.every((piece) => plant.pieces.includes(piece)), `${species.name} ${seed} dropped a piece`);
+    }
+  }
+  assert.ok(bare >= 10, `only ${bare} bare tips`);
+});
+
+test('a leaf photosynthesises just when its light is worth the water', async () => {
+  const lib = await load();
+  const seen = { on: 0, off: 0 };
+  for (const species of lib.SPECIES) {
+    const { income, water, photo_share: share, size } = species.leaf;
+    const lab = lib.createLab();
+    const { plant } = lib.addPlant(lab, species, 1, 50, 50);
+    lib.turnLab(lab);
+    for (let turn = 0; turn < 60; turn++) {
+      const { prices } = plant;
+      const leaves = lib.organsOf(plant).filter(({ kind }) => kind === 'leaf');
+      lib.turnLab(lab);
+      for (const { light, need, makesEnergy } of leaves) {
+        const pays = prices.energy.value * income * light > prices.water.value * water * share;
+        assert.equal(makesEnergy, pays, `${species.name}, light ${light}`);
+        near(need, water * size * (pays ? 1 : 1 - share), 'need');
+        seen[pays ? 'on' : 'off']++;
+      }
+    }
+  }
+  assert.ok(seen.on > 20 && seen.off > 20, JSON.stringify(seen));
+});
+
+test('flowers without water make no seeds', async () => {
+  const lib = await load();
+  for (const species of lib.SPECIES) {
+    const { plant, turnIn } = grownAlone(lib, species, 1, 60);
+    plant.energy = 5;
+    assert.ok(turnIn(WET).books.seeds > 0, `the ${species.name} makes no seeds in wet ground`);
+    plant.energy = 5;
+    assert.equal(turnIn(DRY).books.seeds, 0, `dry flowers of the ${species.name} made seeds`);
+    assert.ok(lib.organsOf(plant).some(({ kind }) => kind === 'flower'));
+  }
+});
+
+/** Worth per water by hand, where `others` flowers count beside the one that is ranked. */
+function ranksByHand({ species, usual: { energy } }, leaves, others) {
+  const { leaf, flower, seed } = species;
+  const met = others * flower.seed_rate / (seed.wish * leaves * leaf.size);
+  const need = (1 + Math.exp(-seed.offset)) / (1 + Math.exp(seed.steepness * met - seed.offset));
+  const used = flower.upkeep + flower.seed_rate * seed.cost;
+  return ({ kind, grownLight }) => (kind === 'leaf'
+    ? energy.value * (leaf.income * grownLight - leaf.upkeep) / leaf.water
+    : need * grownLight * flower.worth * (flower.cost * energy.rate + used) / flower.water);
+}
+
+/** Which of the organs get water this turn with a given rank; the plant's turn then does all this again. */
+function servedBy(lib, plant, around, organs, rankOf) {
+  lib.growShade(plant, around);
+  lib.readLight(plant, around);
+  for (const organ of organs) {
+    if (organ.kind === 'leaf') organ.makesEnergy = lib.leafPays(plant.species, plant.prices, organ.light);
+  }
+  lib.serveWater(plant, around.soil, rankOf);
+  return organs.map(({ isServed }) => isServed);
+}
+
+test('in a shortage a flower ranks by all other flowers, built or begun, and not by itself', async () => {
+  const lib = await load();
+  const seen = { refused: 0, begun: 0, byItself: 0, byBuilt: 0 };
+  for (const species of lib.SPECIES) {
+    for (let seed = 1; seed <= 30; seed++) {
+      const { plant, aroundIn, turnIn } = grownAlone(lib, species, seed, 20);
+      const chance = chanceFrom(lib, seed);
+      const { drunk } = turnIn(WET);
+      for (let round = 0; round < 12; round++) {
+        // So that flowers rank among the leaves, now higher and now lower.
+        plant.species = lib.changeSpecies(species, { flower: { worth: species.flower.worth * 0.1 * 20 ** chance() } });
+        const empty = plant.pieces.find(({ place, leaf, flower }) => place > 0 && leaf === null && flower === null);
+        if (empty !== undefined) empty.paid.flower = round % 2 === 0 ? 0 : 0.01;
+        const organs = lib.organsOf(plant);
+        for (const organ of organs) organ.health = 1;
+        const around = aroundIn({ wetness: 1, share: (0.3 + 0.6 * chance()) * drunk });
+        const built = organs.filter(({ kind }) => kind === 'flower').length;
+        const begun = plant.pieces.filter(({ flower, paid }) => flower === null && paid.flower > 0).length;
+        const servedWith = (others) =>
+          servedBy(lib, plant, around, organs, ranksByHand(plant, organs.length - built, others));
+        const isOther = (others) => String(servedWith(others)) !== String(expected);
+        const expected = servedWith(built + begun - 1);
+        seen.byItself += isOther(built + begun);
+        seen.byBuilt += isOther(built - 1);
+        seen.refused += organs.some(({ kind }, i) => kind === 'flower' && !expected[i]);
+        seen.begun += begun > 0;
+        turnIn(around.soil);
+        assert.deepEqual(organs.map(({ isServed }) => isServed), expected, `${species.name} ${seed}, round ${round}`);
+      }
+    }
+  }
+  // Where counting otherwise would serve others, the turn can tell.
+  assert.ok(Object.values(seen).every((number) => number >= 5), JSON.stringify(seen));
 });
 
 test('what plants drink leaves the ground, whoever comes first', async () => {

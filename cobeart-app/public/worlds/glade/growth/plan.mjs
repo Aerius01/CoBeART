@@ -244,6 +244,10 @@ function growthFrom(species, piece) {
   return actions;
 }
 
+/** @param {Pick<Plant, 'pieces'>} plant @returns {number} flowers built or begun */
+export const countFlowers = ({ pieces }) =>
+  pieces.filter(({ flower, paid }) => flower !== null || paid.flower > 0).length;
+
 /**
  * Finds all that could be built next, paying or not. Changes nothing but the `directions` of pieces that had none, for
  * which the plant's random numbers move on.
@@ -256,7 +260,7 @@ function growthFrom(species, piece) {
 export function findOptions(plant, around, prices, pricesWith = () => prices) {
   const { species, pieces } = plant;
   const leafArea = species.leaf.size * pieces.filter(({ leaf }) => leaf !== null).length;
-  const flowers = pieces.filter(({ flower, paid }) => flower !== null || paid.flower > 0).length;
+  const flowers = countFlowers(plant);
   const need = seedNeed(species, leafArea, flowers);
   const pressures = pressuresAtFullNeed(plant, around.soil);
   const judging = {

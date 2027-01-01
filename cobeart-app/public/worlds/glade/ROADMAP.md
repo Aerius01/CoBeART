@@ -138,7 +138,7 @@ At the end a single plant of either species lives by GR1 to GR16 in Node, tested
 - **`shade.mjs`:** the only writer of the light map.
 - **`solvePressure(plant, atBase)`** (`growth/network.mjs`): writes `flow`, `pressure` and `resistance` of every piece from its `draw`.
 - **`Prices`** (`growth/worth.mjs`): `{energy: {value, rate}, water: {value, rate}}`, once for the moment and once averaged.
-- **`Option`** (`growth/plan.mjs`): `{piece, action, cost, left, worth, ratio, direction}`, `piece` null for a ring; it pays when `ratio` is above 1.
+- **`Option`** (`growth/plan.mjs`): `{piece, action, cost, left, ratio, net, direction}`, `piece` null for a ring. `cost` and `left` are of the next step only; `ratio` and `net` (worth less what is left to pay) are of the whole plan. It pays when `ratio` is above 1. The list holds those that do not pay too, as losses ask what could still grow.
 - **`Around`** (typedef in `growth/tree.mjs`), what the world hands a plant for its turn: `{map, own, place, time, soil, soilMore, soilLess}`, each soil `{wetness, share}`: the mean fill of its cells from 0 to 1, and the water per s it may take; with its rings, one more and one less. The engine never reads the grid.
 
 ### 1.1 Species as data, and the tree (Sonnet, wave 1)
@@ -172,7 +172,7 @@ At the end a single plant of either species lives by GR1 to GR16 in Node, tested
 
 ### 1.5 Planning and choice (Opus, wave 3)
 
-- **Owns:** `growth/plan.mjs`, `growth/choice.mjs`; tests `glade-growth-plan`, `glade-growth-choice`
+- **Owns:** `growth/plan.mjs`, `growth/choice.mjs`, `growth/species.mjs` (one constant); tests `glade-growth-plan`, `glade-growth-choice`
 - **Uses:** 1.1 to 1.4
 - **Why Opus:** plans and builds must agree, or plants churn.
 - **Scope:** the options of a plant and the walk up imagined stems (GR14); the draw and the payments (GR12, GR13); the first payment settles the direction and closes the other option of leaf or flower.
@@ -286,5 +286,11 @@ A trial (GR9). It stays only if the user sees a gain.
 - **The simulator itself:** two faults found in its `Affect.cs` (interest rate looked up by list position, recipe cost counted once too often) are the user's to fix there.
 
 ## Outcomes
+
+### Phase 1 (running)
+
+- **Wave 1:** 1.1 `41c16b1`. **Wave 2:** 1.2 `8379920`, 1.3 `3835bd9`, 1.4 `8d34018`; 618 tests pass.
+- **For Phase 4, formulas kept as in the prototype:** whether a leaf photosynthesises compares values only, while its worth also divides energy and water by their own discount rates, so the two can disagree; the benefit of a flower is not scaled by the price of energy, so plentiful energy makes flowers cheap; a ring is discounted at the rate of water. The ranges in the checks of a species are a first judgement and may be widened.
+- **New against the prototype:** bare pieces get what water the organs leave in a shortage; the supply counts organs only and what the roots use, 1 to 2% above the prototype's.
 
 One subsection per phase: commit ids, test results, decisions, lessons, and the next phase's base commit.

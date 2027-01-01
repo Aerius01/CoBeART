@@ -27,6 +27,11 @@ const pricesFrom = (chance) => ({
   energy: { value: 0.3 + 0.7 * chance(), rate: 0.18 + 0.05 * chance() },
   water: { value: 70 * (0.02 + 0.2 * chance() ** 2), rate: 0.18 + 0.05 * chance() },
 });
+/** Water that gets dearer, and is discounted faster, with what is wanted more. */
+const dearerFrom = ({ energy, water }, chance) => {
+  const [value, rate] = [60 * chance(), 3 * chance()];
+  return (more) => ({ energy, water: { value: water.value * (1 + value * more), rate: water.rate + rate * more } });
+};
 const CHEAP = { energy: { value: 0.5, rate: 0.2 }, water: { value: 2, rate: 0.2 } };
 
 /** Makes a tree a plant whose organs are full grown, in wet ground, lit and served. */
@@ -51,7 +56,7 @@ function prepare(lib, plant, around) {
   return lib.serveWater(plant, around.soil, () => 1);
 }
 
-/** Plants of both species, with payments on some steps, by seed. */
+/** Plants of both species, with payments on some steps and leaves that do not photosynthesise, by seed. */
 function* randomPlants(lib, count) {
   for (const species of lib.SPECIES) {
     for (let seed = 1; seed <= count; seed++) {
@@ -65,7 +70,11 @@ function* randomPlants(lib, count) {
         for (const action of ['stem', 'branch']) if (chance() < 0.3) piece.paid[action] = 0.02 * chance();
       }
       plant.ringPaid = 0.1 * chance();
-      yield { species, seed, plant, around, prices: pricesFrom(chance), label: `${species.name} ${seed}` };
+      for (const { leaf } of plant.pieces) if (leaf !== null) leaf.makesEnergy = chance() < 0.7;
+      prepare(lib, plant, around);
+      const prices = pricesFrom(chance);
+      const pricesWith = dearerFrom(prices, chance);
+      yield { species, seed, plant, around, prices, pricesWith, label: `${species.name} ${seed}` };
     }
   }
 }
@@ -112,18 +121,37 @@ function litOnceBuilt(lib, plant, around, piece, kind) {
   return lit;
 }
 
-/** Worth of an organ; what it takes counts only where the light alone brings more than `least`. */
-function builtWorth(lib, { plant, around, prices }, piece, kind, need, delay, least) {
+/**
+ * Worth of an organ at the prices that its own water and what is `drawn` before it cause; what it takes counts only
+ * where the light alone brings more than `least`.
+ */
+function builtWorth(lib, { plant, around, pricesWith }, piece, kind, need, { delay = 0, drawn = 0, least }) {
+  const prices = pricesWith(drawn + waterByHand(plant.species, kind));
   const lit = { need, ...litOnceBuilt(lib, plant, around, piece, kind) };
   const alone = worthByHand(plant.species, prices, kind, { ...lit, taken: 0 }, delay);
   return alone > least ? worthByHand(plant.species, prices, kind, lit, delay) : alone;
+}
+
+/** Does `work` with the draws of a plant all of whose served leaves photosynthesise, and brings back the real ones. */
+function atFullNeed(lib, plant, work) {
+  const { leaf: { water, size, photo_share: share } } = plant.species;
+  const off = plant.pieces.filter(({ leaf }) => leaf !== null && leaf.isServed && !leaf.makesEnergy);
+  const draws = off.map(({ draw }) => draw);
+  for (const piece of off) piece.draw += water * size * share;
+  const result = work();
+  off.forEach((piece, i) => { piece.draw = draws[i]; });
+  lib.solvePressure(plant, 1);
+  return result;
 }
 
 /**
  * Builds the stem of a plan piece by piece, with pressure from the network, and takes it down again.
  * @returns {{ratio: number, net: number, kind: string, ahead: number}[]} every stop that carries something
  */
-function stopsByBuilding(lib, state, { piece, action }, direction) {
+const stopsByBuilding = (lib, state, option, direction) =>
+  atFullNeed(lib, state.plant, () => stopsOf(lib, state, option, direction));
+
+function stopsOf(lib, state, { piece, action }, direction) {
   const { plant, around, prices } = state;
   const { species } = plant;
   const { stem, pace } = species;
@@ -134,6 +162,7 @@ function stopsByBuilding(lib, state, { piece, action }, direction) {
   let cost = -piece.paid[action];
   let worth = 0;
   let delay = 0;
+  let drawn = 0;
   let at = piece;
   let first = null;
   for (let ahead = 1; ahead <= 5; ahead++) {
@@ -144,6 +173,7 @@ function stopsByBuilding(lib, state, { piece, action }, direction) {
     at = lib.addPiece(plant, next);
     first ??= at;
     at.draw = stem.water * at.length_m;
+    drawn += at.draw;
     cost += stem.cost * at.length_m;
     worth -= at.length_m * (e * stem.upkeep / prices.energy.rate + prices.water.value * stem.water / prices.water.rate);
     delay += pace.build_s;
@@ -156,13 +186,14 @@ function stopsByBuilding(lib, state, { piece, action }, direction) {
       const holds = [...served, at].every(({ pressure }) => pressure >= 0.25);
       at.draw -= use;
       const price = costByHand(species, kind) * e;
-      const value = builtWorth(lib, state, at, kind, need, delay, price);
+      const value = builtWorth(lib, state, at, kind, need, { delay, drawn, least: price });
       if (holds && value > price && (best === null || value - price > best.value - best.price)) {
         best = { kind, use, value, price };
       }
     }
     if (best !== null) {
       at.draw += best.use;
+      drawn += best.use;
       cost += best.price / e;
       worth += best.value;
       delay += pace.build_s;
@@ -171,27 +202,24 @@ function stopsByBuilding(lib, state, { piece, action }, direction) {
     if (lib.allows(species, 'flower', at.order, at.place)) break;
   }
   if (first !== null) lib.removeBranch(plant, first);
-  lib.solvePressure(plant, 1);
   lib.readLight(plant, around);
   return stops;
 }
 
 /** Whether the pressure holds here and at all that is served with an organ's draw added, solved anew. */
-function holdsWith(lib, plant, piece, use) {
+const holdsWith = (lib, plant, piece, use) => atFullNeed(lib, plant, () => {
   piece.draw += use;
   lib.solvePressure(plant, 1);
-  const holds = plant.pieces.every((each) => (!each.isServed && each !== piece) || each.pressure >= 0.22);
   piece.draw -= use;
-  lib.solvePressure(plant, 1);
-  return holds;
-}
+  return plant.pieces.every((each) => (!each.isServed && each !== piece) || each.pressure >= 0.22);
+});
 
 test('leaf and flower options equal the worth of the organ once built, by hand', async () => {
   const lib = await load();
   const seen = { leaf: 0, flower: 0, paying: 0, paid: 0, taking: 0 };
   for (const state of randomPlants(lib, 60)) {
-    const { species, plant, around, prices, label } = state;
-    const options = lib.findOptions(plant, around, prices);
+    const { species, plant, around, prices, pricesWith, label } = state;
+    const options = lib.findOptions(plant, around, prices, pricesWith);
     const organs = options.filter(({ action }) => ORGANS.includes(action));
     const expected = plant.pieces.flatMap((piece) => ORGANS
       .filter((kind) => piece.place > 0 && piece.leaf === null && piece.flower === null &&
@@ -205,7 +233,7 @@ test('leaf and flower options equal the worth of the organ once built, by hand',
       assert.equal(cost, costByHand(species, action));
       near(left, cost - piece.paid[action], label);
       const due = Math.max(LEAST_LEFT, left) * e;
-      const worth = builtWorth(lib, state, piece, action, needByHand(plant, piece), 0, due);
+      const worth = builtWorth(lib, state, piece, action, needByHand(plant, piece), { least: due });
       near(ratio, worth / due, `${label} ${action} ratio`);
       near(net, worth - left * e, `${label} ${action} net`);
       assert.equal(direction, null);
@@ -221,9 +249,9 @@ test('leaf and flower options equal the worth of the organ once built, by hand',
 test('a plan is the best of all stops of its directions, each as if built step by step', async () => {
   const lib = await load();
   const seen = { stem: 0, branch: 0, nothing: 0, further: 0, leaf: 0, flower: 0, paid: 0 };
-  for (const state of randomPlants(lib, 20)) {
-    const { species, plant, around, prices, label } = state;
-    const options = lib.findOptions(plant, around, prices)
+  for (const state of randomPlants(lib, 30)) {
+    const { species, plant, around, prices, pricesWith, label } = state;
+    const options = lib.findOptions(plant, around, prices, pricesWith)
       .filter(({ action }) => action === 'stem' || action === 'branch');
     const open = plant.pieces.flatMap((piece) => [
       ...(lib.isTip(piece) && lib.allows(species, 'stem', piece.order, piece.place + 1) ? [[piece, 'stem']] : []),
@@ -269,12 +297,13 @@ test('the spare draw of every piece equals the least over all served pieces', as
   const seen = { none: 0, some: 0, otherBranch: 0 };
   for (const { plant, label } of randomPlants(lib, 60)) {
     const served = plant.pieces.filter(({ isServed }) => isServed);
+    const pressures = lib.pressuresAtFullNeed(plant, WET);
     for (const margin of [0, 0.02, 0.05]) {
-      const spare = lib.spareDraws(plant, margin);
+      const spare = lib.spareDraws(plant, pressures, margin);
       assert.equal(spare.size, plant.pieces.length);
       for (const piece of plant.pieces) {
         const limits = served.map((each) =>
-          Math.max(0, each.pressure - 0.2 - margin) / sharedResistance(piece, each));
+          Math.max(0, pressures.get(each) - 0.2 - margin) / sharedResistance(piece, each));
         const expected = Math.min(...limits);
         near(spare.get(piece), expected, `${label} piece ${plant.pieces.indexOf(piece)}`);
         seen[expected === 0 ? 'none' : 'some']++;
@@ -285,14 +314,17 @@ test('the spare draw of every piece equals the least over all served pieces', as
   for (const [what, count] of Object.entries(seen)) assert.ok(count >= 100, `${what} seen ${count} times`);
 });
 
-test('what an option builds leaves all that was served with water', async () => {
+test('what an option builds leaves all that was served with water, also once every leaf photosynthesises', async () => {
   const lib = await load();
   const seen = { leaf: 0, flower: 0, stem: 0, branch: 0, planned: 0 };
   for (const state of randomPlants(lib, 300)) {
-    const { plant, around, prices, species, label } = state;
+    const { plant, around, prices, pricesWith, species, label } = state;
     const served = [...plant.pieces, ...lib.organsOf(plant)].filter(({ isServed }) => isServed);
+    const offs = plant.pieces.map(({ leaf }) => leaf).filter((leaf) => leaf !== null && !leaf.makesEnergy);
     const check = (what) => {
+      for (const leaf of offs) leaf.makesEnergy = true;
       prepare(lib, plant, around);
+      for (const leaf of offs) leaf.makesEnergy = false;
       assert.equal(served.filter(({ isServed }) => !isServed).length, 0, `${label}: ${what} takes water from others`);
     };
     const add = { leaf: lib.addLeaf, flower: lib.addFlower };
@@ -305,7 +337,7 @@ test('what an option builds leaves all that was served with water', async () => 
       lib.leaveOrgan(plant, around, organ);
       lib.removeOrgan(plant, piece, kind);
     };
-    for (const option of lib.findOptions(plant, around, prices).filter(({ ratio }) => ratio > 1)) {
+    for (const option of lib.findOptions(plant, around, prices, pricesWith).filter(({ ratio }) => ratio > 1)) {
       const { piece, action, direction } = option;
       if (action === 'ring') continue;
       seen[action]++;
@@ -391,19 +423,43 @@ test('a plan keeps more pressure in hand than a build', async () => {
   assert.equal(stemRatio(optionsAt(groundFor(4, 0.25 - 1e-9), 3)), 0);
 });
 
+test('a piece without water gets a leaf only if its pressure holds once all leaves photosynthesise', async () => {
+  const lib = await load();
+  const { leaf, stem } = lib.GRASS;
+  const hasLeaf = (more) => {
+    const { plant, around } = plantOf(lib, straightStem(lib, lib.GRASS, 3, { leaves: [1] }));
+    const [, , , top] = plant.pieces;
+    plant.pieces[1].leaf.makesEnergy = false;
+    const all = prepare(lib, plant, around).drunk;
+    // Enough for all but the bare top.
+    const share = all - 0.5 * stem.water * stem.length_m;
+    const soilWith = (pressure) => ({ wetness: 0.4 * pressure, share });
+    around.soil = soilWith(1);
+    prepare(lib, plant, around);
+    const fall = 1 - lib.pressuresAtFullNeed(plant, around.soil).get(top) + leaf.water * leaf.size * top.resistance;
+    around.soil = soilWith(0.22 + fall + more);
+    prepare(lib, plant, around);
+    assert.deepEqual(plant.pieces.map(({ isServed }) => isServed), [true, true, true, false]);
+    return lib.findOptions(plant, around, CHEAP).some(({ piece, action }) => piece === top && action === 'leaf');
+  };
+  assert.ok(hasLeaf(1e-9));
+  assert.ok(!hasLeaf(-1e-9));
+});
+
 test('a piece built for a leaf gets a leaf option that pays', async () => {
   const lib = await load();
   let built = 0;
   for (const state of randomPlants(lib, 30)) {
-    const { plant, around, prices, species, label } = state;
-    for (const option of lib.findOptions(plant, around, prices)) {
+    const { plant, around, prices, pricesWith, species, label } = state;
+    for (const option of lib.findOptions(plant, around, prices, pricesWith)) {
       const { piece, action, ratio, direction } = option;
       if (direction === null || ratio <= 1) continue;
       const [stop] = stopsByBuilding(lib, state, option, direction);
       if (stop?.ahead !== 1 || stop.kind !== 'leaf') continue;
       const added = lib.addPiece(plant, lib.pieceFrom(species, piece, direction, action, around.time));
       prepare(lib, plant, around);
-      const after = lib.findOptions(plant, around, prices)
+      const water = species.stem.water * added.length_m;
+      const after = lib.findOptions(plant, around, prices, (more) => pricesWith(water + more))
         .find((each) => each.piece === added && each.action === 'leaf');
       assert.ok(after !== undefined && after.ratio > 1, `${label} ${action}: ${after?.ratio}`);
       built++;
@@ -435,6 +491,7 @@ test('without roots only a ring can be built', async () => {
     const paying = lib.findOptions(plant, around, CHEAP).filter(({ ratio }) => ratio > 0);
     assert.deepEqual(paying.map(({ action }) => action), ['ring']);
     // Nothing is served, so there is nothing that a draw could harm.
-    assert.ok([...lib.spareDraws(plant, 0.02).values()].every((spare) => spare === Infinity));
+    const spares = lib.spareDraws(plant, lib.pressuresAtFullNeed(plant, WET), 0.02);
+    assert.ok([...spares.values()].every((spare) => spare === Infinity));
   }
 });

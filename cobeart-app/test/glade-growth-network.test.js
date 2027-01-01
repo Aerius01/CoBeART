@@ -163,6 +163,36 @@ test('in a shortage water goes by rank, as far as ground and pressure allow', ()
   assert.ok(Object.values(seen).every((count) => count > 30), JSON.stringify(seen));
 });
 
+test('pressures at full need are those with every served leaf photosynthesising, and the plant stays as it was', () => {
+  const seen = { lower: 0, unserved: 0, dry: 0 };
+  for (let seed = 0; seed < 200; seed++) {
+    const chance = chanceFrom(growth, seed);
+    const plant = randomPlant(growth.SPECIES[seed % 2], seed, chance, { steps: 20 + Math.floor(chance() * 100) });
+    const organs = growth.organsOf(plant);
+    const soil = { wetness: 0.6 * chance(), share: 1e6 };
+    const { areRootsServed } = net.serveWater(plant, soil, () => chance());
+    const flowsOf = () =>
+      plant.pieces.map(({ draw, flow, pressure, resistance }) => [draw, flow, pressure, resistance]);
+    const before = flowsOf();
+    const pressures = net.pressuresAtFullNeed(plant, soil);
+    assert.deepEqual(flowsOf(), before);
+    if (!areRootsServed) {
+      for (const piece of plant.pieces) assert.equal(pressures.get(piece), net.atBase(soil.wetness));
+      seen.dry++;
+      continue;
+    }
+    const served = (list) => list.filter(({ isServed }) => isServed);
+    const full = served(organs).map((organ) => ({ ...organ, makesEnergy: true }));
+    const slow = slowWater(plant, served(plant.pieces), full, net.atBase(soil.wetness));
+    for (const piece of plant.pieces) {
+      near(pressures.get(piece), slow.pressureAt(piece), 1e-9, 'pressure');
+      seen.lower += pressures.get(piece) < piece.pressure - 1e-6;
+    }
+    seen.unserved += full.length < organs.length;
+  }
+  assert.ok(Object.values(seen).every((count) => count > 10), JSON.stringify(seen));
+});
+
 test('a bare tip is served in a shortage that refuses an organ', () => {
   // Leaves on places 1 to 3 and a bare fourth piece; what lacks is more than the tip uses and less than a leaf does.
   const plant = asPlant(straightStem(growth, growth.GRASS, 4, { leaves: [1, 2, 3] }), () => 0.5, 3);

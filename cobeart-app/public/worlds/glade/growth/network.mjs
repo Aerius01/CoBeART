@@ -147,6 +147,28 @@ export function serveWater(plant, soil, rankOf) {
 }
 
 /**
+ * The pressure that every piece would have with each leaf that gets water photosynthesising. A young leaf leaves it off
+ * until it catches light and then drinks more, which a plan must allow for.
+ * @param {Plant} plant as serveWater left it, and left so
+ * @param {Soil} soil
+ * @returns {Map<import('./tree.mjs').Piece, number>}
+ */
+export function pressuresAtFullNeed(plant, soil) {
+  const { pieces, species } = plant;
+  const solve = () =>
+    solveFlows(plant, atBase(soil.wetness), pieces[0].isServed ? species.root.water * plant.rings : 0);
+  const draws = pieces.map(({ draw }) => draw);
+  for (const { piece, kind, need, isServed } of organsOf(plant)) {
+    if (isServed) piece.draw += waterNeed(species, { kind, makesEnergy: true }) - need;
+  }
+  solve();
+  const pressures = new Map(pieces.map((piece) => [piece, piece.pressure]));
+  pieces.forEach((piece, i) => { piece.draw = draws[i]; });
+  solve();
+  return pressures;
+}
+
+/**
  * Water per s that the plant could take up with `rings`, what the roots use included: its present flows, scaled by how
  * much further the pressure on the way to its organs could fall (their mean, weighted by need). Losses grow in step
  * with the flow, so this counts the stems too. While no organ drinks there is no way to measure, and it is what the

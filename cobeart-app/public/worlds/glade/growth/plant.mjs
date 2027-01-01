@@ -112,11 +112,14 @@ const numbersOf = ({ energy, water }) => [energy.value, energy.rate, water.value
  * Prices of the moment and the averaged ones. These only ever come closer to steady ones, so that without an end to it
  * a settled plant would never see the same prices twice and never rest. While prices still move the average is left
  * alone: it would otherwise follow a slow drought step by step.
+ * @returns {import('./plan.mjs').PricesWith} of the moment
  */
 function learnPrices(plant, { soil }, { income, upkeep }, dt) {
   const { species, rings, energy } = plant;
   const supply = supplyWith(plant, soil, rings);
-  const now = pricesOf(species, { energy, income, upkeep, supply, wanted: thirstOf(plant) });
+  const wanted = thirstOf(plant);
+  const pricesWith = (more) => pricesOf(species, { energy, income, upkeep, supply, wanted: wanted + more });
+  const now = pricesWith(0);
   const usual = averaged(plant.usual, now, dt, species.mind.memory_s);
   const present = numbersOf(now);
   const isSteady = plant.prices !== null && numbersOf(plant.prices).every((number, i) => number === present[i]);
@@ -124,6 +127,7 @@ function learnPrices(plant, { soil }, { income, upkeep }, dt) {
     numbersOf(usual).every((number, i) => Math.abs(number - present[i]) <= ARRIVED * present[i]);
   plant.prices = now;
   plant.usual = hasArrived ? now : usual;
+  return pricesWith;
 }
 
 /** Open flowers make seeds from what the store can spare. Returns the energy spent and the seeds that are whole. */
@@ -155,11 +159,13 @@ function seenBy(plant, { map, place, soil, soilMore, soilLess }) {
 
 /**
  * Drops one thing that no longer pays, or else builds. What could still grow is judged at both prices, as what stands
- * is (GR11), so the options are searched twice unless the prices are the same; only those of the moment are built.
+ * is (GR11), so the options are searched twice unless the prices are the same; only those of the moment are built. The
+ * averaged prices are a memory of many turns and do not say what more thirst would make of them, so they stay as they
+ * are: that can keep a piece for a while, until they arrive, but builds nothing.
  */
-function decide(plant, around, dt) {
+function decide(plant, around, pricesWith, dt) {
   const { prices, usual } = plant;
-  const options = findOptions(plant, around, prices);
+  const options = findOptions(plant, around, prices, pricesWith);
   const prospects = usual === prices ? options : [...options, ...findOptions(plant, around, usual)];
   const branch = dropWorst(plant, around, prospects, prices);
   const loss = branch.hasLost ? branch : dropRing(plant, around);
@@ -171,13 +177,13 @@ function decide(plant, around, dt) {
  * One decision, or none: a decision that does nothing leaves the plant as it was, random numbers included, so the same
  * plant that sees exactly the same again would do nothing again, and rests.
  */
-function decideOrRest(plant, around, dt) {
+function decideOrRest(plant, around, pricesWith, dt) {
   const seen = seenBy(plant, around);
   const { idle } = plant;
   if (idle !== null && idle.length === seen.length && idle.every((value, i) => value === seen[i])) {
     return { spent: 0, returned: 0, hasRested: true };
   }
-  const { spent, returned, isIdle } = decide(plant, around, dt);
+  const { spent, returned, isIdle } = decide(plant, around, pricesWith, dt);
   plant.idle = isIdle ? seen : null;
   return { spent, returned, hasRested: false };
 }
@@ -195,14 +201,14 @@ export function takeTurn(plant, around, dt) {
   catchLight(plant, around);
   const { drunk, areRootsServed } = serveWater(plant, around.soil, rankIn(plant));
   const flows = spendEnergy(plant, dt);
-  learnPrices(plant, around, flows, dt);
+  const pricesWith = learnPrices(plant, around, flows, dt);
   const withered = wither(plant, around, { areRootsServed, missed: flows.missed }, dt);
   const hasDied = isDead(plant);
   if (hasDied) die(plant, around);
   const seeds = makeSeeds(plant, around.time, flows.upkeep, dt);
   // After a loss, light, flows and prices are those of a plant that is no more. It decides on its next turn.
   if (withered.hasLost) plant.idle = null;
-  const decided = withered.hasLost || hasDied ? NOT_DECIDED : decideOrRest(plant, around, dt);
+  const decided = withered.hasLost || hasDied ? NOT_DECIDED : decideOrRest(plant, around, pricesWith, dt);
   return {
     drunk, ripe: seeds.ripe, hasDied, haveRingsChanged: plant.rings !== ringsBefore, hasRested: decided.hasRested,
     books: {

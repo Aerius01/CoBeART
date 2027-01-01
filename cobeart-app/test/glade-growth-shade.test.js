@@ -340,7 +340,7 @@ test('slots are used again, and the blades outgrow their first size unharmed', a
   assert.deepEqual(around.map.shade, filledAnew(lib, [{ plant, place: around.place }], around));
   const size = plant.shade.blades.length;
   for (let round = 0; round < 5; round++) {
-    const gone = plant.pieces.slice(5, 20).map((piece) => lib.removeOrgan(plant, piece, 'leaf'));
+    const gone = plant.pieces.slice(5, 20).map((piece) => lib.removeOrgan(piece, 'leaf'));
     const slots = gone.map(({ slot }) => slot);
     for (const leaf of gone) {
       lib.leaveOrgan(plant, around, leaf);
@@ -349,7 +349,7 @@ test('slots are used again, and the blades outgrow their first size unharmed', a
     const fresh = plant.pieces.slice(5, 20).map((piece) => lib.addFlower(plant, piece, 0.1));
     for (const flower of fresh) lib.enterOrgan(plant, around, flower);
     assert.deepEqual(fresh.map(({ slot }) => slot).sort(), slots.sort());
-    for (const flower of fresh) lib.leaveOrgan(plant, around, lib.removeOrgan(plant, flower.piece, 'flower'));
+    for (const flower of fresh) lib.leaveOrgan(plant, around, lib.removeOrgan(flower.piece, 'flower'));
     for (const piece of plant.pieces.slice(5, 20)) lib.enterOrgan(plant, around, lib.addLeaf(plant, piece, 0));
   }
   assert.equal(plant.shade.blades.length, size);

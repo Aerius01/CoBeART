@@ -24,7 +24,7 @@ import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } fr
 
 /**
  * What this module needs of a plant; `ringPaid` is the energy paid towards the next ring.
- * @typedef {import('./network.mjs').Plant & import('./shade.mjs').ShadedTree & {ringPaid: number}} Plant
+ * @typedef {import('./network.mjs').RootedTree & import('./shade.mjs').ShadedTree & {ringPaid: number}} GrowingPlant
  */
 
 /**
@@ -44,7 +44,7 @@ import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } fr
 /**
  * What every option of one turn is judged by.
  * @typedef {object} Judging
- * @property {Plant} plant
+ * @property {GrowingPlant} plant
  * @property {Around} around
  * @property {Outlook} outlook
  * @property {Prices} prices
@@ -65,7 +65,10 @@ const MOST_AHEAD = 5;
  */
 const BUILD_MARGIN = 0.02;
 const PLAN_MARGIN = 0.05;
-/** Energy below which what is left to pay counts as this much, or the return of a nearly paid step would be endless. */
+/**
+ * Energy below which what is left to pay counts as this much, or the return of a nearly paid step would be endless:
+ * 0.02 leaves of 10 cm2, the prototype's unit, in full-size leaves of 14.352 cm2.
+ */
 const LEAST_LEFT = 0.02 * 10 / 14.352;
 
 const returnOf = (worth, left, { energy }) =>
@@ -74,7 +77,7 @@ const returnOf = (worth, left, { energy }) =>
 /**
  * How much more may be drawn at each piece, so that every piece served now keeps `margin` above the least pressure. A
  * draw lowers the pressure of another piece by the resistance of the way from the ground that the two share.
- * @param {Plant} plant as serveWater left it
+ * @param {GrowingPlant} plant as serveWater left it
  * @param {Pressures} pressures
  * @param {number} margin
  * @returns {Spare} 0 where something served has less than the margin already, Infinity where nothing is served. What a
@@ -234,7 +237,7 @@ function ringOption({ plant, outlook: { dried, driedMore, full, fullMore }, pric
 /**
  * Finds all that could be built next, paying or not. Changes nothing but the `directions` of pieces that had none, for
  * which the plant's random numbers move on.
- * @param {Plant} plant as readLight and serveWater of this turn left it
+ * @param {GrowingPlant} plant as readLight and serveWater of this turn left it
  * @param {Around} around
  * @param {Outlook} outlook
  * @param {Prices} prices

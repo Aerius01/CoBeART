@@ -97,8 +97,8 @@ test('with plenty all are served without asking for a rank', () => {
     const chance = chanceFrom(growth, seed);
     const plant = randomPlant(growth.SPECIES[seed % 2], seed, chance, { steps: 30, rings: 20 });
     const organs = growth.organsOf(plant);
-    const { drunk, areRootsServed } = net.serveWater(plant, WET, () => assert.fail('asked for a rank'));
-    assert.ok(areRootsServed && [...plant.pieces, ...organs].every(({ isServed }) => isServed));
+    const drunk = net.serveWater(plant, WET, () => assert.fail('asked for a rank'));
+    assert.ok([...plant.pieces, ...organs].every(({ isServed }) => isServed));
     const slow = slowWater(plant, new Set(plant.pieces), new Set(organs), 1);
     near(drunk, slow.total, 1e-9, 'drunk');
     for (const piece of plant.pieces) near(piece.pressure, slow.pressureAt(piece), 1e-9, 'pressure');
@@ -118,14 +118,14 @@ test('in a shortage water goes by rank, as far as ground and pressure allow', ()
       : { wetness: 0.08 + 0.4 * chance(), share: seed % 8 < 6 ? 1e6 : everything * chance() };
     // Few different ranks, so that many are equal.
     const ranks = new Map(organs.map((organ) => [organ, Math.floor(chance() * 8) - 2]));
-    const { drunk, areRootsServed } = net.serveWater(plant, soil, (organ) => ranks.get(organ));
+    const drunk = net.serveWater(plant, soil, (organ) => ranks.get(organ));
     assertNoNaN(plant);
     const pieces = new Set(plant.pieces.filter(({ isServed }) => isServed));
     const served = new Set(organs.filter(({ isServed }) => isServed));
-    assert.equal(pieces.has(plant.pieces[0]), areRootsServed);
+    const areRootsServed = pieces.has(plant.pieces[0]);
+    assert.equal(areRootsServed, isPossible(plant, new Set(), new Set(), soil) &&
+      Math.min(1, soil.wetness / 0.4) - plant.species.root.water / plant.species.root.conductance >= LEAST);
     if (!areRootsServed) {
-      assert.equal(isPossible(plant, new Set(), new Set(), soil) &&
-        Math.min(1, soil.wetness / 0.4) - plant.species.root.water / plant.species.root.conductance >= LEAST, false);
       assert.deepEqual([drunk, pieces.size, served.size], [0, 0, 0]);
       continue;
     }
@@ -170,7 +170,7 @@ test('pressures at full need are those with every served leaf photosynthesising,
     const plant = randomPlant(growth.SPECIES[seed % 2], seed, chance, { steps: 20 + Math.floor(chance() * 100) });
     const organs = growth.organsOf(plant);
     const soil = { wetness: 0.6 * chance(), share: 1e6 };
-    const { areRootsServed } = net.serveWater(plant, soil, () => chance());
+    net.serveWater(plant, soil, () => chance());
     const flowsOf = () =>
       plant.pieces.map(({ draw, flow, pressure, resistance }) => [draw, flow, pressure, resistance]);
     const before = flowsOf();
@@ -178,7 +178,7 @@ test('pressures at full need are those with every served leaf photosynthesising,
     assert.deepEqual(flowsOf(), before);
     net.pressuresAtFullNeed(plant, 1);
     assert.deepEqual(flowsOf(), before, 'after a look at other ground');
-    if (!areRootsServed) {
+    if (!plant.pieces[0].isServed) {
       for (const piece of plant.pieces) assert.equal(pressures.get(piece), net.atBase(soil.wetness));
       seen.dry++;
       continue;
@@ -198,7 +198,7 @@ test('pressures at full need are those with every served leaf photosynthesising,
 test('a bare tip is served in a shortage that refuses an organ', () => {
   // Leaves on places 1 to 3 and a bare fourth piece; what lacks is more than the tip uses and less than a leaf does.
   const plant = asPlant(straightStem(growth, growth.GRASS, 4, { leaves: [1, 2, 3] }), () => 0.5, 3);
-  const { drunk } = net.serveWater(plant, WET, () => 0);
+  const drunk = net.serveWater(plant, WET, () => 0);
   net.serveWater(plant, { wetness: 1, share: drunk - 0.0005 }, ({ piece }) => piece.place);
   assert.deepEqual(growth.organsOf(plant).map(({ isServed }) => isServed), [false, true, true]);
   assert.ok(plant.pieces.every(({ isServed }) => isServed));
@@ -206,7 +206,7 @@ test('a bare tip is served in a shortage that refuses an organ', () => {
 
 test('equal ranks are served in the order of their pieces', () => {
   const plant = asPlant(straightStem(growth, growth.GRASS, 3, { leaves: [1, 2, 3] }), () => 0.5, 3);
-  const { drunk } = net.serveWater(plant, WET, () => 0);
+  const drunk = net.serveWater(plant, WET, () => 0);
   net.serveWater(plant, { wetness: 1, share: drunk - 1e-6 }, () => 0);
   assert.deepEqual(growth.organsOf(plant).map(({ isServed }) => isServed), [true, true, false]);
 });
@@ -216,8 +216,7 @@ test('without rings or on dry ground nothing is served or drunk', () => {
     [3, { wetness: 1, share: 0 }], [3, { wetness: 0.08, share: 1 }]]) {
     for (const species of growth.SPECIES) {
       const plant = randomPlant(species, 7, chanceFrom(growth, 7), { rings });
-      const given = net.serveWater(plant, soil, () => 1);
-      assert.deepEqual(given, { drunk: 0, areRootsServed: false });
+      assert.equal(net.serveWater(plant, soil, () => 1), 0);
       const organs = growth.organsOf(plant);
       assert.ok(organs.length > 0 && [...plant.pieces, ...organs].every(({ isServed }) => isServed === false));
       for (const { flow, pressure, draw, resistance } of plant.pieces) {

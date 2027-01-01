@@ -77,6 +77,12 @@ function assertMapOf(lib, plant, around, label) {
   assert.deepEqual(around.map.shade, fresh.map.shade, label);
 }
 
+/** Withers with roots that are served or not, whatever the organs get. */
+const witherWith = (lib, plant, around, { areRootsServed, missed }, dt) => {
+  plant.pieces[0].isServed = areRootsServed;
+  return lib.wither(plant, around, missed, dt);
+};
+
 /** Judges the outer ring in this ground, where a ring less has `soilLess`. */
 const dropRingIn = (lib, plant, soil, soilLess = soil) =>
   lib.dropRing(plant, lib.outlookOf(plant, { soil, soilMore: soil, soilLess }));
@@ -119,7 +125,7 @@ test('organs wither in the stated times at long and short turns, and water and e
         const lostAt = organs.map(() => null);
         for (let turn = 1; turn * dt < 3 * time && lostAt.includes(null); turn++) {
           const before = lib.organsOf(plant).length;
-          const { hasLost } = lib.wither(plant, around, WELL, dt);
+          const { hasLost } = witherWith(lib, plant, around, WELL, dt);
           if (lib.organsOf(plant).length < before) assert.ok(hasLost);
           organs.forEach((organ, i) => { if (!hasOrgan(organ)) lostAt[i] ??= turn * dt; });
         }
@@ -142,13 +148,14 @@ test('a bare stem withers from its tip down, each piece in its time, by water or
       let lastLoss = 0;
       for (let turn = 1; stem.length > 0; turn++) {
         assert.ok(turn * dt < 4 * time, 'it goes on for ever');
-        if (!lib.wither(plant, around, { areRootsServed: false, missed }, dt).hasLost) continue;
+        if (!witherWith(lib, plant, around, { areRootsServed: false, missed }, dt).hasLost) continue;
         stem.pop();
         assert.deepEqual(plant.pieces.slice(1), stem);
         near(turn * dt - lastLoss, time, `piece ${stem.length + 1}, dt ${dt}`, 2 * dt + 1e-9);
         lastLoss = turn * dt;
       }
-      assert.equal(lib.wither(plant, around, { areRootsServed: false, missed }, 100).hasLost, false, 'the crown stays');
+      const { hasLost } = witherWith(lib, plant, around, { areRootsServed: false, missed }, 100);
+      assert.equal(hasLost, false, 'the crown stays');
     }
   }
 });
@@ -163,7 +170,7 @@ test('the roots lose their rings one by one, down to none', async () => {
       const losses = [];
       for (let turn = 1; turn * dt < 4 * time; turn++) {
         const { rings } = plant;
-        const { hasLost } = lib.wither(plant, around, { areRootsServed, missed }, dt);
+        const { hasLost } = witherWith(lib, plant, around, { areRootsServed, missed }, dt);
         assert.equal(hasLost, plant.rings < rings);
         if (hasLost) {
           losses.push(turn * dt);
@@ -185,16 +192,16 @@ test('what is served again recovers by 0.1 per s up to 1, and a served plant los
     const all = [...lib.organsOf(plant), plant.pieces[3]];
     setServed(lib, plant, false);
     const turns = Math.round(0.5 / dt);
-    for (let i = 0; i < turns; i++) lib.wither(plant, around, { areRootsServed: false, missed: 0 }, dt);
+    for (let i = 0; i < turns; i++) witherWith(lib, plant, around, { areRootsServed: false, missed: 0 }, dt);
     const low = 1 - 0.5 / lib.GRASS.pace.wilt_water_s;
     for (const { health } of all) near(health, low, 'after the drought');
     assert.equal(plant.pieces[1].health, 1, 'what carries something stands');
     near(plant.rootHealth, 1 - 0.5 / lib.GRASS.root.wilt_s, 'roots after the drought');
     setServed(lib, plant, true);
-    for (let i = 0; i < 2 * turns; i++) lib.wither(plant, around, WELL, dt);
+    for (let i = 0; i < 2 * turns; i++) witherWith(lib, plant, around, WELL, dt);
     for (const { health } of all) near(health, low + 0.1, '1 s later');
     for (let i = 0; i < 20 / dt; i++) {
-      assert.deepEqual(lib.wither(plant, around, WELL, dt), { hasLost: false, returned: 0 });
+      assert.deepEqual(witherWith(lib, plant, around, WELL, dt), { hasLost: false, returned: 0 });
     }
     for (const { health } of all) assert.equal(health, 1);
     assert.equal(plant.rootHealth, 1);
@@ -212,7 +219,7 @@ test('a drought takes the organs first and then the pieces from the tips down', 
       const before = plant.pieces;
       const carrying = new Set(before.filter(({ leaf, flower }) => leaf ?? flower));
       setServed(lib, plant, false);
-      lib.wither(plant, around, { areRootsServed: false, missed: 0 }, 1 / 6);
+      witherWith(lib, plant, around, { areRootsServed: false, missed: 0 }, 1 / 6);
       const left = new Set(plant.pieces);
       for (const piece of before) {
         if (left.has(piece)) assert.ok(piece.parent === null || left.has(piece.parent));
@@ -238,9 +245,9 @@ test('the store gains the stated share of what was lost, as far as there is room
         // One thing at a time, as the room for what comes back changes with each.
         const organs = lib.organsOf(plant).filter(({ isServed }) => !isServed).slice(1);
         for (const organ of organs) organ.isServed = true;
-        return lib.wither(plant, around, WELL, 10);
+        return witherWith(lib, plant, around, WELL, 10);
       },
-      witherRing: (plant, around) => lib.wither(plant, around, { areRootsServed: false, missed: 0 }, 10),
+      witherRing: (plant, around) => witherWith(lib, plant, around, { areRootsServed: false, missed: 0 }, 10),
       dropWorst: (plant, around) =>
         lib.dropWorst(plant, around, randomOptions(plant, chance), randomPrices(species, chance)),
       dropRing: (plant) => {
@@ -279,7 +286,7 @@ test('books hold too when many things wither in one turn', async () => {
     const { energy } = plant;
     const invested = investedIn(lib, plant);
     setServed(lib, plant, false);
-    const { returned } = lib.wither(plant, around, { areRootsServed: false, missed: 1 }, 20);
+    const { returned } = witherWith(lib, plant, around, { areRootsServed: false, missed: 1 }, 20);
     assert.equal(plant.pieces.length, 1);
     near(plant.energy, energy + returned, `seed ${seed}`);
     assert.ok(returned <= plant.species.mind.recover * (invested - investedIn(lib, plant)) + 1e-9);
@@ -567,10 +574,11 @@ test('no ring is dropped for want of water while the roots are not served; withe
   for (const soil of [{ wetness: 0, share: 100 }, { wetness: 1, share: root.water }]) {
     const around = createAround(lib);
     const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), around, { rings: 3 });
-    assert.equal(serveAll(lib, plant, soil).areRootsServed, false);
+    serveAll(lib, plant, soil);
+    assert.equal(plant.pieces[0].isServed, false);
     assert.deepEqual(dropRingIn(lib, plant, soil), { hasLost: false, returned: 0 });
     assert.equal(plant.rings, 3);
-    assert.equal(lib.wither(plant, around, { areRootsServed: false, missed: 0 }, root.wilt_s).hasLost, true);
+    assert.equal(witherWith(lib, plant, around, { areRootsServed: false, missed: 0 }, root.wilt_s).hasLost, true);
     assert.equal(plant.rings, 2);
   }
 });

@@ -267,12 +267,11 @@ export const addFlower = (tree, piece, time) =>
   addOrgan('addFlower', piece, 'flower', flowerShape(tree.species, piece), time);
 
 /**
- * @param {Tree} tree
  * @param {Piece} piece
  * @param {'leaf' | 'flower'} kind
  * @returns {Organ} the one removed
  */
-export function removeOrgan(tree, piece, kind) {
+export function removeOrgan(piece, kind) {
   const organ = piece[kind];
   if (organ === null || organ === undefined) {
     throw new Error(`removeOrgan: the piece at order ${piece.order}, place ${piece.place} has no ${kind}; ` +

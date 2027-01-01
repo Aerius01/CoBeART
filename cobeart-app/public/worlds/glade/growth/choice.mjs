@@ -6,7 +6,7 @@ import { STRICTEST_CHOICE } from './species.mjs';
 import { addFlower, addLeaf, addPiece, draw, organsOf, pieceFrom } from './tree.mjs';
 
 /** @typedef {import('./plan.mjs').Option} Option */
-/** @typedef {import('./plan.mjs').Plant} Plant */
+/** @typedef {import('./plan.mjs').GrowingPlant} GrowingPlant */
 /** @typedef {import('./tree.mjs').Around} Around */
 
 /** Share of a step's cost that counts as nothing left: many payments do not sum to the cost to the last digit. */
@@ -71,7 +71,7 @@ function nearestLeaf(paying) {
 /**
  * Draws among the options that pay, pays the one drawn as far as its pace and the store allow, builds it if that was
  * the rest, and goes on with the others while energy is left. A bare plant pays for one thing only, without a draw.
- * @param {Plant} plant
+ * @param {GrowingPlant} plant
  * @param {Around} around
  * @param {Option[]} options from findOptions, with nothing built or lost since; not changed
  * @param {number} dt s since the last turn

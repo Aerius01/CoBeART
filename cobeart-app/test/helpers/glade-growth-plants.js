@@ -105,8 +105,8 @@ function randomStep(growth, tree, chance, time) {
     branch: grow,
     leaf: () => growth.addLeaf(tree, piece, time),
     flower: () => growth.addFlower(tree, piece, time),
-    removeLeaf: () => growth.removeOrgan(tree, piece, 'leaf'),
-    removeFlower: () => growth.removeOrgan(tree, piece, 'flower'),
+    removeLeaf: () => growth.removeOrgan(piece, 'leaf'),
+    removeFlower: () => growth.removeOrgan(piece, 'flower'),
     removeBranch: () => growth.removeBranch(tree, piece),
   };
   return { action, piece, result: act[action]() };

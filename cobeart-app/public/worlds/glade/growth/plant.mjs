@@ -21,6 +21,8 @@ import { averaged, flowerWorthPerWater, leafPays, leafWorthPerWater, pricesOf, s
 /** @typedef {import('./network.mjs').Organ & import('./shade.mjs').Lit} Organ on a piece, as `leaf` or `flower` */
 
 /**
+ * A piece or organ built in a turn has no light, flow, pressure or `isServed` until readLight and serveWater write them
+ * in the next one.
  * @typedef {object} Plant
  * @property {Readonly<Species>} species
  * @property {Piece[]} pieces the crown first, parents before their children; each holds its leaf or flower, an Organ
@@ -205,13 +207,13 @@ const NOT_DECIDED = Object.freeze({ spent: 0, returned: 0, hasRested: false });
 export function takeTurn(plant, around, dt) {
   const ringsBefore = plant.rings;
   catchLight(plant, around);
-  const { drunk, areRootsServed } = serveWater(plant, around.soil, rankIn(plant));
+  const drunk = serveWater(plant, around.soil, rankIn(plant));
   const flows = spendEnergy(plant, dt);
   const outlook = outlookOf(plant, around);
   const pricesAt = pricesFor(plant, flows);
   learnPrices(plant, pricesAt(outlook.now, 0), dt);
   const pricesWith = (more) => pricesAt(outlook.dried, more);
-  const withered = wither(plant, around, { areRootsServed, missed: flows.missed }, dt);
+  const withered = wither(plant, around, flows.missed, dt);
   const hasDied = isDead(plant);
   if (hasDied) die(plant, around);
   const seeds = makeSeeds(plant, around.time, flows.upkeep, dt);

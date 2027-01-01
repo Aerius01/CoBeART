@@ -119,7 +119,7 @@ function litOnceBuilt(lib, plant, around, piece, kind) {
   lib.readLight(plant, then);
   const lit = { light: organ.light, taken: lib.takenByGrown(plant, then, organ) };
   lib.leaveOrgan(plant, around, organ);
-  lib.removeOrgan(plant, piece, kind);
+  lib.removeOrgan(piece, kind);
   return lit;
 }
 
@@ -337,7 +337,7 @@ test('what an option builds leaves all that was served with water, also once eve
       check(what);
       assert.ok(organ.isServed, `${label}: ${what} gets no water itself`);
       lib.leaveOrgan(plant, around, organ);
-      lib.removeOrgan(plant, piece, kind);
+      lib.removeOrgan(piece, kind);
     };
     for (const option of optionsIn(lib, plant, around, prices, pricesWith).filter(({ ratio }) => ratio > 1)) {
       const { piece, action, direction } = option;
@@ -435,7 +435,7 @@ test('a piece without water gets a leaf only if its pressure holds once all leav
     const { plant, around } = plantOf(lib, straightStem(lib, lib.GRASS, 3, { leaves: [1] }));
     const [, , , top] = plant.pieces;
     plant.pieces[1].leaf.makesEnergy = false;
-    const all = prepare(lib, plant, around).drunk;
+    const all = prepare(lib, plant, around);
     // Enough for all but the bare top.
     const share = all - 0.5 * stem.water * stem.length_m;
     /** Ground that gives this pressure once dried. */

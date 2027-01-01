@@ -22,7 +22,7 @@ import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } fr
  * @property {number} rootHealth of the outer ring, 1 when well
  * @property {Prices} usual the averaged prices
  */
-/** @typedef {import('./network.mjs').Plant & import('./shade.mjs').ShadedTree & Condition} Plant */
+/** @typedef {import('./network.mjs').RootedTree & import('./shade.mjs').ShadedTree & Condition} WitheringPlant */
 /** @typedef {{hasLost: boolean, returned: number}} Loss `returned`: the energy that really came back into the store */
 
 /** Health that something in want of nothing regains per s: it remembers a drought for some seconds. */
@@ -48,7 +48,7 @@ function giveBack(plant, cost) {
 
 /** The functions that lose something return the energy that came back. */
 function loseOrgan(plant, around, { piece, kind }) {
-  const organ = removeOrgan(plant, piece, kind);
+  const organ = removeOrgan(piece, kind);
   leaveOrgan(plant, around, organ);
   return giveBack(plant, organCost(plant.species, kind));
 }
@@ -77,13 +77,13 @@ const healthAfter = (health, harm, dt) => (harm > 0 ? health - harm : Math.min(1
 /**
  * Takes health from what gets no water or energy, gives it back to the rest, and removes what has none left. A piece
  * that carries something stands, so a bare stem goes from its tip down. The roots lose one ring after the other.
- * @param {Plant} plant as serveWater and spendEnergy left it
+ * @param {WitheringPlant} plant as serveWater and spendEnergy left it
  * @param {Pick<Around, 'map'>} around
- * @param {{areRootsServed: boolean, missed: number}} want from serveWater and spendEnergy
+ * @param {number} missed share of the upkeep, from spendEnergy
  * @param {number} dt s
  * @returns {Loss}
  */
-export function wither(plant, around, { areRootsServed, missed }, dt) {
+export function wither(plant, around, missed, dt) {
   const { pace, root } = plant.species;
   const harmTo = (isServed, missedEnergy, wiltWater) =>
     (isServed ? 0 : dt / wiltWater) + missedEnergy * dt / pace.wilt_energy_s;
@@ -105,7 +105,7 @@ export function wither(plant, around, { areRootsServed, missed }, dt) {
     if (piece.health <= 0) note(losePiece(plant, around, piece));
   }
   if (plant.rings > 0) {
-    plant.rootHealth = healthAfter(plant.rootHealth, harmTo(areRootsServed, missed, root.wilt_s), dt);
+    plant.rootHealth = healthAfter(plant.rootHealth, harmTo(plant.pieces[0].isServed, missed, root.wilt_s), dt);
     if (plant.rootHealth <= 0) note(loseRing(plant));
   }
   return { hasLost, returned };
@@ -129,7 +129,7 @@ function organJudge(plant, around, atBest) {
 /**
  * Drops the leaf, flower or piece, the piece with all it carries, that is worth least, if that is less than nothing
  * (GR11). What pays at the usual prices or at those of the moment stays.
- * @param {Plant} plant after readLight, with no organ entered, grown or taken out since then
+ * @param {WitheringPlant} plant after readLight, with no organ entered, grown or taken out since then
  * @param {Pick<Around, 'map' | 'own' | 'place'>} around as readLight left it
  * @param {Option[]} options all of the plant, also those that do not pay: what could still grow on a piece counts
  * @param {Prices} prices of the moment
@@ -175,7 +175,7 @@ export function dropWorst(plant, around, options, prices) {
  * What would come back does not count: then a ring that is paid for in part could be worth finishing and worth
  * dropping at the same prices. Where the share of the ground is less than the roots themselves take, it is all that any
  * number of rings would bring, which says nothing of what a ring is worth: then withering decides.
- * @param {Plant} plant as serveWater left it, with nothing lost since then
+ * @param {WitheringPlant} plant as serveWater left it, with nothing lost since then
  * @param {import('./outlook.mjs').Outlook} outlook
  * @returns {Loss}
  */
@@ -202,7 +202,7 @@ function leafOnNewPieces(species, from, action, most) {
 }
 
 /**
- * @param {Plant} plant
+ * @param {WitheringPlant} plant
  * @returns {boolean} whether it has neither leaf nor flower and no ring, or not the energy for a new leaf (GR25)
  */
 export function isDead(plant) {
@@ -216,11 +216,11 @@ export function isDead(plant) {
 
 /**
  * Takes all organs off the plant and out of the light map, and its rings. Nothing comes back.
- * @param {Plant} plant
+ * @param {WitheringPlant} plant
  * @param {Pick<Around, 'map'>} around
  */
 export function die(plant, around) {
-  for (const { piece, kind } of organsOf(plant)) leaveOrgan(plant, around, removeOrgan(plant, piece, kind));
+  for (const { piece, kind } of organsOf(plant)) leaveOrgan(plant, around, removeOrgan(piece, kind));
   plant.rings = 0;
   plant.ringPaid = 0;
 }

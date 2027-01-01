@@ -7,7 +7,7 @@ import { organsOf } from './tree.mjs';
 
 /** @typedef {import('./tree.mjs').Soil} Soil */
 
-/** @typedef {import('./tree.mjs').Tree & {rings: number, energy: number}} Plant `rings` of roots, a whole number */
+/** @typedef {import('./tree.mjs').Tree & {rings: number, energy: number}} RootedTree `rings`: a whole number */
 /**
  * What this module writes on every piece.
  * @typedef {object} PieceFlows
@@ -72,7 +72,7 @@ function solveFlows({ pieces, rings, species: { root, stem } }, pressure, rootUs
 /**
  * Writes `flow`, `pressure` and `resistance` of every piece from its `draw`. Without rings nothing can be drawn: no
  * flow, no pressure, and a resistance of Infinity.
- * @param {Plant} plant
+ * @param {RootedTree} plant
  * @param {number} pressure of the ground, from atBase
  * @returns {number} water per s out of the ground, with what the roots use themselves
  */
@@ -88,10 +88,10 @@ const waterNeed = (species, { kind, makesEnergy }) =>
  * Gives water to all if ground and pressure allow. In a shortage the roots come first, then the organs by rank, each
  * with the pieces it hangs from, then the pieces left over, or a bare tip would wither although there is water for it.
  * Writes `need` and `isServed` of the organs and all that PieceFlows says of water.
- * @param {Plant} plant
+ * @param {RootedTree} plant
  * @param {Soil} soil
  * @param {(organ: Organ) => number} rankOf worth per water; only asked in a shortage, equal ones go by their pieces
- * @returns {{drunk: number, areRootsServed: boolean}} water per s; nothing is served when the roots are not
+ * @returns {number} water per s that is drunk; nothing is served when the roots are not, see `isServed` of the crown
  */
 export function serveWater(plant, soil, rankOf) {
   const { pieces, species } = plant;
@@ -111,14 +111,14 @@ export function serveWater(plant, soil, rankOf) {
     organ.isServed = true;
     organ.piece.draw += organ.need;
   }
-  if (holds()) return { drunk, areRootsServed: true };
+  if (holds()) return drunk;
 
   for (const piece of pieces) Object.assign(piece, { draw: 0, isServed: false });
   for (const organ of organs) organ.isServed = false;
   crown.isServed = true;
   if (!holds()) {
     crown.isServed = false;
-    return { drunk: solveFlows(plant, pressure, 0), areRootsServed: false };
+    return solveFlows(plant, pressure, 0);
   }
 
   /** Adds `need` at `top` and the unserved pieces below it, and takes them back if that is too much. */
@@ -142,13 +142,13 @@ export function serveWater(plant, soil, rankOf) {
   const ranked = organs.map((organ) => ({ organ, rank: rankOf(organ) })).sort((a, b) => b.rank - a.rank);
   for (const { organ } of ranked) organ.isServed = serve(organ.piece, organ.need);
   for (const piece of pieces) if (!piece.isServed && piece.parent.isServed) serve(piece, 0);
-  return { drunk: solvePressure(plant, pressure), areRootsServed: true };
+  return solvePressure(plant, pressure);
 }
 
 /**
  * The pressure that every piece would have with each leaf that gets water photosynthesising. A young leaf leaves it off
  * until it catches light and then drinks more, which a plan must allow for.
- * @param {Plant} plant as serveWater left it, and left so
+ * @param {RootedTree} plant as serveWater left it, and left so
  * @param {number} pressure of the ground, not only of that which it was served from
  * @returns {Map<import('./tree.mjs').Piece, number>}
  */
@@ -160,7 +160,8 @@ export function pressuresAtFullNeed(plant, pressure) {
   }
   solveFlows(plant, pressure, pieces[0].isServed ? species.root.water * plant.rings : 0);
   const pressures = new Map(pieces.map((piece) => [piece, piece.pressure]));
-  // Not solved again: that would need the ground which the plant was served from, and this one may be another.
+  // Not solved again: that would need the ground which the plant was served from, and this one may be another. The
+  // resistances depend on rings and stems alone, so they are the same.
   pieces.forEach((piece, i) => Object.assign(piece, before[i]));
   return pressures;
 }
@@ -170,7 +171,7 @@ export function pressuresAtFullNeed(plant, pressure) {
  * much further the pressure on the way to its organs could fall (their mean, weighted by need). Losses grow in step
  * with the flow, so this counts the stems too. While no organ drinks there is no way to measure, and it is what the
  * roots alone let through.
- * @param {Plant} plant as serveWater left it
+ * @param {RootedTree} plant as serveWater left it
  * @param {Soil} soil for that number of rings
  * @param {number} rings
  * @returns {number} at most the share of the soil; 0 where the roots themselves would not be served
@@ -194,13 +195,13 @@ export function supplyWith(plant, soil, rings) {
 
 // Energy
 
-/** @param {Plant} plant @returns {number} the most energy it can hold */
+/** @param {RootedTree} plant @returns {number} the most energy it can hold */
 export const storeOf = ({ pieces, rings, species: { store } }) =>
   pieces.reduce((sum, { length_m: length }) => sum + store.per_m * length, store.base + store.per_ring * rings);
 
 const organUpkeep = ({ leaf, flower }, { kind }) => (kind === 'flower' ? flower.upkeep : leaf.upkeep * leaf.size);
 
-/** @param {Plant} plant @returns {number} energy per s that keeps its roots, pieces and organs alive */
+/** @param {RootedTree} plant @returns {number} energy per s that keeps its roots, pieces and organs alive */
 export function upkeepOf(plant) {
   const { pieces, rings, species } = plant;
   const stems = pieces.reduce((sum, { length_m: length }) => sum + species.stem.upkeep * length, 0);
@@ -240,7 +241,7 @@ function solveCharge(plant, organs) {
  * Makes energy in the leaves that serveWater served, pays the upkeep as far as the store goes and keeps what fits; a
  * store that is above its limit already is not cut. The energy afterwards is that before + made - paid - lost.
  * Writes `charge` of the pieces (before the payment) and `made` and `missedEnergy` of the organs.
- * @param {Plant} plant its `energy` is changed
+ * @param {RootedTree} plant its `energy` is changed
  * @param {number} dt s
  * @returns {{income: number, upkeep: number, made: number, paid: number, lost: number, missed: number}} `income` and
  *   `upkeep` per s; `made`, `paid` and `lost` (to a full store) in this turn; `missed`: the unpaid share of the upkeep

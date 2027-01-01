@@ -183,9 +183,9 @@ test('a piece carries one organ, an axis goes on from its tip, and the crown sta
   assert.throws(() => addPiece(tree, pieceFrom(STOCK, imagined, straight, 'stem', 1)), /parent is not/);
   assert.throws(() => removeBranch(tree, crown), /is the crown/);
   assert.throws(() => removeBranch(tree, imagined), /not in the tree/);
-  assert.throws(() => removeOrgan(tree, third, 'leaf'), /has no leaf/);
+  assert.throws(() => removeOrgan(third, 'leaf'), /has no leaf/);
   const leaf = first.leaf;
-  assert.equal(removeOrgan(tree, first, 'leaf'), leaf);
+  assert.equal(removeOrgan(first, 'leaf'), leaf);
   assert.equal(first.leaf, null);
   // An emptied place may grow again.
   assert.equal(addFlower(tree, first, 2), first.flower);

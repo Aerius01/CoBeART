@@ -334,7 +334,7 @@ test('a bare plant whose store covers a leaf gets one in wet ground and lives', 
       const { plant, aroundIn, turnIn } = grownAlone(lib, species, seed, 20);
       const around = aroundIn(WET);
       for (const { piece, kind } of lib.organsOf(plant)) {
-        lib.leaveOrgan(plant, around, lib.removeOrgan(plant, piece, kind));
+        lib.leaveOrgan(plant, around, lib.removeOrgan(piece, kind));
       }
       // What the plant uses while it builds comes on top.
       plant.energy = species.leaf.cost * species.leaf.size + lib.upkeepOf(plant);

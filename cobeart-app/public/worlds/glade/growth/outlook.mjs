@@ -36,7 +36,7 @@ const dried = (soil) => ({ ...soil, wetness: DRIED_BY_BUILDING * soil.wetness })
 const filled = (soil) => ({ ...soil, wetness: 1 });
 
 /**
- * @param {import('./network.mjs').Plant} plant as serveWater left it
+ * @param {import('./network.mjs').RootedTree} plant as serveWater left it
  * @param {Pick<Around, 'soil' | 'soilMore' | 'soilLess'>} around
  * @returns {Outlook}
  */

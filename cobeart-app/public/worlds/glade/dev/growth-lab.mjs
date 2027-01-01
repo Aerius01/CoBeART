@@ -176,22 +176,26 @@ function alone(species, seed, options) {
 const mean = (values) => values.reduce((a, b) => a + b, 0) / values.length;
 const seedsUpTo = (count) => Array.from({ length: count }, (_, i) => i + 1);
 
-/** Means, by key, of what `describe` says of several plants. */
+/** Means, by key, of what `describe` says of several plants; of none there are none. */
 const meansOf = (all) =>
-  Object.fromEntries(Object.keys(all[0]).map((key) => [key, mean(all.map((each) => each[key]))]));
+  Object.fromEntries(Object.keys(all[0] ?? {}).map((key) => [key, mean(all.map((each) => each[key]))]));
 
-const meansAt60 = (species, count, options) =>
-  meansOf(seedsUpTo(count).map((seed) => describe(liveAlone(species, seed, [60, 60], options).plant)));
+/** Means of the living, as a bare dead stem says nothing of how plants grow, and how many of all died. */
+const meansAt60 = (species, count, options) => {
+  const living = seedsUpTo(count).map((seed) => liveAlone(species, seed, [60, 60], options))
+    .filter(({ hasDied }) => !hasDied);
+  return { ...meansOf(living.map(({ plant }) => describe(plant))), died: count - living.length, count };
+};
 
 /**
  * @param {Readonly<Species>} species
  * @param {number} seed
  * @param {readonly [number, number]} times s
  * @param {Parameters<typeof createLab>[0]} [options]
- * @returns {{plant: Plant, early: ReturnType<typeof describe>, isSame: boolean, lastChange: number,
- *   leavesAtBloom: number | null, rested: number}} the plant at the second time, how it was at the first and whether it
- *   is the same, the second in which it last built or lost anything, its leaves when its first flower was built, and
- *   the share of turns rested between the times
+ * @returns {{plant: Plant, hasDied: boolean, early: ReturnType<typeof describe>, isSame: boolean, lastChange: number,
+ *   leavesAtBloom: number | null, rested: number}} the plant at the second time and whether it died before, how it was
+ *   at the first time and whether it lives and is the same, the second in which it last built or lost anything, its
+ *   leaves when its first flower was built, and the share of turns rested between the times
  */
 export function liveAlone(species, seed, times, options) {
   const { lab, grown: { plant } } = alone(species, seed, options);
@@ -210,8 +214,9 @@ export function liveAlone(species, seed, times, options) {
   const early = describe(plant);
   const earlyPrint = print;
   runUntil(lab, times[1], watch);
+  const hasDied = lab.grown.length === 0;
   return {
-    plant, early, isSame: print === earlyPrint, lastChange, leavesAtBloom,
+    plant, hasDied, early, isSame: !hasDied && print === earlyPrint, lastChange, leavesAtBloom,
     rested: rested * TURN_S / (times[1] - times[0]),
   };
 }
@@ -245,12 +250,13 @@ export const freed = (species) => changeSpecies(species, {
 });
 
 const loneMeans = (species, count, options) => {
-  const lives = seedsUpTo(count).map((seed) => liveAlone(species, seed, [60, 240], options));
+  const lives = seedsUpTo(count).map((seed) => liveAlone(species, seed, [60, 240], options))
+    .filter(({ hasDied }) => !hasDied);
   const blooms = lives.map(({ leavesAtBloom }) => leavesAtBloom).filter((leaves) => leaves !== null);
   return {
     early: meansOf(lives.map(({ early }) => early)),
     late: meansOf(lives.map(({ plant }) => describe(plant))),
-    same: lives.filter(({ isSame }) => isSame).length, count, bloomed: blooms.length,
+    same: lives.filter(({ isSame }) => isSame).length, died: count - lives.length, count, bloomed: blooms.length,
     leavesAtBloom: blooms.length === 0 ? NaN : mean(blooms), fewestAtBloom: Math.min(...blooms),
     rested: mean(lives.map(({ rested }) => rested)), lastChange: mean(lives.map((life) => life.lastChange)),
     latestChange: Math.max(...lives.map((life) => life.lastChange)),
@@ -317,6 +323,7 @@ async function inProcess(...args) {
 const NAMES = Object.keys(SPECIES);
 const fixed = (value) => (Number.isFinite(value) ? value.toFixed(1) : 'none');
 const percent = (share) => `${Math.round(100 * share)}%`;
+const deaths = ({ died, count }) => (died > 0 ? `, ${died} of ${count} die` : '');
 const size = ({ leaves, flowers, height, rings }) => [leaves, flowers, height, rings].map(fixed).join(', ');
 /** @returns {string[][]} one row per label: the label, then per species what was found and the prototype's number */
 const rowsOf = (rows, found) => rows.map(([label, show, ...before]) =>
@@ -326,7 +333,8 @@ const perName = (work) => Promise.all(NAMES.map(work));
 const TABLES = {
   async lone() {
     return rowsOf([
-      ['Leaves, flowers, height (cm), rings at 60 s', ({ early }) => size(early), '10.2, 1.4, 7.4', '12.4, 5.5, 14.6'],
+      ['Leaves, flowers, height (cm), rings at 60 s', (all) => size(all.early) + deaths(all), '10.2, 1.4, 7.4',
+        '12.4, 5.5, 14.6'],
       ['the same at 240 s', ({ late }) => size(late), 'same', 'same'],
       ['Identical at 60 and 240 s', ({ same, count }) => `${same} of ${count}`, '20 of 20', '20 of 20'],
       ['Last change (s), mean, latest', ({ lastChange, latestChange }) =>
@@ -342,26 +350,27 @@ const TABLES = {
     return Promise.all([2, 4, 6, 10].map(async (dry) => {
       const found = await perName((name) => inProcess('drought', name, dry));
       const show = ({ left, back, died, count }) =>
-        `${percent(left)}, ${percent(back)}${died > 0 ? `, ${died} of ${count} die` : ''}`;
+        `${percent(left)}, ${percent(back)}${deaths({ died, count })}`;
       return rowsOf([[`Leaves left after ${dry} s dry, 30 s later`, show, ...(before[dry] ?? ['', ''])]], found)[0];
     }));
   },
   async resistance() {
     const before = { 0.25: '27', 1: '15', 4: '5' };
     return Promise.all([0.25, 1, 4].map(async (factor) => rowsOf(
-      [[`Height (cm), stem resistance x${factor}`, ({ height }) => fixed(height), '', before[factor]]],
+      [[`Height (cm), stem resistance x${factor}`, (all) => fixed(all.height) + deaths(all), '', before[factor]]],
       await perName((name) => inProcess('resistance', name, factor)))[0]));
   },
   async free() {
     return rowsOf([
-      ['Free branching, cheap rings: leaves, flowers, height, rings', ({ late }) => size(late), '13.5 leaves',
-        '17.8 leaves'],
+      ['Free branching, cheap rings: leaves, flowers, height, rings', (all) => size(all.late) + deaths(all),
+        '13.5 leaves', '17.8 leaves'],
       ['Identical at 60 and 240 s', ({ same, count }) => `${same} of ${count}`, 'yes', 'yes'],
     ], await perName((name) => inProcess('free', name)));
   },
   async crowd() {
     const kinds = [['crowded', 0.8, ['8.0', '17.9']], ['crowded without shade', 0, ['7.4', '16.5']]];
-    const apart = rowsOf([['In wet ground: leaves, flowers, height, rings, alone', size, '', '']],
+    const apart = rowsOf(
+      [['In wet ground: leaves, flowers, height, rings, alone', (all) => size(all) + deaths(all), '', '']],
       await perName((name) => inProcess('apart', name)));
     const crowded = await Promise.all(kinds.map(async ([label, extinction, heights]) => {
       const found = await perName(async (name) => {

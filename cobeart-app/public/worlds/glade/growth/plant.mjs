@@ -4,7 +4,7 @@
 
 import { invest } from './choice.mjs';
 import { die, dropRing, dropWorst, isDead, wither } from './losses.mjs';
-import { serveWater, spendEnergy, supplyWith } from './network.mjs';
+import { atBase, serveWater, spendEnergy, supplyWith } from './network.mjs';
 import { countFlowers, findOptions } from './plan.mjs';
 import { createShade, enterOrgan, growShade, readLight } from './shade.mjs';
 import { addLeaf, addPiece, createTree, drawDirection, organsOf, pieceFrom } from './tree.mjs';
@@ -160,14 +160,17 @@ function seenBy(plant, { map, place, soil, soilMore, soilLess }) {
 
 /**
  * Drops one thing that no longer pays, or else builds. What could still grow is judged at both prices, as what stands
- * is (GR11), so the options are searched twice unless the prices are the same; only those of the moment are built. The
- * averaged prices are a memory of many turns and do not say what more thirst would make of them, so they stay as they
- * are: that can keep a piece for a while, until they arrive, but builds nothing.
+ * is (GR11), so the options are searched twice unless both searches would be the same; only those of the moment are
+ * built. The averaged prices are a memory of many turns and do not say what more thirst would make of them, so they
+ * stay as they are: that can keep a piece for a while, until they arrive, but builds nothing. They go with the pressure
+ * of full ground: in dry ground no plan holds, and a short want would cost one healthy piece per turn.
  */
 function decide(plant, around, pricesWith, dt) {
   const { prices, usual } = plant;
   const options = findOptions(plant, around, prices, pricesWith);
-  const prospects = usual === prices ? options : [...options, ...findOptions(plant, around, usual)];
+  const inWet = { ...around, soil: { ...around.soil, wetness: 1 } };
+  const isUsual = usual === prices && atBase(around.soil.wetness) === atBase(1);
+  const prospects = isUsual ? options : [...options, ...findOptions(plant, inWet, usual)];
   const branch = dropWorst(plant, around, prospects, prices);
   const loss = branch.hasLost ? branch : dropRing(plant, around);
   const { spent, isActive } = loss.hasLost ? { spent: 0, isActive: true } : invest(plant, around, options, dt);

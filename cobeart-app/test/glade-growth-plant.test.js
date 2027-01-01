@@ -7,7 +7,7 @@ const GLADE = '../public/worlds/glade';
 const SETTINGS = 40;
 
 async function load() {
-  const files = ['dev/growth-lab', 'growth/plant', 'growth/network', 'growth/shade', 'growth/worth'];
+  const files = ['dev/growth-lab', 'growth/plant', 'growth/network', 'growth/shade', 'growth/worth', 'growth/plan'];
   const modules = await Promise.all(files.map((file) => import(`${GLADE}/${file}.mjs`)));
   return Object.assign({}, await loadGrowth(), ...modules);
 }
@@ -195,6 +195,7 @@ function grownAlone(lib, species, seed, time) {
   };
   return { plant, aroundIn, turnIn };
 }
+const isBareTip = ({ kids, leaf, flower }) => kids.length === 0 && leaf === null && flower === null;
 const WET = { wetness: 1, share: 1 };
 const DRY = { wetness: 0, share: 0 };
 
@@ -217,18 +218,72 @@ test('a ring that brings no more water is dropped on purpose', async () => {
 
 test('a moment of want does not make a plant drop a stem that would pay at the usual prices', async () => {
   const lib = await load();
-  let bare = 0;
+  const wants = {
+    'less water': (drunk) => ({ wetness: 1, share: 0.7 * drunk }),
+    'drier ground': () => ({ wetness: 0.2, share: 1 }),
+  };
+  for (const [want, soilAt] of Object.entries(wants)) {
+    let bare = 0;
+    for (const species of lib.SPECIES) {
+      for (let seed = 1; seed <= 40; seed++) {
+        const { plant, turnIn } = grownAlone(lib, species, seed, 4 + seed / 10);
+        const { drunk } = turnIn(WET);
+        const pieces = [...plant.pieces];
+        bare += pieces.filter(isBareTip).length;
+        turnIn(soilAt(drunk));
+        assert.ok(pieces.every((piece) => plant.pieces.includes(piece)),
+          `${want}: ${species.name} ${seed} dropped a piece`);
+      }
+    }
+    assert.ok(bare >= 20, `${want}: only ${bare} bare tips`);
+  }
+});
+
+test('dry ground does not cost a bare piece either once the averaged prices have arrived', async () => {
+  const lib = await load();
+  let arrived = 0;
   for (const species of lib.SPECIES) {
-    for (let seed = 1; seed <= 20; seed++) {
+    // Nothing is finished within a turn, and there is so much energy and so strong a root that only the share of the
+    // ground limits the plant: then its prices stay the same while the ground gets drier.
+    const slow = lib.changeSpecies(species, { pace: { build_s: 2 }, root: { conductance: 10 } });
+    for (let seed = 1; seed <= 40; seed++) {
       const { plant, turnIn } = grownAlone(lib, species, seed, 4 + seed / 10);
-      const { drunk } = turnIn(WET);
+      Object.assign(plant, { species: slow, rings: 1, energy: 1e6 });
+      const share = 2.5 * turnIn(WET).drunk;
+      turnIn({ wetness: 1, share });
+      plant.usual = plant.prices;
       const pieces = [...plant.pieces];
-      bare += pieces.filter(({ kids, leaf, flower }) => kids.length === 0 && leaf === null && flower === null).length;
-      turnIn({ wetness: 1, share: 0.7 * drunk });
+      turnIn({ wetness: 0.16, share });
+      if (!pieces.some(isBareTip) || plant.usual !== plant.prices) continue;
+      arrived++;
       assert.ok(pieces.every((piece) => plant.pieces.includes(piece)), `${species.name} ${seed} dropped a piece`);
     }
   }
-  assert.ok(bare >= 10, `only ${bare} bare tips`);
+  assert.ok(arrived >= 4, `the prices of only ${arrived} plants with a bare tip arrived`);
+});
+
+test('a bare piece stays while something pays on it now, though not at the usual prices', async () => {
+  const lib = await load();
+  let bare = 0;
+  for (const species of lib.SPECIES) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { plant, aroundIn, turnIn } = grownAlone(lib, species, seed, 4 + seed / 10);
+      turnIn(WET);
+      const tips = plant.pieces.filter(isBareTip);
+      // Water so dear that nothing is worth it.
+      const { energy, water } = plant.prices;
+      plant.usual = { energy, water: { ...water, value: 1000 * water.value } };
+      assert.ok(lib.findOptions(plant, aroundIn(WET), plant.usual).every(({ piece, ratio }) =>
+        piece === null || ratio <= 1));
+      // Well above 1, as the prices move a little until the next turn.
+      const isPaying = ({ piece, ratio }) => ratio > 2 && tips.includes(piece);
+      const paying = lib.findOptions(plant, aroundIn(WET), plant.prices).filter(isPaying).map(({ piece }) => piece);
+      turnIn(WET);
+      assert.ok(paying.every((piece) => plant.pieces.includes(piece)), `${species.name} ${seed} dropped a piece`);
+      bare += paying.length;
+    }
+  }
+  assert.ok(bare >= 10, `only ${bare} bare tips on which something pays`);
 });
 
 test('a bare plant whose store covers a leaf gets one in wet ground and lives', async () => {
@@ -410,5 +465,39 @@ test('a resting plant decides again as soon as anything a plan could see has cha
     wakes('the light falls differently', () => { lab.map.extinction *= 1.01; return {}; });
     // Too far away to shade any of its leaves now.
     wakes('something else grows', () => { lib.addPlant(lab, species, 2, 250, 250); return {}; });
+  }
+});
+
+test('a resting plant also decides again when a change leaves its supply and its prices as they are', async () => {
+  const lib = await load();
+  for (const species of lib.SPECIES) {
+    /** A turn of a settled plant after a change; its prices and supply must not show it. */
+    const wakes = (label, kind, soil, change) => {
+      const { plant, aroundIn } = grownAlone(lib, kind, 1, 60);
+      const around = aroundIn(soil);
+      let { time } = around;
+      const rests = (seen) => {
+        time += lib.TURN_S;
+        return lib.takeTurn(plant, { ...seen, time }, lib.TURN_S).hasRested;
+      };
+      let turn = 0;
+      while (!rests(around)) assert.ok(turn++ < 3000, `the ${species.name} never rests`);
+      assert.ok(rests(around), `the ${species.name} does not stay at rest`);
+      const shownBy = () => [plant.prices, plant.usual, lib.supplyWith(plant, around.soil, plant.rings)];
+      const before = structuredClone(shownBy());
+      const changed = change(around);
+      assert.ok(!rests(changed), `the ${species.name} rests although ${label}`);
+      assert.deepEqual([plant.prices, plant.usual, lib.supplyWith(plant, changed.soil, plant.rings)], before, label);
+    };
+    const { drunk } = grownAlone(lib, species, 1, 60).turnIn(WET);
+    const share = 1.05 * drunk;
+    wakes('pressure falls', species, { wetness: 1, share },
+      (around) => ({ ...around, soil: { wetness: 0.39, share } }));
+    // With so much energy its price stays the same, whatever the light.
+    const rich = lib.changeSpecies(species, { leaf: { income: 50 * species.leaf.income } });
+    wakes('the light falls differently', rich, WET, (around) => {
+      around.map.extinction *= 1.01;
+      return around;
+    });
   }
 });

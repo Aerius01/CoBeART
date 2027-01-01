@@ -25,6 +25,13 @@ test('all lone plants are identical at 60 and 240 s', { todo: LATE_DROPS }, asyn
   }
 });
 
+test('a lone plant that has died is not identical to what it was, before the first time or after', async () => {
+  const lib = await load();
+  const { hasDied, isSame } = lib.liveAlone(lib.STOCK, 1, [60, 90], { rain: 0 });
+  assert.deepEqual({ hasDied, isSame }, { hasDied: true, isSame: false });
+  assert.ok((await lives).every(({ all }) => all.every((life) => !life.hasDied)));
+});
+
 test('no fewer lone plants are identical at 60 and 240 s than have been', async () => {
   for (const { name, all } of await lives) {
     const same = all.filter(({ isSame }) => isSame).length;

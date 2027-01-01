@@ -48,9 +48,6 @@ const FULL_CHARGE_STORE = 0.25;
  */
 export const atBase = (wetness) => Math.min(1, wetness / FULL_WETNESS);
 
-/** @param {Soil} soil @returns {Soil} the same as if it were full, with the share it gives now */
-export const asFull = (soil) => ({ ...soil, wetness: 1 });
-
 /** `rootUse` is the water the roots themselves take. */
 function solveFlows({ pieces, rings, species: { root, stem } }, pressure, rootUse) {
   if (rings === 0) {
@@ -152,16 +149,16 @@ export function serveWater(plant, soil, rankOf) {
  * The pressure that every piece would have with each leaf that gets water photosynthesising. A young leaf leaves it off
  * until it catches light and then drinks more, which a plan must allow for.
  * @param {Plant} plant as serveWater left it, and left so
- * @param {Soil} soil not only the one it was served from
+ * @param {number} pressure of the ground, not only of that which it was served from
  * @returns {Map<import('./tree.mjs').Piece, number>}
  */
-export function pressuresAtFullNeed(plant, soil) {
+export function pressuresAtFullNeed(plant, pressure) {
   const { pieces, species } = plant;
   const before = pieces.map(({ draw, flow, pressure }) => ({ draw, flow, pressure }));
   for (const { piece, kind, need, isServed } of organsOf(plant)) {
     if (isServed) piece.draw += waterNeed(species, { kind, makesEnergy: true }) - need;
   }
-  solveFlows(plant, atBase(soil.wetness), pieces[0].isServed ? species.root.water * plant.rings : 0);
+  solveFlows(plant, pressure, pieces[0].isServed ? species.root.water * plant.rings : 0);
   const pressures = new Map(pieces.map((piece) => [piece, piece.pressure]));
   // Not solved again: that would need the ground which the plant was served from, and this one may be another.
   pieces.forEach((piece, i) => Object.assign(piece, before[i]));

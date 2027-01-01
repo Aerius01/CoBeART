@@ -1,7 +1,7 @@
 // What a plant finds to build, against the same steps built for real and worths written out by hand.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadGrowth, straightStem, randomTree, chanceFrom } = require('./helpers/glade-growth-plants');
+const { loadGrowth, optionsIn, straightStem, randomTree, chanceFrom } = require('./helpers/glade-growth-plants');
 
 const GLADE = '../public/worlds/glade';
 const ARENA = { x: [-250, 250], y: [-250, 250] };
@@ -20,7 +20,7 @@ const near = (actual, expected, label) => {
 
 async function load() {
   const [growth, ...modules] = await Promise.all([loadGrowth(),
-    ...['growth/shade', 'growth/network', 'growth/worth', 'growth/plan', 'engine/light']
+    ...['growth/shade', 'growth/network', 'growth/worth', 'growth/outlook', 'growth/plan', 'engine/light']
       .map((file) => import(`${GLADE}/${file}.mjs`))]);
   return Object.assign({}, growth, ...modules);
 }
@@ -221,7 +221,7 @@ test('leaf and flower options equal the worth of the organ once built, by hand',
   const seen = { leaf: 0, flower: 0, paying: 0, paid: 0, taking: 0 };
   for (const state of randomPlants(lib, 60)) {
     const { species, plant, around, prices, pricesWith, label } = state;
-    const options = lib.findOptions(plant, around, prices, pricesWith);
+    const options = optionsIn(lib, plant, around, prices, pricesWith);
     const organs = options.filter(({ action }) => ORGANS.includes(action));
     const expected = plant.pieces.flatMap((piece) => ORGANS
       .filter((kind) => piece.place > 0 && piece.leaf === null && piece.flower === null &&
@@ -253,7 +253,7 @@ test('a plan is the best of all stops of its directions, each as if built step b
   const seen = { stem: 0, branch: 0, nothing: 0, further: 0, leaf: 0, flower: 0, paid: 0 };
   for (const state of randomPlants(lib, 30)) {
     const { species, plant, around, prices, pricesWith, label } = state;
-    const options = lib.findOptions(plant, around, prices, pricesWith)
+    const options = optionsIn(lib, plant, around, prices, pricesWith)
       .filter(({ action }) => action === 'stem' || action === 'branch');
     const open = plant.pieces.flatMap((piece) => [
       ...(lib.isTip(piece) && lib.allows(species, 'stem', piece.order, piece.place + 1) ? [[piece, 'stem']] : []),
@@ -299,7 +299,7 @@ test('the spare draw of every piece equals the least over all served pieces', as
   const seen = { none: 0, some: 0, otherBranch: 0 };
   for (const { plant, label } of randomPlants(lib, 60)) {
     const served = plant.pieces.filter(({ isServed }) => isServed);
-    const pressures = lib.pressuresAtFullNeed(plant, WET);
+    const pressures = lib.pressuresAtFullNeed(plant, 1);
     for (const margin of [0, 0.02, 0.05]) {
       const spare = lib.spareDraws(plant, pressures, margin);
       assert.equal(spare.size, plant.pieces.length);
@@ -339,7 +339,7 @@ test('what an option builds leaves all that was served with water, also once eve
       lib.leaveOrgan(plant, around, organ);
       lib.removeOrgan(plant, piece, kind);
     };
-    for (const option of lib.findOptions(plant, around, prices, pricesWith).filter(({ ratio }) => ratio > 1)) {
+    for (const option of optionsIn(lib, plant, around, prices, pricesWith).filter(({ ratio }) => ratio > 1)) {
       const { piece, action, direction } = option;
       if (action === 'ring') continue;
       seen[action]++;
@@ -366,7 +366,7 @@ test('the ring is worth the water it adds', async () => {
   const lib = await load();
   for (const { species, plant, around, prices, label } of randomPlants(lib, 10)) {
     Object.assign(around, { soil: { wetness: 0.4, share: 80 }, soilMore: { wetness: 0.3, share: 90 } });
-    const { piece, action, cost, left, ratio, net, direction } = lib.findOptions(plant, around, prices).at(-1);
+    const { piece, action, cost, left, ratio, net, direction } = optionsIn(lib, plant, around, prices).at(-1);
     assert.deepEqual([piece, action, direction], [null, 'ring', null]);
     const { root } = species;
     near(cost, root.cost * (plant.rings + 1) ** root.cost_power, label);
@@ -386,7 +386,7 @@ test('an imagined stem ends at the fifth piece and at the first place for a flow
   const ratioWith = (rules) => {
     const species = lib.changeSpecies(lib.GRASS, { flower: { worth: 0 }, stem: { resistance: 1 }, rules });
     const { plant, around } = plantOf(lib, straightStem(lib, species, 1, { leaves: [1] }));
-    const option = lib.findOptions(plant, around, CHEAP).find(({ action }) => action === 'stem');
+    const option = optionsIn(lib, plant, around, CHEAP).find(({ action }) => action === 'stem');
     return option.ratio;
   };
   const leafAt = (place) => ({ main: { from: place, to: place }, side: null });
@@ -418,7 +418,7 @@ test('a plan keeps more pressure in hand than a build', async () => {
   const optionsAt = (pressure, count) => {
     const soil = { wetness: 0.4 * pressure / DRIED, share: 100 };
     const { plant, around } = plantOf(lib, straightStem(lib, species, count), { rings, soil });
-    return lib.findOptions(plant, around, CHEAP);
+    return optionsIn(lib, plant, around, CHEAP);
   };
   const hasLeaf = (options) => options.some(({ piece, action }) => action === 'leaf' && piece.place === 3);
   assert.ok(hasLeaf(optionsAt(groundFor(3, 0.22 + 1e-9), 3)));
@@ -442,11 +442,12 @@ test('a piece without water gets a leaf only if its pressure holds once all leav
     const soilWith = (pressure) => ({ wetness: 0.4 * pressure / DRIED, share });
     around.soil = soilWith(1);
     prepare(lib, plant, around);
-    const fall = 1 - lib.pressuresAtFullNeed(plant, around.soil).get(top) + leaf.water * leaf.size * top.resistance;
+    const fall = 1 - lib.pressuresAtFullNeed(plant, lib.atBase(around.soil.wetness)).get(top) +
+      leaf.water * leaf.size * top.resistance;
     around.soil = soilWith(0.22 + fall + more);
     prepare(lib, plant, around);
     assert.deepEqual(plant.pieces.map(({ isServed }) => isServed), [true, true, true, false]);
-    return lib.findOptions(plant, around, CHEAP).some(({ piece, action }) => piece === top && action === 'leaf');
+    return optionsIn(lib, plant, around, CHEAP).some(({ piece, action }) => piece === top && action === 'leaf');
   };
   assert.ok(hasLeaf(1e-9));
   assert.ok(!hasLeaf(-1e-9));
@@ -457,7 +458,7 @@ test('a piece built for a leaf gets a leaf option that pays', async () => {
   let built = 0;
   for (const state of randomPlants(lib, 30)) {
     const { plant, around, prices, pricesWith, species, label } = state;
-    for (const option of lib.findOptions(plant, around, prices, pricesWith)) {
+    for (const option of optionsIn(lib, plant, around, prices, pricesWith)) {
       const { piece, action, ratio, direction } = option;
       if (direction === null || ratio <= 1) continue;
       const [stop] = stopsByBuilding(lib, state, option, direction);
@@ -465,7 +466,7 @@ test('a piece built for a leaf gets a leaf option that pays', async () => {
       const added = lib.addPiece(plant, lib.pieceFrom(species, piece, direction, action, around.time));
       prepare(lib, plant, around);
       const water = species.stem.water * added.length_m;
-      const after = lib.findOptions(plant, around, prices, (more) => pricesWith(water + more))
+      const after = optionsIn(lib, plant, around, prices, (more) => pricesWith(water + more))
         .find((each) => each.piece === added && each.action === 'leaf');
       assert.ok(after !== undefined && after.ratio > 1, `${label} ${action}: ${after?.ratio}`);
       built++;
@@ -481,10 +482,10 @@ test('looking again draws nothing, finds the same and leaves the light map as it
   for (const { plant, around, prices } of randomPlants(lib, 10)) {
     const before = plant.random.slice();
     const { changes } = around.map;
-    const first = lib.findOptions(plant, around, prices);
+    const first = optionsIn(lib, plant, around, prices);
     const random = plant.random.slice();
     assert.notDeepEqual(random, before);
-    assert.deepEqual(lib.findOptions(plant, around, prices), first);
+    assert.deepEqual(optionsIn(lib, plant, around, prices), first);
     assert.deepEqual(plant.random, random);
     assert.equal(around.map.changes, changes);
   }
@@ -494,10 +495,10 @@ test('without roots only a ring can be built', async () => {
   const lib = await load();
   for (const species of lib.SPECIES) {
     const { plant, around } = plantOf(lib, straightStem(lib, species, 3, { leaves: [1] }), { rings: 0 });
-    const paying = lib.findOptions(plant, around, CHEAP).filter(({ ratio }) => ratio > 0);
+    const paying = optionsIn(lib, plant, around, CHEAP).filter(({ ratio }) => ratio > 0);
     assert.deepEqual(paying.map(({ action }) => action), ['ring']);
     // Nothing is served, so there is nothing that a draw could harm.
-    const spares = lib.spareDraws(plant, lib.pressuresAtFullNeed(plant, WET), 0.02);
+    const spares = lib.spareDraws(plant, lib.pressuresAtFullNeed(plant, 1), 0.02);
     assert.ok([...spares.values()].every((spare) => spare === Infinity));
   }
 });

@@ -174,9 +174,9 @@ test('pressures at full need are those with every served leaf photosynthesising,
     const flowsOf = () =>
       plant.pieces.map(({ draw, flow, pressure, resistance }) => [draw, flow, pressure, resistance]);
     const before = flowsOf();
-    const pressures = net.pressuresAtFullNeed(plant, soil);
+    const pressures = net.pressuresAtFullNeed(plant, net.atBase(soil.wetness));
     assert.deepEqual(flowsOf(), before);
-    net.pressuresAtFullNeed(plant, WET);
+    net.pressuresAtFullNeed(plant, 1);
     assert.deepEqual(flowsOf(), before, 'after a look at other ground');
     if (!areRootsServed) {
       for (const piece of plant.pieces) assert.equal(pressures.get(piece), net.atBase(soil.wetness));

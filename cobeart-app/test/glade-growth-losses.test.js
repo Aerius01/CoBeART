@@ -1,7 +1,9 @@
 // What plants of the new growth engine lose by withering and on purpose, what comes back, and when they are dead.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadGrowth, handTree, straightStem, randomTree, chanceFrom } = require('./helpers/glade-growth-plants');
+const {
+  loadGrowth, optionsIn, handTree, straightStem, randomTree, chanceFrom,
+} = require('./helpers/glade-growth-plants');
 
 const GLADE = '../public/worlds/glade';
 const ARENA = { x: [-250, 250], y: [-250, 250] };
@@ -16,7 +18,8 @@ const near = (actual, expected, label, slack = 1e-9) =>
 const sum = (list, of) => list.reduce((total, each) => total + of(each), 0);
 
 async function load() {
-  const files = ['growth/shade', 'growth/network', 'growth/worth', 'growth/plan', 'growth/losses', 'engine/light'];
+  const files = ['growth/shade', 'growth/network', 'growth/worth', 'growth/outlook', 'growth/plan', 'growth/losses',
+    'engine/light'];
   const modules = await Promise.all(files.map((file) => import(`${GLADE}/${file}.mjs`)));
   return Object.assign({}, await loadGrowth(), ...modules);
 }
@@ -73,6 +76,10 @@ function assertMapOf(lib, plant, around, label) {
   organs.forEach((organ, i) => { organ.slot = slots[i]; });
   assert.deepEqual(around.map.shade, fresh.map.shade, label);
 }
+
+/** Judges the outer ring in this ground, where a ring less has `soilLess`. */
+const dropRingIn = (lib, plant, soil, soilLess = soil) =>
+  lib.dropRing(plant, lib.outlookOf(plant, { soil, soilMore: soil, soilLess }));
 
 /** A plant with a random history, store, payments and roots. */
 function randomPlant(lib, species, seed, around, chance) {
@@ -239,7 +246,7 @@ test('the store gains the stated share of what was lost, as far as there is room
       dropRing: (plant) => {
         lib.serveWater(plant, { wetness: 1, share: 1 }, () => 1);
         const soil = { wetness: 1, share: 1e-3 };
-        return lib.dropRing(plant, { soil, soilLess: soil });
+        return dropRingIn(lib, plant, soil);
       },
     };
     for (const [name, act] of Object.entries(acts)) {
@@ -537,20 +544,20 @@ test('a ring goes when a smaller root gets the same water and stays when it pays
   serveAll(lib, limited, wet);
   const share = { wetness: 1, share: lib.supplyWith(limited, wet, 1) / 2 };
   for (const rings of [3, 2, 1]) {
-    assert.equal(lib.dropRing(limited, { soil: share, soilLess: share }).hasLost, true);
+    assert.equal(dropRingIn(lib, limited, share).hasLost, true);
     assert.equal(limited.rings, rings);
   }
-  assert.deepEqual(lib.dropRing(limited, { soil: share, soilLess: share }), { hasLost: false, returned: 0 });
+  assert.deepEqual(dropRingIn(lib, limited, share), { hasLost: false, returned: 0 });
 
   // Even where its water is worth nothing.
   limited.usual = pricesAt(lib.STOCK, 1, 0);
-  assert.equal(lib.dropRing(limited, { soil: wet, soilLess: wet }).hasLost, false);
+  assert.equal(dropRingIn(lib, limited, wet).hasLost, false);
 
   const free = plantOf(lib, axis(), createAround(lib), { rings: 4, usual: scarceWater });
   serveAll(lib, free, wet);
-  assert.equal(lib.dropRing(free, { soil: wet, soilLess: wet }).hasLost, false);
+  assert.equal(dropRingIn(lib, free, wet).hasLost, false);
   free.usual = pricesAt(lib.STOCK, 1, 0);
-  assert.equal(lib.dropRing(free, { soil: wet, soilLess: wet }).hasLost, true, 'water that is worth nothing');
+  assert.equal(dropRingIn(lib, free, wet).hasLost, true, 'water that is worth nothing');
 });
 
 test('no ring is dropped for want of water while the roots are not served; withering takes it', async () => {
@@ -561,7 +568,7 @@ test('no ring is dropped for want of water while the roots are not served; withe
     const around = createAround(lib);
     const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), around, { rings: 3 });
     assert.equal(serveAll(lib, plant, soil).areRootsServed, false);
-    assert.deepEqual(lib.dropRing(plant, { soil, soilLess: soil }), { hasLost: false, returned: 0 });
+    assert.deepEqual(dropRingIn(lib, plant, soil), { hasLost: false, returned: 0 });
     assert.equal(plant.rings, 3);
     assert.equal(lib.wither(plant, around, { areRootsServed: false, missed: 0 }, root.wilt_s).hasLost, true);
     assert.equal(plant.rings, 2);
@@ -574,7 +581,7 @@ test('the harm of a dropped ring goes with it', async () => {
     { rings: 3, rootHealth: 0.5, usual: pricesAt(lib.STOCK, 1, 0) });
   const wet = { wetness: 1, share: 100 };
   serveAll(lib, plant, wet);
-  assert.equal(lib.dropRing(plant, { soil: wet, soilLess: wet }).hasLost, true);
+  assert.equal(dropRingIn(lib, plant, wet).hasLost, true);
   assert.equal(plant.rootHealth, 1);
 });
 
@@ -587,7 +594,7 @@ test('a ring is judged at the usual prices, not at those of the moment', async (
     const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), createAround(lib),
       { usual, prices });
     serveAll(lib, plant, wet);
-    assert.equal(lib.dropRing(plant, { soil: wet, soilLess: wet }).hasLost, isLost);
+    assert.equal(dropRingIn(lib, plant, wet).hasLost, isLost);
   }
 });
 
@@ -622,22 +629,22 @@ test('building a ring and dropping it never both pay at equal prices', async () 
     plant.shade = lib.createShade();
     for (const organ of lib.organsOf(plant)) lib.enterOrgan(plant, around, organ);
     lib.readLight(plant, around);
-    Object.assign(around, { soil: soilFor(rings), soilMore: soilFor(rings + 1) });
+    Object.assign(around, { soil: soilFor(rings), soilMore: soilFor(rings + 1), soilLess: soilFor(rings - 1) });
 
     const served = serve(rings);
-    const supplyOf = (count) => lib.supplyWith(plant, lib.soilToBuildIn(soilFor(count)), count);
-    const fullOf = (count) => lib.supplyWith(plant, lib.asFull(soilFor(count)), count);
+    const supplyOf = (count) => lib.supplyWith(plant, { ...soilFor(count), wetness: 0.75 * wetness }, count);
+    const fullOf = (count) => lib.supplyWith(plant, { ...soilFor(count), wetness: 1 }, count);
     const more = Math.min(supplyOf(rings + 1) - supplyOf(rings), fullOf(rings + 1) - fullOf(rings));
     // Nearly paid for, which is when building pays most easily.
     const cost = lib.ringCost(species, rings + 1);
     const left = 0.01 * cost;
     const builds = lib.ringWorth(species, plant.usual, more, species.pace.ring_s) > left * plant.usual.energy.value;
     plant.ringPaid = cost - left;
-    assert.equal(lib.findOptions(plant, around, plant.usual).at(-1).net > 0, builds, `case ${i}: the plan`);
+    assert.equal(optionsIn(lib, plant, around, plant.usual).at(-1).net > 0, builds, `case ${i}: the plan`);
     plant.ringPaid = 0;
     // What is measured is the way to the organs that drink, so the two compare only while the same ones do.
     if (serve(rings + 1) !== served) continue;
-    const { hasLost } = lib.dropRing(plant, { soil: soilFor(rings + 1), soilLess: soilFor(rings) });
+    const { hasLost } = dropRingIn(lib, plant, soilFor(rings + 1), soilFor(rings));
     assert.ok(!(builds && hasLost), `case ${i}`);
     seen.build += builds;
     seen.drop += hasLost;

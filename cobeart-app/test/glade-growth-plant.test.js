@@ -1,13 +1,14 @@
 // The turn of a plant of the new growth engine: its books, its rest, and its place among others.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadGrowth, chanceFrom } = require('./helpers/glade-growth-plants');
+const { loadGrowth, optionsIn, chanceFrom } = require('./helpers/glade-growth-plants');
 
 const GLADE = '../public/worlds/glade';
 const SETTINGS = 40;
 
 async function load() {
-  const files = ['dev/growth-lab', 'growth/plant', 'growth/network', 'growth/shade', 'growth/worth', 'growth/plan'];
+  const files = ['dev/growth-lab', 'growth/plant', 'growth/network', 'growth/shade', 'growth/worth', 'growth/outlook',
+    'growth/plan'];
   const modules = await Promise.all(files.map((file) => import(`${GLADE}/${file}.mjs`)));
   return Object.assign({}, await loadGrowth(), ...modules);
 }
@@ -313,11 +314,11 @@ test('a bare piece stays while something pays on it now, though not at the usual
       // Water so dear that nothing is worth it.
       const { energy, water } = plant.prices;
       plant.usual = { energy, water: { ...water, value: 1000 * water.value } };
-      assert.ok(lib.findOptions(plant, aroundIn(WET), plant.usual).every(({ piece, ratio }) =>
+      assert.ok(optionsIn(lib, plant, aroundIn(WET), plant.usual).every(({ piece, ratio }) =>
         piece === null || ratio <= 1));
       // Well above 1, as the prices move a little until the next turn.
       const isPaying = ({ piece, ratio }) => ratio > 2 && tips.includes(piece);
-      const paying = lib.findOptions(plant, aroundIn(WET), plant.prices).filter(isPaying).map(({ piece }) => piece);
+      const paying = optionsIn(lib, plant, aroundIn(WET), plant.prices).filter(isPaying).map(({ piece }) => piece);
       turnIn(WET);
       assert.ok(paying.every((piece) => plant.pieces.includes(piece)), `${species.name} ${seed} dropped a piece`);
       bare += paying.length;
@@ -540,7 +541,7 @@ test('a resting plant also decides again when a change leaves its supply and its
     }));
     wakes('a ring more would bring less in full ground', species, { wetness: 0.3, share: 1 }, (around, plant) => {
       // Enough for all that a ring more brings in drier ground.
-      const share = 1.2 * lib.supplyWith(plant, lib.soilToBuildIn(around.soil), plant.rings + 1);
+      const share = 1.2 * lib.supplyWith(plant, { wetness: 0.75 * 0.3, share: 1 }, plant.rings + 1);
       return { ...around, soilMore: { wetness: 0.3, share } };
     });
     // With so much energy its price stays the same, whatever the light.

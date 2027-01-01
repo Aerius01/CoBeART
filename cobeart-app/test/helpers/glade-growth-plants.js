@@ -132,4 +132,8 @@ function randomTree(growth, species, seed, { steps = 100 } = {}) {
   return tree;
 }
 
-module.exports = { loadGrowth, handTree, straightStem, randomStep, randomTree, chanceFrom };
+/** @returns {object[]} what findOptions finds in the ground of `around`; `lib` has growth/plan and growth/outlook */
+const optionsIn = (lib, plant, around, ...prices) =>
+  lib.findOptions(plant, around, lib.outlookOf(plant, around), ...prices);
+
+module.exports = { optionsIn, loadGrowth, handTree, straightStem, randomStep, randomTree, chanceFrom };

@@ -4,8 +4,9 @@
 
 import { invest } from './choice.mjs';
 import { die, dropRing, dropWorst, isDead, wither } from './losses.mjs';
-import { asFull, atBase, serveWater, spendEnergy, supplyWith } from './network.mjs';
-import { findOptions, soilToBuildIn } from './plan.mjs';
+import { serveWater, spendEnergy } from './network.mjs';
+import { inFullGround, outlookOf } from './outlook.mjs';
+import { findOptions } from './plan.mjs';
 import { createShade, enterOrgan, growShade, readLight } from './shade.mjs';
 import { organWater } from './species.mjs';
 import {
@@ -15,7 +16,6 @@ import { averaged, flowerWorthPerWater, leafPays, leafWorthPerWater, pricesOf, s
 
 /** @typedef {import('./species.mjs').Species} Species */
 /** @typedef {import('./tree.mjs').Around} Around */
-/** @typedef {import('./tree.mjs').Soil} Soil */
 /** @typedef {import('./worth.mjs').Prices} Prices */
 /** @typedef {import('./plan.mjs').Piece} Piece */
 /** @typedef {import('./network.mjs').Organ & import('./shade.mjs').Lit} Organ on a piece, as `leaf` or `flower` */
@@ -111,32 +111,28 @@ function thirstOf({ species, rings, pieces }) {
   return pieces.reduce((sum, piece) => sum + stem.water * piece.length_m + organs(piece), root.water * rings);
 }
 
+/** @returns {(supply: number, more: number) => Prices} with its present energy, wanting `more` water per s than now */
+function pricesFor(plant, { income, upkeep }) {
+  const { species, energy } = plant;
+  const thirst = thirstOf(plant);
+  return (supply, more) => pricesOf(species, { energy, income, upkeep, supply, wanted: thirst + more });
+}
+
 const numbersOf = ({ energy, water }) => [energy.value, energy.rate, water.value, water.rate];
 
 /**
- * Prices of the moment and the averaged ones. These only ever come closer to steady ones, so that without an end to it
- * a settled plant would never see the same prices twice and never rest. While prices still move the average is left
- * alone: it would otherwise follow a slow drought step by step.
- *
- * What is not built yet will drink, and so dry the ground. Its prices go by the supply of that drier ground, as its
- * pressure does in findOptions: by the ground as it is, a leaf looks cheap in poor ground, is built, water gets dear,
- * the leaf goes and is built again for ever.
- * @returns {import('./plan.mjs').PricesWith} for what is not built yet
+ * Notes the prices of the moment and the averaged ones. These only ever come closer to steady ones, so that without an
+ * end to it a settled plant would never see the same prices twice and never rest. While prices still move the average
+ * is left alone: it would otherwise follow a slow drought step by step.
  */
-function learnPrices(plant, { soil }, { income, upkeep }, dt) {
-  const { species, rings, energy } = plant;
-  const pricesFor = (ground, wanted) =>
-    pricesOf(species, { energy, income, upkeep, supply: supplyWith(plant, ground, rings), wanted });
-  const wanted = thirstOf(plant);
-  const now = pricesFor(soil, wanted);
-  const usual = averaged(plant.usual, now, dt, species.mind.memory_s);
+function learnPrices(plant, now, dt) {
+  const usual = averaged(plant.usual, now, dt, plant.species.mind.memory_s);
   const present = numbersOf(now);
   const isSteady = plant.prices !== null && numbersOf(plant.prices).every((number, i) => number === present[i]);
   const hasArrived = isSteady &&
     numbersOf(usual).every((number, i) => Math.abs(number - present[i]) <= ARRIVED * present[i]);
   plant.prices = now;
   plant.usual = hasArrived ? now : usual;
-  return (more) => pricesFor(soilToBuildIn(soil), wanted + more);
 }
 
 /** Open flowers make seeds from what the store can spare. Returns the energy spent and the seeds that are whole. */
@@ -154,20 +150,14 @@ function makeSeeds(plant, time, upkeep, dt) {
 
 /**
  * All that a decision goes by and that can change while the plant itself stays as it is. Its light and that of its
- * plans depend on the map alone; pressures hold what the ground gives and what is served. The ground counts as prices,
- * plans and rings judge it. Its share shows only in the supplies: by itself it changes on every turn.
+ * plans depend on the map alone; pressures hold what the ground gives and what is served. The share of the ground shows
+ * only in the supplies of the outlook: by itself it changes on every turn.
  * @returns {readonly unknown[]}
  */
-function seenBy(plant, { map, place, soil, soilMore, soilLess }) {
-  const { species, pieces, rings, prices, usual } = plant;
-  const toBuildIn = soilToBuildIn(soil);
+function seenBy({ species, pieces, prices, usual }, { map, place }, outlook) {
   return [
     species, map, map.changes, map.extinction, place.x, place.y, place.rotation, place.mmPerModelMetre,
-    ...numbersOf(prices), ...numbersOf(usual), supplyWith(plant, soil, rings), atBase(toBuildIn.wetness),
-    supplyWith(plant, toBuildIn, rings), supplyWith(plant, soilToBuildIn(soilMore), rings + 1),
-    supplyWith(plant, asFull(soil), rings), supplyWith(plant, asFull(soilLess), rings - 1),
-    supplyWith(plant, asFull(soilMore), rings + 1),
-    ...pieces.map(({ pressure }) => pressure),
+    ...numbersOf(prices), ...numbersOf(usual), ...Object.values(outlook), ...pieces.map(({ pressure }) => pressure),
   ];
 }
 
@@ -175,17 +165,16 @@ function seenBy(plant, { map, place, soil, soilMore, soilLess }) {
  * Drops one thing that no longer pays, or else builds. What could still grow is judged at both prices, as what stands
  * is (GR11), so the options are searched twice unless both searches would be the same; only those of the moment are
  * built. The averaged prices are a memory of many turns and do not say what more thirst would make of them, so they
- * stay as they are: that can keep a piece for a while, until they arrive, but builds nothing. They go with the pressure
- * of full ground: in dry ground no plan holds, and a short want would cost one healthy piece per turn.
+ * stay as they are: that can keep a piece for a while, until they arrive, but builds nothing. They go with full ground.
  */
-function decide(plant, around, pricesWith, dt) {
+function decide(plant, around, outlook, pricesWith, dt) {
   const { prices, usual } = plant;
-  const options = findOptions(plant, around, prices, pricesWith);
-  const inWet = { ...around, soil: asFull(around.soil) };
-  const isUsual = usual === prices && atBase(soilToBuildIn(around.soil).wetness) === atBase(1);
-  const prospects = isUsual ? options : [...options, ...findOptions(plant, inWet, usual)];
+  const options = findOptions(plant, around, outlook, prices, pricesWith);
+  const inFull = inFullGround(outlook);
+  const isUsual = usual === prices && outlook.pressureToBuild === inFull.pressureToBuild;
+  const prospects = isUsual ? options : [...options, ...findOptions(plant, around, inFull, usual)];
   const branch = dropWorst(plant, around, prospects, prices);
-  const loss = branch.hasLost ? branch : dropRing(plant, around);
+  const loss = branch.hasLost ? branch : dropRing(plant, outlook);
   const { spent, isActive } = loss.hasLost ? { spent: 0, isActive: true } : invest(plant, around, options, dt);
   return { spent, returned: loss.returned, isIdle: !isActive };
 }
@@ -194,13 +183,13 @@ function decide(plant, around, pricesWith, dt) {
  * One decision, or none: a decision that does nothing leaves the plant as it was, random numbers included, so the same
  * plant that sees exactly the same again would do nothing again, and rests.
  */
-function decideOrRest(plant, around, pricesWith, dt) {
-  const seen = seenBy(plant, around);
+function decideOrRest(plant, around, outlook, pricesWith, dt) {
+  const seen = seenBy(plant, around, outlook);
   const { idle } = plant;
   if (idle !== null && idle.length === seen.length && idle.every((value, i) => value === seen[i])) {
     return { spent: 0, returned: 0, hasRested: true };
   }
-  const { spent, returned, isIdle } = decide(plant, around, pricesWith, dt);
+  const { spent, returned, isIdle } = decide(plant, around, outlook, pricesWith, dt);
   plant.idle = isIdle ? seen : null;
   return { spent, returned, hasRested: false };
 }
@@ -218,14 +207,17 @@ export function takeTurn(plant, around, dt) {
   catchLight(plant, around);
   const { drunk, areRootsServed } = serveWater(plant, around.soil, rankIn(plant));
   const flows = spendEnergy(plant, dt);
-  const pricesWith = learnPrices(plant, around, flows, dt);
+  const outlook = outlookOf(plant, around);
+  const pricesAt = pricesFor(plant, flows);
+  learnPrices(plant, pricesAt(outlook.now, 0), dt);
+  const pricesWith = (more) => pricesAt(outlook.dried, more);
   const withered = wither(plant, around, { areRootsServed, missed: flows.missed }, dt);
   const hasDied = isDead(plant);
   if (hasDied) die(plant, around);
   const seeds = makeSeeds(plant, around.time, flows.upkeep, dt);
   // After a loss, light, flows and prices are those of a plant that is no more. It decides on its next turn.
   if (withered.hasLost) plant.idle = null;
-  const decided = withered.hasLost || hasDied ? NOT_DECIDED : decideOrRest(plant, around, pricesWith, dt);
+  const decided = withered.hasLost || hasDied ? NOT_DECIDED : decideOrRest(plant, around, outlook, pricesWith, dt);
   return {
     drunk, ripe: seeds.ripe, hasDied, haveRingsChanged: plant.rings !== ringsBefore, hasRested: decided.hasRested,
     books: {

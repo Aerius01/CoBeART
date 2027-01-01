@@ -2,7 +2,7 @@
 // judged by what an imagined stem from there could carry, and a root ring. Only finds and judges; choice.mjs pays and
 // builds. Units as in species.mjs.
 
-import { asFull, LEAST_PRESSURE, pressuresAtFullNeed, supplyWith } from './network.mjs';
+import { LEAST_PRESSURE, pressuresAtFullNeed } from './network.mjs';
 import { plannedLight, plannedTaken } from './shade.mjs';
 import { allows, organCost, organWater } from './species.mjs';
 import { countFlowers, drawDirection, growthFrom, leafAreaOf, mayCarry, pieceFrom } from './tree.mjs';
@@ -10,7 +10,7 @@ import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } fr
 
 /** @typedef {import('./tree.mjs').Direction} Direction */
 /** @typedef {import('./tree.mjs').Around} Around */
-/** @typedef {import('./tree.mjs').Soil} Soil */
+/** @typedef {import('./outlook.mjs').Outlook} Outlook */
 /** @typedef {import('./worth.mjs').Prices} Prices */
 /** @typedef {(more: number) => Prices} PricesWith what they become once the plant wants `more` water per s than now */
 
@@ -46,6 +46,7 @@ import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } fr
  * @typedef {object} Judging
  * @property {Plant} plant
  * @property {Around} around
+ * @property {Outlook} outlook
  * @property {Prices} prices
  * @property {PricesWith} pricesWith
  * @property {number} need that for one flower more
@@ -64,20 +65,11 @@ const MOST_AHEAD = 5;
  */
 const BUILD_MARGIN = 0.02;
 const PLAN_MARGIN = 0.05;
-/**
- * Share of its wetness at which the ground is judged for what may be built. What is built drinks and dries the ground a
- * little, which the plant cannot foresee: judged by the ground as it is, a new leaf would wither in poor ground, the
- * ground would fill again, and the plant would build the same leaf for ever. Full ground still gives its full pressure.
- */
-const DRIED_BY_BUILDING = 0.75;
 /** Energy below which what is left to pay counts as this much, or the return of a nearly paid step would be endless. */
 const LEAST_LEFT = 0.02 * 10 / 14.352;
 
 const returnOf = (worth, left, { energy }) =>
   ({ ratio: worth / (Math.max(LEAST_LEFT, left) * energy.value), net: worth - left * energy.value });
-
-/** @param {Soil} soil as it is @returns {Soil} the one by which findOptions judges what may be built */
-export const soilToBuildIn = (soil) => ({ ...soil, wetness: DRIED_BY_BUILDING * soil.wetness });
 
 /**
  * How much more may be drawn at each piece, so that every piece served now keeps `margin` above the least pressure. A
@@ -230,14 +222,11 @@ function growthOption(judging, piece, action) {
 }
 
 /** @returns {Option} */
-function ringOption({ plant, around: { soil, soilMore }, prices }) {
+function ringOption({ plant, outlook: { dried, driedMore, full, fullMore }, prices }) {
   const { species, rings, ringPaid } = plant;
   const cost = ringCost(species, rings + 1);
   const left = cost - ringPaid;
-  const gainIn = (judged) =>
-    supplyWith(plant, judged(soilMore), rings + 1) - supplyWith(plant, judged(soil), rings);
-  // A ring that would be dropped again, judged as dropRing does in full ground, is not worth building.
-  const moreWater = Math.min(gainIn(soilToBuildIn), gainIn(asFull));
+  const moreWater = Math.min(driedMore - dried, fullMore - full);
   const worth = ringWorth(species, prices, moreWater, species.pace.ring_s);
   return { piece: null, action: 'ring', cost, left, ...returnOf(worth, left, prices), direction: null };
 }
@@ -247,18 +236,19 @@ function ringOption({ plant, around: { soil, soilMore }, prices }) {
  * which the plant's random numbers move on.
  * @param {Plant} plant as readLight and serveWater of this turn left it
  * @param {Around} around
+ * @param {Outlook} outlook
  * @param {Prices} prices
  * @param {PricesWith} [pricesWith] if left out, no thirst changes the prices
  * @returns {Option[]} by the order of the pieces, the ring last
  */
-export function findOptions(plant, around, prices, pricesWith = () => prices) {
+export function findOptions(plant, around, outlook, prices, pricesWith = () => prices) {
   const { species, pieces } = plant;
   const leafArea = leafAreaOf(plant);
   const flowers = countFlowers(plant);
   const need = seedNeed(species, leafArea, flowers);
-  const pressures = pressuresAtFullNeed(plant, soilToBuildIn(around.soil));
+  const pressures = pressuresAtFullNeed(plant, outlook.pressureToBuild);
   const judging = {
-    plant, around, prices, pricesWith, need, pressures,
+    plant, around, outlook, prices, pricesWith, need, pressures,
     spareToBuild: spareDraws(plant, pressures, BUILD_MARGIN), spareToPlan: spareDraws(plant, pressures, PLAN_MARGIN),
   };
   const options = [];

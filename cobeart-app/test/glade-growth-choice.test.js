@@ -1,7 +1,7 @@
 // How plants choose among what pays, pay for it and build it, by single turns and over whole lives.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadGrowth, handTree, chanceFrom } = require('./helpers/glade-growth-plants');
+const { loadGrowth, optionsIn, handTree, chanceFrom } = require('./helpers/glade-growth-plants');
 
 const GLADE = '../public/worlds/glade';
 const ARENA = { x: [-250, 250], y: [-250, 250] };
@@ -14,7 +14,8 @@ const near = (actual, expected, label, slack = 1e-9) =>
 
 async function load() {
   const [growth, ...modules] = await Promise.all([loadGrowth(),
-    ...['growth/shade', 'growth/network', 'growth/worth', 'growth/plan', 'growth/choice', 'engine/light']
+    ...['growth/shade', 'growth/network', 'growth/worth', 'growth/outlook', 'growth/plan', 'growth/choice',
+      'engine/light']
       .map((file) => import(`${GLADE}/${file}.mjs`))]);
   return Object.assign({}, growth, ...modules);
 }
@@ -94,7 +95,7 @@ test('where nothing pays, or nothing is held, nothing changes', async () => {
   for (const species of lib.SPECIES) {
     const around = createAround(lib);
     const plant = plantOf(lib, handTree(lib, species, [{ leaf: true }, {}]), around);
-    const options = lib.findOptions(plant, around, CHEAP);
+    const options = optionsIn(lib, plant, around, CHEAP);
     assert.ok(options.some(({ ratio }) => ratio > 1));
     const poor = options.map((option) => ({ ...option, ratio: Math.min(1, option.ratio) }));
     const before = stateOf(plant);
@@ -181,7 +182,7 @@ test('a leaf takes its time to be paid, in full and with nothing left over', asy
       let turns = 0;
       let spent = 0;
       while (piece.leaf === null && turns < 1000) {
-        const option = lib.findOptions(plant, around, CHEAP)
+        const option = optionsIn(lib, plant, around, CHEAP)
           .find((each) => each.piece === piece && each.action === 'leaf');
         spent += lib.invest(plant, around, [option], dt).spent;
         turns++;
@@ -202,7 +203,7 @@ test('a cost that no store can pay at once is paid as income comes', async () =>
   let turns = 0;
   while (plant.rings === 2) {
     plant.energy += 0.1;
-    const ring = { ...lib.findOptions(plant, around, CHEAP).at(-1), ratio: 2 };
+    const ring = { ...optionsIn(lib, plant, around, CHEAP).at(-1), ratio: 2 };
     lib.invest(plant, around, [ring], TURN_S);
     assert.ok(plant.energy >= 0 && turns++ < 1000);
   }
@@ -220,7 +221,7 @@ test('the first payment closes the other organ of the piece and settles a direct
     const around = createAround(lib);
     const plant = plantOf(lib, handTree(lib, species, [{ leaf: true }, {}], { seed }), around, { energy: 50 });
     const piece = plant.pieces[2];
-    const options = lib.findOptions(plant, around, CHEAP).map((option) => ({ ...option, ratio: 2 }));
+    const options = optionsIn(lib, plant, around, CHEAP).map((option) => ({ ...option, ratio: 2 }));
     const actions = options.filter((option) => option.piece === piece).map(({ action }) => action);
     assert.deepEqual(actions, ['leaf', 'flower', 'stem']);
     lib.invest(plant, around, options, TURN_S);
@@ -230,7 +231,7 @@ test('the first payment closes the other organ of the piece and settles a direct
     const { direction } = options.find((option) => option.piece === piece && option.action === 'stem');
     assert.deepEqual(piece.directions.stem, [direction]);
     prepare(lib, plant, around);
-    const next = lib.findOptions(plant, around, CHEAP).filter((option) => option.piece === piece);
+    const next = optionsIn(lib, plant, around, CHEAP).filter((option) => option.piece === piece);
     assert.deepEqual(next.map(({ action }) => action), [leaf > 0 ? 'leaf' : 'flower', 'stem']);
     assert.equal(next[1].direction, direction);
   }
@@ -243,7 +244,7 @@ test('a stem piece that is lost grows again in a new direction', async () => {
   const plant = plantOf(lib, handTree(lib, lib.STOCK, [{ leaf: true }, {}]), around, { energy: 50 });
   const tip = plant.pieces[2];
   const findStem = () =>
-    lib.findOptions(plant, around, CHEAP).find(({ piece, action }) => piece === tip && action === 'stem');
+    optionsIn(lib, plant, around, CHEAP).find(({ piece, action }) => piece === tip && action === 'stem');
   const { direction } = findStem();
   while (lib.isTip(tip)) lib.invest(plant, around, [{ ...findStem(), ratio: 2 }], TURN_S);
   lib.removeBranch(plant, tip.kids[0]);
@@ -297,7 +298,7 @@ test('over 100 lives what is built is what was planned and paid, and the books h
     for (let turn = 1; turn <= 120; turn++) {
       around.time = turn * TURN_S;
       prices = liveTurn(lib, plant, around, prices);
-      const options = lib.findOptions(plant, around, prices);
+      const options = optionsIn(lib, plant, around, prices);
       const held = plant.energy;
       const paidBefore = paidOf(plant);
       const { length } = plant.pieces;

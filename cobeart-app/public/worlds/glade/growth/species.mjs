@@ -7,6 +7,9 @@ import { BLADE_M, MATURE_AGE } from '../engine/blade.mjs';
 /** The leaf that areas and energy are counted in; `area_m2` is the flat outline of the drawn blade. */
 export const FULL_LEAF = Object.freeze({ length_m: BLADE_M, width_m: 0.013, area_m2: 0.0014352 });
 
+/** The largest `mind.choice`. With it a plant always takes its best option, leaving nothing to chance. */
+export const STRICTEST_CHOICE = 1000;
+
 /** @typedef {'leaf' | 'flower' | 'stem' | 'branch' | 'ring' | 'seed'} Action */
 /** @typedef {{from: number, to?: number}} Places places on an axis, counted from 1; without `to` there is no limit */
 /** @typedef {{main: Places | null, side: Places | null}} AxisRule for order 0 and for the other orders, null never */
@@ -130,7 +133,7 @@ const checkSpecies = object({
     range_m: above0(10),
   }),
   mind: object({
-    rate: above0(10), hunger: from0(10), horizon_s: above0(1000), memory_s: above0(1000), choice: from0(1000),
+    rate: above0(10), hunger: from0(10), horizon_s: above0(1000), memory_s: above0(1000), choice: from0(STRICTEST_CHOICE),
     energy_floor: from0(1), water_floor: from0(1), recover: from0(1), start: from0(1000),
   }),
   pace: object({ build_s: above0(100), ring_s: above0(100), wilt_water_s: above0(1000), wilt_energy_s: above0(1000) }),

@@ -290,6 +290,11 @@ A trial (GR9). It stays only if the user sees a gain.
 ### Phase 1 (running)
 
 - **Wave 1:** 1.1 `41c16b1`. **Wave 2:** 1.2 `8379920`, 1.3 `3835bd9`, 1.4 `8d34018`; 618 tests pass.
+- **Wave 3:** 1.5 `d96960e`, 1.6 `1bfd0b8`. **Wave 4:** 1.7 `cfb38ca`; 666 tests pass, 2 todo.
+- **Thirst in wet ground:** the prototype and 1.5 checked an option only for the water pressure at its own piece, so new organs could dry out standing ones; one grass in 40 built and lost the same leaf for ever. Measured both ways in the lab; the stricter rule goes in: every served piece keeps the least pressure.
+- **Identical at 60 and 240 s is missed by many grasses** (24 of 40; stock 39 of 40): a shaded low leaf goes when the averaged prices of GR11 arrive, up to about 180 s. The prototype's 20 of 20 came from its rest rule, which ignored the averaged prices; without that rule it has 10 of 20. Open for the user at the gate.
+- **Rest (1.7)** is exact: a plant rests while all its last idle decision went by is unchanged. One number counts the changes of the whole light map, so in a meadow any growth wakes every plant: Phase 3 or 5 needs changes per tile.
+- **For Phase 4:** after 6 s dry more stocks die than after 10 s, as survivors spend their whole store on building when the rain returns; nothing keeps a reserve for upkeep.
 - **For Phase 4, formulas kept as in the prototype:** whether a leaf photosynthesises compares values only, while its worth also divides energy and water by their own discount rates, so the two can disagree; the benefit of a flower is not scaled by the price of energy, so plentiful energy makes flowers cheap; a ring is discounted at the rate of water. The ranges in the checks of a species are a first judgement and may be widened.
 - **New against the prototype:** bare pieces get what water the organs leave in a shortage; the supply counts organs only and what the roots use, 1 to 2% above the prototype's.
 

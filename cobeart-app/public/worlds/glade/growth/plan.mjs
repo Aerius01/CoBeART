@@ -5,7 +5,7 @@
 import { LEAST_PRESSURE, pressuresAtFullNeed } from './network.mjs';
 import { plannedLight, plannedTaken } from './shade.mjs';
 import { allows, organCost, organWater } from './species.mjs';
-import { countFlowers, drawDirection, growthFrom, leafAreaOf, mayCarry, pieceFrom } from './tree.mjs';
+import { countFlowers, drawDirection, growthFrom, leafAreaOf, mayCarry, nextPlace, pieceFrom } from './tree.mjs';
 import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } from './worth.mjs';
 
 /** @typedef {import('./tree.mjs').Direction} Direction */
@@ -215,12 +215,12 @@ function directionsOf(plant, piece, action) {
 
 /** @returns {Option} */
 function growthOption(judging, piece, action) {
-  const { plant, around } = judging;
+  const { plant } = judging;
   const { species } = plant;
   const directions = directionsOf(plant, piece, action);
   const plans = directions.map((direction) => ({ ...walk(judging, piece, action, direction), direction }));
   const best = plans.reduce((a, b) => (b.ratio > a.ratio ? b : a));
-  const cost = species.stem.cost * pieceFrom(species, piece, best.direction, action, around.time).length_m;
+  const cost = species.stem.cost * nextPlace(species, piece, action).length_m;
   return { piece, action, cost, left: cost - piece.paid[action], ...best };
 }
 

@@ -10,7 +10,7 @@ export const FULL_LEAF = Object.freeze({ length_m: BLADE_M, width_m: 0.013, area
 /** The largest `mind.choice`. With it a plant always takes its best option, leaving nothing to chance. */
 export const STRICTEST_CHOICE = 1000;
 
-/** @typedef {'leaf' | 'flower' | 'stem' | 'branch' | 'ring' | 'seed'} Action */
+/** @typedef {'leaf' | 'flower' | 'stem' | 'branch'} Action */
 /** @typedef {{from: number, to?: number}} Places places on an axis, counted from 1; without `to` there is no limit */
 /** @typedef {{main: Places | null, side: Places | null}} AxisRule for order 0 and for the other orders, null never */
 /**
@@ -205,12 +205,11 @@ export const organWater = ({ leaf, flower }, kind) => (kind === 'leaf' ? leaf.wa
  * @param {Action} action
  * @param {number} order of the piece the organ sits on or the branch leaves from; for 'stem' of the new piece
  * @param {number} place of the same piece
- * @returns {boolean} 'ring' and 'seed' are always allowed
+ * @returns {boolean}
  */
 export function allows(species, action, order, place) {
-  if (action === 'ring' || action === 'seed') return true;
   if (!Object.hasOwn(species.rules, action)) {
-    throw new Error(`allows: action is "${action}"; give leaf, flower, stem, branch, ring or seed`);
+    throw new Error(`allows: action is "${action}"; give leaf, flower, stem or branch`);
   }
   const range = species.rules[action][order === 0 ? 'main' : 'side'];
   return range !== null && place >= range.from && place <= (range.to ?? Infinity);

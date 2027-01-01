@@ -6,7 +6,7 @@ import { storeOf } from './network.mjs';
 import { leaveOrgan, takenByGrown } from './shade.mjs';
 import { allows, organCost } from './species.mjs';
 import {
-  countFlowers, growthFrom, leafAreaOf, mayCarry, organsOf, pieceFrom, removeBranch, removeOrgan,
+  countFlowers, growthFrom, leafAreaOf, mayCarry, nextPlace, organsOf, removeBranch, removeOrgan,
 } from './tree.mjs';
 import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } from './worth.mjs';
 
@@ -29,8 +29,6 @@ import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } fr
 const HEAL_PER_S = 0.1;
 /** What is worth less than this is dropped. Below 0, so that rounding never drops what just breaks even. */
 const DROP_BELOW = -1e-6;
-/** Only the length and place of a piece made with it are used. */
-const ANY_DIRECTION = Object.freeze({ azimuth: 0, splay: 0, turn: 0, jitter: 0 });
 
 // What comes back
 
@@ -129,13 +127,25 @@ function organJudge(plant, around, atBest) {
 /**
  * Drops the leaf, flower or piece, the piece with all it carries, that is worth least, if that is less than nothing
  * (GR11). What pays at the usual prices or at those of the moment stays.
+ *
+ * `findMore` is asked only if something would go without what it finds. That is exact: a further option can only raise
+ * what a piece gets from what it may carry, and so the value of that piece and of those below it, and changes no
+ * organ's. What is not dropped without them is therefore not dropped with them either.
  * @param {WitheringPlant} plant after readLight, with no organ entered, grown or taken out since then
  * @param {Pick<Around, 'map' | 'own' | 'place'>} around as readLight left it
  * @param {Option[]} options all of the plant, also those that do not pay: what could still grow on a piece counts
  * @param {Prices} prices of the moment
+ * @param {() => Option[]} [findMore] options of the plant beside `options`
  * @returns {Loss}
  */
-export function dropWorst(plant, around, options, prices) {
+export function dropWorst(plant, around, options, prices, findMore = () => []) {
+  const drop = findDrop(plant, around, options, prices) === null ? null
+    : findDrop(plant, around, [...options, ...findMore()], prices);
+  return drop === null ? { hasLost: false, returned: 0 } : { hasLost: true, returned: drop() };
+}
+
+/** @returns {(() => number) | null} loses what dropWorst would with these options and returns what came back */
+function findDrop(plant, around, options, prices) {
   const { species, pieces, usual } = plant;
   const atBest = (worthAt) => Math.max(worthAt(usual), worthAt(prices));
   const worthOf = organJudge(plant, around, atBest);
@@ -166,7 +176,7 @@ export function dropWorst(plant, around, options, prices) {
     judge(value, () => losePiece(plant, around, piece));
     addGain(piece.parent, value);
   }
-  return drop === null ? { hasLost: false, returned: 0 } : { hasLost: true, returned: drop() };
+  return drop;
 }
 
 /**
@@ -191,12 +201,12 @@ export function dropRing(plant, { full, fullLess }) {
 /** Left to pay for a leaf on new pieces above `from`; Infinity if the rules allow none or it is beyond `most`. */
 function leafOnNewPieces(species, from, action, most) {
   let left = organCost(species, 'leaf') - from.paid[action];
-  let piece = pieceFrom(species, from, ANY_DIRECTION, action, 0);
+  let piece = nextPlace(species, from, action);
   while (left <= most) {
     if (!allows(species, 'stem', piece.order, piece.place)) return Infinity;
     left += species.stem.cost * piece.length_m;
     if (allows(species, 'leaf', piece.order, piece.place)) return left;
-    piece = pieceFrom(species, piece, ANY_DIRECTION, 'stem', 0);
+    piece = nextPlace(species, piece, 'stem');
   }
   return Infinity;
 }

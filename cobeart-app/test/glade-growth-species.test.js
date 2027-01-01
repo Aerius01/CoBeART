@@ -262,7 +262,6 @@ test('the rules allow what the prototype\'s did', async () => {
           assert.equal(allows(species, action, order, place), rule(order, place),
             `${species.name} ${action} at order ${order}, place ${place}`);
         }
-        assert.ok(allows(species, 'ring', order, place) && allows(species, 'seed', order, place));
       }
     }
   }

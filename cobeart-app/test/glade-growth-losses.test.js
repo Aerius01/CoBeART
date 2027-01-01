@@ -348,6 +348,42 @@ test('a bare stem stays while an option on it pays, and else goes from its tip d
   }
 });
 
+test('more options are asked for only before a drop, once, and what they make worth keeping stays', async () => {
+  const lib = await loadGrowth();
+  const prepare = (axis) => {
+    const { plant, around } = decides(lib, lib.STOCK, axis);
+    let asked = 0;
+    const drop = (...found) => lib.dropWorst(plant, around, [], plant.usual, () => {
+      asked++;
+      return found;
+    }).hasLost;
+    return { plant, drop, asked: () => asked };
+  };
+
+  const well = prepare([LEAF]);
+  assert.equal(well.drop(), false);
+  assert.equal(well.asked(), 0);
+
+  // A stem with a side branch, both bare: two tips to go.
+  const bare = [{ branch: [{ splay: 0.3 }] }, {}];
+  const without = prepare(bare);
+  const all = [...without.plant.pieces];
+  assert.equal(without.drop(), true);
+  assert.equal(without.asked(), 1);
+  const first = all.findIndex((piece) => !without.plant.pieces.includes(piece));
+
+  const held = prepare(bare);
+  const pieces = [...held.plant.pieces];
+  assert.equal(held.drop(optionOn(pieces[first], 100)), true);
+  assert.equal(held.asked(), 1);
+  assert.ok(held.plant.pieces.includes(pieces[first]), 'what an option found later holds stays');
+
+  const kept = prepare(bare);
+  assert.equal(kept.drop(...kept.plant.pieces.slice(1).map((piece) => optionOn(piece, 100))), false);
+  assert.equal(kept.asked(), 1);
+  assert.equal(kept.plant.pieces.length, all.length);
+});
+
 test('a leaf that still grows is judged full grown', async () => {
   const lib = await loadGrowth();
   const around = lateAround(lib, { time: 0.05 });

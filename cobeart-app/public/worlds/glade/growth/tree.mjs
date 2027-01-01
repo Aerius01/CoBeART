@@ -135,18 +135,27 @@ export function drawDirection(tree, piece, action) {
 
 /**
  * @param {Readonly<Species>} species
+ * @param {Pick<Piece, 'order' | 'place'>} from
+ * @param {'stem' | 'branch'} action
+ * @returns {Pick<Piece, 'order' | 'place' | 'length_m'>} of the piece that this step builds, whatever its direction
+ */
+export function nextPlace({ stem }, from, action) {
+  const order = action === 'branch' ? from.order + 1 : from.order;
+  const place = action === 'branch' ? 1 : from.place + 1;
+  return { order, place, length_m: order === 0 && place <= stem.tuft_pieces ? stem.tuft_length_m : stem.length_m };
+}
+
+/**
+ * @param {Readonly<Species>} species
  * @param {Piece} parent not changed; may itself be imagined
  * @param {Direction} direction
  * @param {'stem' | 'branch'} action
  * @param {number} time s
  * @returns {Piece} not yet attached: the parent does not know it
  */
-export function pieceFrom({ stem }, parent, { azimuth, splay, turn, jitter }, action, time) {
+export function pieceFrom(species, parent, { azimuth, splay, turn, jitter }, action, time) {
   checkGrowth('pieceFrom', action);
-  const isBranch = action === 'branch';
-  const order = isBranch ? parent.order + 1 : parent.order;
-  const place = isBranch ? 1 : parent.place + 1;
-  const length = order === 0 && place <= stem.tuft_pieces ? stem.tuft_length_m : stem.length_m;
+  const { order, place, length_m: length } = nextPlace(species, parent, action);
   const outward = length * Math.sin(splay);
   const [x, y, z] = parent.end;
   return {
@@ -299,8 +308,14 @@ export function removeBranch(tree, piece) {
 }
 
 /** @param {Tree} tree @returns {Organ[]} its leaves and flowers in the order of their pieces */
-export const organsOf = ({ pieces }) =>
-  pieces.flatMap(({ leaf, flower }) => [leaf, flower].filter((organ) => organ !== null));
+export function organsOf({ pieces }) {
+  const organs = [];
+  for (const { leaf, flower } of pieces) {
+    if (leaf !== null) organs.push(leaf);
+    if (flower !== null) organs.push(flower);
+  }
+  return organs;
+}
 
 /** @param {Pick<Tree, 'species' | 'pieces'>} tree @returns {number} of all its leaves, in full-size leaves */
 export const leafAreaOf = ({ species, pieces }) =>

@@ -80,15 +80,14 @@ export function createPlant(species, seed, around) {
   return plant;
 }
 
-const leavesOf = ({ pieces }) => pieces.map(({ leaf }) => leaf).filter((leaf) => leaf !== null);
-const flowersOf = ({ pieces }) => pieces.map(({ flower }) => flower).filter((flower) => flower !== null);
-
 /** Light falls on the plant, and each leaf settles whether it photosynthesises. A seedling knows no prices yet. */
 function catchLight(plant, around) {
   const { species, prices } = plant;
   growShade(plant, around);
   readLight(plant, around);
-  for (const leaf of leavesOf(plant)) leaf.makesEnergy = prices === null || leafPays(species, prices, leaf.light);
+  for (const organ of organsOf(plant)) {
+    if (organ.kind === 'leaf') organ.makesEnergy = prices === null || leafPays(species, prices, organ.light);
+  }
 }
 
 /**
@@ -140,7 +139,8 @@ function learnPrices(plant, now, dt) {
 /** Open flowers make seeds from what the store can spare. Returns the energy spent and the seeds that are whole. */
 function makeSeeds(plant, time, upkeep, dt) {
   const { flower, seed } = plant.species;
-  const open = flowersOf(plant).filter(({ isServed, birth }) => isServed && time - birth > flower.open_s).length;
+  const open = organsOf(plant)
+    .filter(({ kind, isServed, birth }) => kind === 'flower' && isServed && time - birth > flower.open_s).length;
   const spare = Math.max(0, plant.energy - upkeep * seed.reserve_s);
   const spent = Math.min(spare, open * flower.seed_rate * seed.cost * dt);
   plant.energy -= spent;
@@ -165,17 +165,18 @@ function seenBy({ species, pieces, prices, usual }, { map, place }, outlook) {
 
 /**
  * Drops one thing that no longer pays, or else builds. What could still grow is judged at both prices, as what stands
- * is (GR11), so the options are searched twice unless both searches would be the same; only those of the moment are
- * built. The averaged prices are a memory of many turns and do not say what more thirst would make of them, so they
- * stay as they are: that can keep a piece for a while, until they arrive, but builds nothing. They go with full ground.
+ * is (GR11), so before a drop the options are searched again at the usual prices, unless that would be the same search;
+ * only those of the moment are built. The averaged prices are a memory of many turns and do not say what more thirst
+ * would make of them, so they stay as they are: that can keep a piece for a while, until they arrive, but builds
+ * nothing. They go with full ground.
  */
 function decide(plant, around, outlook, pricesWith, dt) {
   const { prices, usual } = plant;
   const options = findOptions(plant, around, outlook, prices, pricesWith);
   const inFull = inFullGround(outlook);
   const isUsual = usual === prices && outlook.pressureToBuild === inFull.pressureToBuild;
-  const prospects = isUsual ? options : [...options, ...findOptions(plant, around, inFull, usual)];
-  const branch = dropWorst(plant, around, prospects, prices);
+  const branch = dropWorst(plant, around, options, prices,
+    () => (isUsual ? [] : findOptions(plant, around, inFull, usual)));
   const loss = branch.hasLost ? branch : dropRing(plant, outlook);
   const { spent, isActive } = loss.hasLost ? { spent: 0, isActive: true } : invest(plant, around, options, dt);
   return { spent, returned: loss.returned, isIdle: !isActive };

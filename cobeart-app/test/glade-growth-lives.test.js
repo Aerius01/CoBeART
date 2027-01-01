@@ -1,9 +1,9 @@
-// What whole lives of single plants of the new growth engine come to, in the small world of dev/growth-lab.mjs.
+// What whole lives of single plants of the new growth engine come to, in the small world of dev/growth-world.mjs.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadGrowth } = require('./helpers/glade-growth-plants');
 
-const load = async () => ({ ...await loadGrowth(), ...await import('../public/worlds/glade/dev/growth-lab.mjs') });
+const load = async () => ({ ...await loadGrowth(), ...await import('../public/worlds/glade/dev/growth-world.mjs') });
 const upTo = (count) => Array.from({ length: count }, (_, i) => i + 1);
 const mean = (values) => values.reduce((a, b) => a + b, 0) / values.length;
 

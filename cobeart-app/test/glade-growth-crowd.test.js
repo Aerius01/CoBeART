@@ -1,4 +1,4 @@
-// A crowd of both species of the new growth engine comes to rest in the small world of dev/growth-lab.mjs.
+// A crowd of both species of the new growth engine comes to rest in the small world of dev/growth-world.mjs.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadGrowth } = require('./helpers/glade-growth-plants');
@@ -12,7 +12,7 @@ const WINDOW_S = [240, 300];
  * @param {{rain: number, full?: number, living?: number}} ground `living` plants at the end, all if left out
  */
 async function checkRest(firstSeed, side, { rain, full = 0.12, living = side * side }) {
-  const lib = { ...await loadGrowth(), ...await import('../public/worlds/glade/dev/growth-lab.mjs') };
+  const lib = { ...await loadGrowth(), ...await import('../public/worlds/glade/dev/growth-world.mjs') };
   const lab = lib.createLab({ size_mm: side * APART_MM, rain, full });
   for (let i = 0; i < side * side; i++) {
     const [column, row] = [i % side, Math.floor(i / side)];

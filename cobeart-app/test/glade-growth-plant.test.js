@@ -7,7 +7,7 @@ const GLADE = '../public/worlds/glade';
 const SETTINGS = 40;
 
 async function load() {
-  const files = ['dev/growth-lab', 'growth/plant', 'growth/network', 'growth/shade', 'growth/worth', 'growth/outlook',
+  const files = ['dev/growth-world', 'growth/plant', 'growth/network', 'growth/shade', 'growth/worth', 'growth/outlook',
     'growth/plan'];
   const modules = await Promise.all(files.map((file) => import(`${GLADE}/${file}.mjs`)));
   return Object.assign({}, await loadGrowth(), ...modules);

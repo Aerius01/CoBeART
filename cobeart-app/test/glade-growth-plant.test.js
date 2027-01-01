@@ -124,6 +124,12 @@ test('the books of energy and water balance after every turn, in 40 random setti
           // Else the averaged prices would follow any slow change.
           if (before.prices !== null && plant.usual === plant.prices) {
             assert.deepEqual(plant.prices, before.prices, `${label}, averaged prices`);
+            const average = lib.averaged(before.usual, plant.prices, lib.TURN_S, plant.species.mind.memory_s);
+            for (const of of ['energy', 'water']) {
+              for (const [name, number] of Object.entries(plant.prices[of])) {
+                near(average[of][name] / number, 1, `${label}, averaged ${name} of ${of} on arrival`, 0.01 + 1e-9);
+              }
+            }
             seen.arrivals++;
           }
           seen.losses += books.returned > 0;

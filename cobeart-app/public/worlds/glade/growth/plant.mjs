@@ -165,10 +165,10 @@ function seenBy({ species, pieces, prices, usual }, { map, place }, outlook) {
 
 /**
  * Drops one thing that no longer pays, or else builds. What could still grow is judged at both prices, as what stands
- * is (GR11), so before a drop the options are searched again at the usual prices, unless that would be the same search;
- * only those of the moment are built. The averaged prices are a memory of many turns and do not say what more thirst
- * would make of them, so they stay as they are: that can keep a piece for a while, until they arrive, but builds
- * nothing. They go with full ground.
+ * is (GR11), so before a drop the options are searched again, at the usual prices and in full ground; only those of the
+ * moment are built. The averaged prices are a memory of many turns and do not say what more thirst would make of them,
+ * so they stay as they are. This second look is the kinder one: it keeps a bare piece until the averaged prices have
+ * arrived, and for good in ground that stays too dry to ever build on it. It is left out where both have arrived.
  */
 function decide(plant, around, outlook, pricesWith, dt) {
   const { prices, usual } = plant;

@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GR`. Scope: one new growth engine for all species of Glade. A plant is a network of stem pieces with leaves and flowers, limited by water pressure, and decides by the value of its options. It replaces the engine of `GE`, `GM` and `GF`. Decisions are numbered `GR1`, `GR2` and so on.
 
-**Status (2027-01-01):** Phase 1 running on `gr-1-engine`, grilled 2027-01-01 (GR21 to GR27).
+**Status (2027-01-01):** Phase 1 is done and merged to `main`; next is Phase 2, whose grill comes first. Phase 2 starts from the head of `main`, with the engine of Phase 1 at `2c5d1f0`.
 
 **How detailed this is:** each phase has its own grill. Phase 1 has packages worked out as a proposal; the later ones have only their goal, rough packages, what must hold and the questions known so far. Files, interfaces and checks of a package are settled in its phase.
 
@@ -96,6 +96,14 @@ To be verified at the start of each phase.
 - **GR25 A bare plant lives on** while its roots live and its store can still pay for a leaf. Roots wither too.
 - **GR26 Shade grows with the organ** (the user, against the recommendation): a leaf or flower shades by its present size, as today (GF53), which keeps the simulation truer. Plans and judgements use the full-grown size. Full shade from birth is a possible concession if speed becomes a problem (Phase 5).
 - **GR27 Light uses the shape of the drawn blade,** at the prototype's leaf sizes.
+
+**Phase 1, review and gate (2027-01-01)**
+
+- **GR28 What is not built yet is judged by drier ground** (three quarters of its wetness), in pressure and in the price of water, and with its own thirst counted: what is built dries the ground. What could still grow on a piece that stands, and rings, are judged by full ground, so that a short drought costs nothing healthy. All of it in `growth/outlook.mjs`.
+- **GR29 A new organ must leave every served piece its least pressure**, with all leaves counted as photosynthesising.
+- **GR30 A plant without leaf or flower pays for one leaf at a time** (GR1, GR25).
+- **GR31 Settled means that a lone plant builds and loses nothing after 180 s** (the user), not that it is the same at 60 s.
+- **GR32 No general brake against building and losing the same thing** (the user): each cause is found and cured in the economy.
 
 **Still in force from `GF`:** blind seeds (GF10), seeds paid only from what is spare (GF37), survival of blooming (GF12), leaf or flower at one place decided by the first payment (GF25), flowers and wide leaves shade by their drawn size (GF17, GF39), the look (GF16, GF18 to GF20, GF26, GF40 to GF48), the share slider (GF2).
 
@@ -209,6 +217,10 @@ At the end the plant page shows both species of the new engine with real leaves,
 
 **Must hold:** the record layouts of `render/organ/` stay, so shaders and bakes serve both engines until Phase 3; what is drawn stands where the light map has it; the checks of 1.7 still pass.
 
+**From Phase 1**
+- A piece or organ built in a turn has no light, pressure or `isServed` until the next one; `Turn` does not say what was built or lost, decide with the renderer whether it should.
+- In the first minute 4 to 7% of all stem pieces go again within a second of being built, mostly two or more from one turn; look whether it shows as flicker.
+
 **For the grill**
 - Do grass flowers become visible ears (GF57 hides them, GR24)? How should the seed heads look?
 - Is the grass's lower part drawn as tubes, as leaf sheaths around the stem, or hidden?
@@ -224,6 +236,10 @@ At the end Glade runs on the new engine alone and the old one is gone. Expect it
 **Packages:** 3.1 ground, shared water and seeds (Opus), 3.2 values, presets and panel (Sonnet), 3.3 world, renderer and bench on the new engine (Opus, after both), 3.4 the old engine goes (Sonnet, last).
 
 **Must hold:** two equal plants on scarce ground drink the same whoever comes first, and at strengths 6 and 4 they drink 60 and 40% (GR15); water and energy balance after every step; no import of the old engine is left, and every removed test is named with its reason.
+
+**From Phase 1**
+- Poor ground: many plants keep a few bare tips for good; see gate D in the outcomes of Phase 1 for a possible cure.
+- The share of the ground: plans look at the pressure, not at `Around.soil.share`; where the share binds while the pressure is fine (hardly ever in the lab), a flower can take the water of the only leaf, again and again. Look at it with the real ground, together with the crowds that still do not settle in very poor ground.
 
 **For the grill**
 - Is the slow version merged to `main` at once, or kept on a branch until Phase 5?
@@ -248,6 +264,10 @@ At the end the values are right for single plants and for the meadow. Only value
 - how full the meadow is compared with today's,
 - what a walking foot leaves behind, and for how long.
 
+**From Phase 1**
+- Organs built in one turn are judged alone, so 2 leaves in 40 grasses still wither in wet ground; after 6 s dry plants have dropped up to half their pieces on purpose, as the averaged price of water has risen by then (at 4 s hardly any); a plant whose seeds use up just its surplus never rests.
+- Formulas kept as in the prototype: whether a leaf photosynthesises compares values only, while its worth also divides energy and water by their own discount rates, so the two can disagree; the benefit of a flower is not scaled by the price of energy, so plentiful energy makes flowers cheap; a ring is discounted at the rate of water. The ranges in the checks of a species are a first judgement and may be widened.
+
 **For the user at the gate:** videos and pictures of both modes, and the table of targets.
 
 ## Phase 5: Speed
@@ -261,6 +281,9 @@ At the end the meadow runs in real time. Time first, then skip needless work; lo
 **Must hold:** shortcuts leave the growth exactly the same.
 
 **For the grill:** which costs are worth attacking, once 5.1 has measured them, so the grill continues after that package; what the comparison of 5.3 should decide.
+
+**From Phase 1**
+- Rest by area (`boundTiles` and `changedSince` of `engine/light.mjs` know where the light map changed) is probably the largest gain; then: a resting turn still reads all light and works out six supplies, `serveWater` solves the whole network once per organ in a shortage, a plan that cannot pay in full light could skip the light map, maps keyed by piece could be arrays.
 
 **For the user at the gate:** times before and after, frame rate in Electron on the RTX 4070, and what to give up if it is still too slow (such as fewer decisions per second or shorter plans).
 
@@ -287,7 +310,7 @@ A trial (GR9). It stays only if the user sees a gain.
 
 ## Outcomes
 
-### Phase 1 (running)
+### Phase 1 (2027-01-01, `41c16b1` to `2c5d1f0`, 695 tests)
 
 - **Wave 1:** 1.1 `41c16b1`. **Wave 2:** 1.2 `8379920`, 1.3 `3835bd9`, 1.4 `8d34018`; 618 tests pass.
 - **Wave 3:** 1.5 `d96960e`, 1.6 `1bfd0b8`. **Wave 4:** 1.7 `cfb38ca`; 666 tests pass, 2 todo.
@@ -301,13 +324,7 @@ A trial (GR9). It stays only if the user sees a gain.
 - **Gate B, structure:** no defect. Done without any change of behaviour (equal to the last digit over 129,600 turns): all that a decision reads of the ground is worked out once per turn in `growth/outlook.mjs`, each rule about organs stands once, the small world of the lab is `dev/growth-world.mjs`, tests share their helpers (`9fbc5d4` to `52b3640`). The script for such comparisons: build 60 random worlds, hash every state and turn.
 - **Gate C, leaner:** no defect. The second search for options runs only before a drop, and organs are listed without small arrays (`1e6111d`): a growing plant takes 63 instead of 86 us per turn, a settled one that decides 37 instead of 55, in a crowd 40 instead of 65, with equal behaviour.
 - **Gate D, final check:** one small defect, left for Phase 3: in steadily poor ground (wetness below about 0.53) half the plants keep some bare tips for good, 3 to 7% of their upkeep, as what could still grow on them is judged in full ground (GR11) while nothing pays there in the ground as it is. Possible cure: judge it by an averaged pressure of the ground, kept beside the usual prices. Two simpler ones broke other rules. A test now holds how near the averaged prices must be to count as arrived.
-- **For Phase 5:** rest by area (`boundTiles` and `changedSince` of `engine/light.mjs` know where the light map changed) is probably the largest gain; then: a resting turn still reads all light and works out six supplies, `serveWater` solves the whole network once per organ in a shortage, a plan that cannot pay in full light could skip the light map, maps keyed by piece could be arrays.
-- **For Phase 2:** a piece or organ built in a turn has no light, pressure or `isServed` until the next one; `Turn` does not say what was built or lost, decide with the renderer whether it should.
-- **For Phase 3, the share of the ground:** plans look at the pressure, not at `Around.soil.share`; where the share binds while the pressure is fine (hardly ever in the lab), a flower can take the water of the only leaf, again and again. Look at it with the real ground, together with the crowds that still do not settle in very poor ground.
-- **For Phase 2:** in the first minute 4 to 7% of all stem pieces go again within a second of being built, mostly two or more from one turn; look whether it shows as flicker.
-- **For Phase 4:** organs built in one turn are judged alone, so 2 leaves in 40 grasses still wither in wet ground; after 6 s dry plants have dropped up to half their pieces on purpose, as the averaged price of water has risen by then (at 4 s hardly any); a plant whose seeds use up just its surplus never rests.
 - **Fixers:** thirst rule, my choice Opus, script Opus (substance 0.01, reach 0.81): right at the first try. Prices and spare water, both Opus (0.64, 0.94): right. Bare plants and stems, both Opus (0.03, 0.90): right. Poor ground, both Opus (0.01, 0.92): right, with a new ring loop, reported by itself; that one mine Sonnet, script Opus (0.01, 0.83), Sonnet used: right. Water price of dried ground, mine Sonnet, script Opus (0.01, 0.87), Sonnet used: right. Structure, both Opus (0.47, 0.98): right. Rings, mine Sonnet, script Opus (0.00, 0.78), Sonnet used: right.
-- **For Phase 4, formulas kept as in the prototype:** whether a leaf photosynthesises compares values only, while its worth also divides energy and water by their own discount rates, so the two can disagree; the benefit of a flower is not scaled by the price of energy, so plentiful energy makes flowers cheap; a ring is discounted at the rate of water. The ranges in the checks of a species are a first judgement and may be widened.
 - **New against the prototype:** bare pieces get what water the organs leave in a shortage; the supply counts organs only and what the roots use, 1 to 2% above the prototype's.
 
 One subsection per phase: commit ids, test results, decisions, lessons, and the next phase's base commit.

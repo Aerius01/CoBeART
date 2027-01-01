@@ -150,21 +150,19 @@ export function serveWater(plant, soil, rankOf) {
  * The pressure that every piece would have with each leaf that gets water photosynthesising. A young leaf leaves it off
  * until it catches light and then drinks more, which a plan must allow for.
  * @param {Plant} plant as serveWater left it, and left so
- * @param {Soil} soil
+ * @param {Soil} soil not only the one it was served from
  * @returns {Map<import('./tree.mjs').Piece, number>}
  */
 export function pressuresAtFullNeed(plant, soil) {
   const { pieces, species } = plant;
-  const solve = () =>
-    solveFlows(plant, atBase(soil.wetness), pieces[0].isServed ? species.root.water * plant.rings : 0);
-  const draws = pieces.map(({ draw }) => draw);
+  const before = pieces.map(({ draw, flow, pressure }) => ({ draw, flow, pressure }));
   for (const { piece, kind, need, isServed } of organsOf(plant)) {
     if (isServed) piece.draw += waterNeed(species, { kind, makesEnergy: true }) - need;
   }
-  solve();
+  solveFlows(plant, atBase(soil.wetness), pieces[0].isServed ? species.root.water * plant.rings : 0);
   const pressures = new Map(pieces.map((piece) => [piece, piece.pressure]));
-  pieces.forEach((piece, i) => { piece.draw = draws[i]; });
-  solve();
+  // Not solved again: that would need the ground which the plant was served from, and this one may be another.
+  pieces.forEach((piece, i) => Object.assign(piece, before[i]));
   return pressures;
 }
 

@@ -195,6 +195,23 @@ function grownAlone(lib, species, seed, time) {
   };
   return { plant, aroundIn, turnIn };
 }
+
+test('a plant that rests equals one that decides in ground that gives less than its full pressure', async () => {
+  const lib = await load();
+  const soil = { wetness: 0.3, share: 1 };
+  for (const species of lib.SPECIES) {
+    const [resting, deciding] = [0, 1].map(() => grownAlone(lib, species, 1, 60));
+    let rested = 0;
+    for (let turn = 0; rested < 10; turn++) {
+      assert.ok(turn < 3000, `the ${species.name} never rests`);
+      rested += resting.turnIn(soil).hasRested;
+      deciding.plant.idle = null;
+      deciding.turnIn(soil);
+      assert.equal(stateOf(resting.plant), stateOf(deciding.plant), `${species.name}, turn ${turn}`);
+    }
+  }
+});
+
 const isBareTip = ({ kids, leaf, flower }) => kids.length === 0 && leaf === null && flower === null;
 const WET = { wetness: 1, share: 1 };
 const DRY = { wetness: 0, share: 0 };

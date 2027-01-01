@@ -233,6 +233,25 @@ test('a ring that brings no more water is dropped on purpose', async () => {
   }
 });
 
+test('no ring is built and dropped for ever where the share of the ground limits the roots', async () => {
+  const lib = await load();
+  // Full ground would let the roots take more than this share, drier ground would not.
+  const soil = { wetness: 0.3, share: 0.05 };
+  for (const species of lib.SPECIES) {
+    for (const seed of [1, 2]) {
+      const { plant, turnIn } = grownAlone(lib, species, seed, 20);
+      const turns = Math.round(120 / lib.TURN_S);
+      let changes = 0;
+      for (let turn = 0; turn < turns; turn++) {
+        const { haveRingsChanged, hasDied } = turnIn(soil);
+        assert.ok(!hasDied, `the ${species.name} ${seed} dies`);
+        changes += turn >= turns / 2 && haveRingsChanged;
+      }
+      assert.equal(changes, 0, `changes of rings of the ${species.name} ${seed}`);
+    }
+  }
+});
+
 test('a moment of want does not make a plant drop a stem that would pay at the usual prices', async () => {
   const lib = await load();
   const wants = {
@@ -519,6 +538,11 @@ test('a resting plant also decides again when a change leaves its supply and its
     wakes('its rings would bring less in full ground', species, { wetness: 0.3, share: 1 }, (around, plant) => ({
       ...around, soil: { wetness: 0.3, share: 1.2 * lib.supplyWith(plant, around.soil, plant.rings) },
     }));
+    wakes('a ring more would bring less in full ground', species, { wetness: 0.3, share: 1 }, (around, plant) => {
+      // Enough for all that a ring more brings in drier ground.
+      const share = 1.2 * lib.supplyWith(plant, lib.soilToBuildIn(around.soil), plant.rings + 1);
+      return { ...around, soilMore: { wetness: 0.3, share } };
+    });
     // With so much energy its price stays the same, whatever the light.
     const rich = lib.changeSpecies(species, { leaf: { income: 50 * species.leaf.income } });
     wakes('the light falls differently', rich, WET, (around) => {

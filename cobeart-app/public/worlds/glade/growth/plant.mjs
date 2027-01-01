@@ -158,6 +158,7 @@ function seenBy(plant, { map, place, soil, soilMore, soilLess }) {
     ...numbersOf(prices), ...numbersOf(usual), supplyWith(plant, soil, rings), atBase(toBuildIn.wetness),
     supplyWith(plant, toBuildIn, rings), supplyWith(plant, soilToBuildIn(soilMore), rings + 1),
     supplyWith(plant, asFull(soil), rings), supplyWith(plant, asFull(soilLess), rings - 1),
+    supplyWith(plant, asFull(soilMore), rings + 1),
     ...pieces.map(({ pressure }) => pressure),
   ];
 }

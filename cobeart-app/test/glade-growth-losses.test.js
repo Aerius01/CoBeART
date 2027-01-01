@@ -591,9 +591,7 @@ test('a ring is judged at the usual prices, not at those of the moment', async (
   }
 });
 
-// Building is judged as if the ground were drier, dropping as if it were full. Where the share is less than the roots
-// could take up in full ground, a ring can bring water in the one and none in the other, and both can pay.
-test('building a ring and dropping it never both pay at equal prices while the share is no limit', async () => {
+test('building a ring and dropping it never both pay at equal prices', async () => {
   const lib = await load();
   const chance = chanceFrom(lib, 5);
   const seen = { build: 0, drop: 0 };
@@ -620,15 +618,25 @@ test('building a ring and dropping it never both pay at equal prices while the s
       return lib.organsOf(plant).map(({ isServed }) => isServed).join();
     };
 
+    const around = createAround(lib);
+    plant.shade = lib.createShade();
+    for (const organ of lib.organsOf(plant)) lib.enterOrgan(plant, around, organ);
+    lib.readLight(plant, around);
+    Object.assign(around, { soil: soilFor(rings), soilMore: soilFor(rings + 1) });
+
     const served = serve(rings);
     const supplyOf = (count) => lib.supplyWith(plant, lib.soilToBuildIn(soilFor(count)), count);
-    const more = supplyOf(rings + 1) - supplyOf(rings);
+    const fullOf = (count) => lib.supplyWith(plant, lib.asFull(soilFor(count)), count);
+    const more = Math.min(supplyOf(rings + 1) - supplyOf(rings), fullOf(rings + 1) - fullOf(rings));
     // Nearly paid for, which is when building pays most easily.
-    const left = 0.01 * lib.ringCost(species, rings + 1);
+    const cost = lib.ringCost(species, rings + 1);
+    const left = 0.01 * cost;
     const builds = lib.ringWorth(species, plant.usual, more, species.pace.ring_s) > left * plant.usual.energy.value;
+    plant.ringPaid = cost - left;
+    assert.equal(lib.findOptions(plant, around, plant.usual).at(-1).net > 0, builds, `case ${i}: the plan`);
+    plant.ringPaid = 0;
     // What is measured is the way to the organs that drink, so the two compare only while the same ones do.
     if (serve(rings + 1) !== served) continue;
-    if (lib.supplyWith(plant, { wetness: 1, share: Infinity }, rings + 1) > soilFor(rings + 1).share) continue;
     const { hasLost } = lib.dropRing(plant, { soil: soilFor(rings + 1), soilLess: soilFor(rings) });
     assert.ok(!(builds && hasLost), `case ${i}`);
     seen.build += builds;

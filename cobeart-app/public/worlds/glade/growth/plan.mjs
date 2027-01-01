@@ -2,7 +2,7 @@
 // judged by what an imagined stem from there could carry, and a root ring. Only finds and judges; choice.mjs pays and
 // builds. Units as in species.mjs.
 
-import { LEAST_PRESSURE, pressuresAtFullNeed, supplyWith } from './network.mjs';
+import { asFull, LEAST_PRESSURE, pressuresAtFullNeed, supplyWith } from './network.mjs';
 import { plannedLight, plannedTaken } from './shade.mjs';
 import { allows } from './species.mjs';
 import { drawDirection, isTip, mayBranch, pieceFrom } from './tree.mjs';
@@ -240,8 +240,10 @@ function ringOption({ plant, around: { soil, soilMore }, prices }) {
   const { species, rings, ringPaid } = plant;
   const cost = ringCost(species, rings + 1);
   const left = cost - ringPaid;
-  const moreWater = supplyWith(plant, soilToBuildIn(soilMore), rings + 1) -
-    supplyWith(plant, soilToBuildIn(soil), rings);
+  const gainIn = (judged) =>
+    supplyWith(plant, judged(soilMore), rings + 1) - supplyWith(plant, judged(soil), rings);
+  // A ring that would be dropped again, judged as dropRing does in full ground, is not worth building.
+  const moreWater = Math.min(gainIn(soilToBuildIn), gainIn(asFull));
   const worth = ringWorth(species, prices, moreWater, species.pace.ring_s);
   return { piece: null, action: 'ring', cost, left, ...returnOf(worth, left, prices), direction: null };
 }

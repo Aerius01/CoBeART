@@ -371,8 +371,9 @@ test('the ring is worth the water it adds', async () => {
     const { root } = species;
     near(cost, root.cost * (plant.rings + 1) ** root.cost_power, label);
     near(left, cost - plant.ringPaid, label);
-    const more = lib.supplyWith(plant, { wetness: 0.3 * DRIED, share: 90 }, plant.rings + 1) -
-      lib.supplyWith(plant, { wetness: 0.4 * DRIED, share: 80 }, plant.rings);
+    const gain = (wetness, wetnessMore) => lib.supplyWith(plant, { wetness: wetnessMore, share: 90 }, plant.rings + 1) -
+      lib.supplyWith(plant, { wetness, share: 80 }, plant.rings);
+    const more = Math.min(gain(0.4 * DRIED, 0.3 * DRIED), gain(1, 1));
     const worth = (prices.water.value * (more - root.water) / prices.water.rate -
       prices.energy.value * root.upkeep / prices.energy.rate) * later(prices.water.rate, 1);
     near(ratio, worth / (Math.max(LEAST_LEFT, left) * prices.energy.value), label);
@@ -405,7 +406,9 @@ test('a plan keeps more pressure in hand than a build', async () => {
   const { leaf, root, stem } = species;
   const use = leaf.water * leaf.size;
   const rings = 2;
-  /** Pressure of dried ground that leaves `rest` at the end of a stem of `count` pieces with a leaf on its tip alone. */
+  /**
+   * Pressure of dried ground that leaves `rest` at the end of a stem of `count` pieces with a leaf on its tip alone.
+   */
   const groundFor = (count, rest) => {
     const length = stem.length_m;
     let loss = (root.water * rings + use + stem.water * length * count) / (root.conductance * rings);

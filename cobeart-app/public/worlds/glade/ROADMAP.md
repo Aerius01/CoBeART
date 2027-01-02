@@ -118,6 +118,8 @@ To be verified at the start of each phase.
 - **GR41 Grass blades are drawn as wide as the engine counts them,** 5.7 mm instead of the bake's 9.1 (the stock: 13.95 instead of 13.03).
 - **GR42 Seed heads have real size,** about 5 cm and airy. They open pale green and ripen to straw with age; the stalk rises with a narrow closed head, which then spreads, within `open_s`.
 - **GR43 An ear shades by its solid part** (`radius_m`, 4 mm), not by its drawn outline.
+- **GR44 The shape of the stock is fine for now** (the user, from the pictures of 2.4), with 2.7 stems. The user wants to refine the behaviour of each plant once this roadmap is done.
+- **From pictures of single plants the user prefers the tuft** (2027-01-02). The comparison in the arena (GR33) still decides, as there it grows nearly twice the leaves.
 
 **Still in force from `GF`:** blind seeds (GF10), seeds paid only from what is spare (GF37), survival of blooming (GF12), leaf or flower at one place decided by the first payment (GF25), flowers and wide leaves shade by their drawn size (GF17, GF39), the look (GF16, GF18 to GF20, GF26, GF40 to GF48), the share slider (GF2).
 

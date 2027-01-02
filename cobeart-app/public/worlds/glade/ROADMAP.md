@@ -49,6 +49,7 @@ To be verified at the start of each phase.
 - **Balance:** water and energy are booked. After every step, what plants and ground hold has changed by exactly what came in and went out.
 - **Rest:** a shortcut that skips a decision must see every input of that decision, and is compared with the full decision over random settings, not only at the presets.
 - **Code style:** JSDoc types on exports, no per-frame logging, errors that name the value and the fix, no old code kept for compatibility.
+- Code broken on purpose (to see whether a test notices) runs only under a memory limit: `systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 timeout 100 node --test <files>`. A failing `deepEqual` of long arrays or large plants takes memory with the square of their size; one took 24 GB on 2027-01-02 and the kernel killed the user's editor. Tests compare long arrays with `assertSameNumbers` (`cobeart-app/test/helpers/same-numbers.js`) and large objects with `assert.ok(isDeepStrictEqual(...))`.
 
 ## Decisions (discussion with the user, 2026-12-30)
 

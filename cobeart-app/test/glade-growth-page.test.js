@@ -269,6 +269,22 @@ test('every numeric control takes both ends of its range and nothing beyond them
   }
 });
 
+test('the switches take only true or false, and the view only the names of its list', async () => {
+  const m = await load();
+  const params = { plants: 1 };
+  assert.deepEqual(m.PAGE_SWITCHES, ['drought', 'autoRestart', 'wind']);
+  assert.deepEqual(m.PAGE_VIEWS, ['top', 'oblique']);
+  assert.ok(Object.isFrozen(m.PAGE_SWITCHES) && Object.isFrozen(m.PAGE_VIEWS));
+  const refuses = (key, value, wanted) => assert.throws(() => m.checkControl(key, value, params),
+    { message: `set: ${key} is ${value}; give ${wanted}` }, `${key} takes ${value}`);
+  for (const key of m.PAGE_SWITCHES) {
+    for (const value of [true, false]) m.checkControl(key, value, params);
+    for (const value of ['no', 'true', 0, 1, null, undefined]) refuses(key, value, 'true or false');
+  }
+  for (const value of m.PAGE_VIEWS) m.checkControl('view', value, params);
+  for (const value of ['side', 'Top', '', 0, null, undefined]) refuses('view', value, 'top or oblique');
+});
+
 test('whole controls refuse fractions, others are not held to their step, and picked stays in the row', async () => {
   const m = await load();
   for (const key of ['seed', 'plants', 'picked']) {

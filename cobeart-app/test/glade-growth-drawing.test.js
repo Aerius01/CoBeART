@@ -334,8 +334,11 @@ test('Turn.lost names every organ and piece that left, and a drawing changes not
       lib.turnLab(twin);
       write(lib, drawn);
       const after = new Set(told.hasDied ? [] : partsOf(drawn.plant));
-      assert.deepEqual(new Set(told.lost), new Set(before.filter((part) => !after.has(part))));
-      assert.equal(new Set(told.lost).size, told.lost.length, 'each once');
+      // By identity: a deep comparison of parts, which hold the whole plant, runs out of memory when it fails.
+      const named = new Set(told.lost);
+      const left = before.filter((part) => !after.has(part));
+      assert.ok(named.size === told.lost.length && named.size === left.length && left.every((part) => named.has(part)),
+        `${told.lost.length} named (${named.size} different), ${left.length} left`);
       assert.deepEqual([plant.random, plant.energy], [drawn.plant.random, drawn.plant.energy]);
       assert.equal(lib.printOf(plant), lib.printOf(drawn.plant));
       lost += told.lost.length;

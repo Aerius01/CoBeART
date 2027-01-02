@@ -72,7 +72,7 @@ import {
   setSpecies, speciesNamed,
 } from './growth-row.mjs';
 import { valueControls, withValues } from '../growth/species-values.mjs';
-import { PAGE_CONTROLS, checkControl } from './page-controls.mjs';
+import { PAGE_CONTROLS, PAGE_VIEWS, checkControl } from './page-controls.mjs';
 import {
   OBLIQUE_ELEVATION_DEG, pannedMatrix, pickPlant, projectPoint, rowPositions, viewMatrix,
 } from './plant-view.mjs';
@@ -296,8 +296,6 @@ async function start() {
       restart();
     },
   };
-  /** What set() refuses of the controls that are not numbers. */
-  const pageChecks = { species: (name) => speciesNamed(name) };
   /** A slider's [min, max, step]. */
   const sliderOf = (key) => {
     const { min, max, step } = PAGE_CONTROLS[key];
@@ -325,7 +323,7 @@ async function start() {
   wind.add(params, 'direction_deg', ...sliderOf('direction_deg')).name('direction (deg)').listen();
   wind.add(params, 'gust_mps', ...sliderOf('gust_mps')).name('gust peak (m/s)').listen();
   const view = gui.addFolder('View');
-  view.add(params, 'view', ['top', 'oblique']).listen();
+  view.add(params, 'view', PAGE_VIEWS).listen();
   view.add(params, 'zoom', ...sliderOf('zoom')).name('zoom (wheel)').listen();
   view.add(params, 'turn_deg', ...sliderOf('turn_deg')).name('turn (drag, deg)').listen();
   view.add(params, 'elevation_deg', ...sliderOf('elevation_deg')).name('elevation (drag, deg)').listen();
@@ -410,8 +408,8 @@ async function start() {
       values[key] = value;
       apply();
     } else if (Object.hasOwn(params, key)) {
-      if (Object.hasOwn(PAGE_CONTROLS, key)) checkControl(key, value, params);
-      else pageChecks[key]?.(value);
+      if (key === 'species') speciesNamed(value);
+      else checkControl(key, value, params);
       params[key] = value;
       effects[key]?.();
     } else {
@@ -446,6 +444,7 @@ async function start() {
       draw();
     },
     restart(seed) {
+      if (seed !== undefined) checkControl('seed', seed, params);
       restart(seed);
       draw();
     },

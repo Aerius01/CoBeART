@@ -272,55 +272,90 @@ test('a moment of want does not make a plant drop a stem that would pay at the u
   }
 });
 
-test('dry ground does not cost a bare piece either once the averaged prices have arrived', async () => {
+/** Seeds per species of the next two tests, and the age in s of their plants: young ones have the most bare tips. */
+const YOUNG_SEEDS = 100;
+const youngAge = (seed) => 4 + ((seed - 1) % 40 + 1) / 10;
+
+test('dry ground costs no piece that wet ground would not, once the averaged prices have arrived', async () => {
   const lib = await loadGrowth();
-  let arrived = 0;
-  for (const species of lib.SPECIES) {
+  for (const species of [...lib.SPECIES, lib.GRASS_TUFT]) {
     // Nothing is finished within a turn, and there is so much energy and so strong a root that only the share of the
     // ground limits the plant: then its prices stay the same while the ground gets drier.
     const slow = lib.changeSpecies(species, { pace: { build_s: 2 }, root: { conductance: 10 } });
-    // Ground that gives no full pressure, and ground that would not if it were a little drier.
-    for (const wetness of [0.16, 0.41]) {
-      for (let seed = 1; seed <= 40; seed++) {
-        const { plant, turnIn } = grownAlone(lib, species, seed, 4 + seed / 10);
-        Object.assign(plant, { species: slow, rings: 1, energy: 1e6 });
-        const share = 2.5 * turnIn(WET).drunk;
-        turnIn({ wetness: 1, share });
-        plant.usual = plant.prices;
-        const pieces = [...plant.pieces];
-        turnIn({ wetness, share });
-        if (!pieces.some(isBareTip) || plant.usual !== plant.prices) continue;
+    /** A plant after one or more turns in ground of this wetness, and which of the pieces from before it has kept. */
+    const turnedIn = (wetness, seed, { isUntilKept = false } = {}) => {
+      const { plant, turnIn } = grownAlone(lib, species, seed, youngAge(seed));
+      Object.assign(plant, { species: slow, rings: 1, energy: 1e6 });
+      const share = 2.5 * turnIn(WET).drunk;
+      turnIn({ wetness: 1, share });
+      plant.usual = plant.prices;
+      const pieces = [...plant.pieces];
+      const hasBareTip = pieces.some(isBareTip);
+      let hasLost;
+      do hasLost = turnIn({ wetness, share }).lost.length > 0; while (isUntilKept && hasLost);
+      return { plant, hasBareTip, kept: pieces.map((piece) => plant.pieces.includes(piece)) };
+    };
+    let arrived = 0;
+    for (let seed = 1; seed <= YOUNG_SEEDS; seed++) {
+      // A plant drops one piece per turn, and of two that do not pay another may come first in dry ground.
+      const twin = turnedIn(1, seed, { isUntilKept: true });
+      if (!twin.hasBareTip) continue;
+      // Ground that gives no full pressure, and ground that would not if it were a little drier.
+      for (const wetness of [0.16, 0.41]) {
+        const { plant, kept } = turnedIn(wetness, seed);
+        if (plant.usual !== plant.prices) continue;
         arrived++;
-        assert.ok(pieces.every((piece) => plant.pieces.includes(piece)),
-          `${species.name} ${seed} dropped a piece at wetness ${wetness}`);
+        assert.ok(kept.every((isKept, i) => isKept || !twin.kept[i]),
+          `${species.name} ${seed} dropped a piece at wetness ${wetness} that its twin in wet ground keeps`);
       }
     }
+    assert.ok(arrived >= 8, `the prices of only ${arrived} plants of the ${species.name} with a bare tip arrived`);
   }
-  assert.ok(arrived >= 8, `the prices of only ${arrived} plants with a bare tip arrived`);
 });
 
-test('a bare piece stays while something pays on it now, though not at the usual prices', async () => {
+/** A bare tip and, from it down, the bare pieces that stand only for it. */
+function standingFor(tip) {
+  const chain = [tip];
+  for (let { parent } = tip; parent.parent !== null; { parent } = parent) {
+    if (parent.kids.length > 1 || parent.leaf !== null || parent.flower !== null) break;
+    chain.push(parent);
+  }
+  return chain;
+}
+
+/** Whether each piece of a chain is worth its keep by what could grow on it, and on those above, at present prices. */
+function areWorthKeeping(lib, { species, prices }, chain, options) {
+  let worth = 0;
+  for (const piece of chain) {
+    const cost = species.stem.cost * piece.length_m + sum(Object.values(piece.paid));
+    const keep = lib.pieceBurden(species, prices, piece.length_m) + species.mind.recover * cost * prices.energy.value;
+    worth += Math.max(0, ...options.filter((option) => option.piece === piece).map(({ net }) => net)) - keep;
+    if (worth <= 0) return false;
+  }
+  return true;
+}
+
+test('a bare piece stays while what could grow on it is worth its keep now, if not at the usual prices', async () => {
   const lib = await loadGrowth();
-  let bare = 0;
-  for (const species of lib.SPECIES) {
-    for (let seed = 1; seed <= 20; seed++) {
-      const { plant, aroundIn, turnIn } = grownAlone(lib, species, seed, 4 + seed / 10);
+  for (const species of [...lib.SPECIES, lib.GRASS_TUFT]) {
+    let bare = 0;
+    for (let seed = 1; seed <= YOUNG_SEEDS; seed++) {
+      const { plant, aroundIn, turnIn } = grownAlone(lib, species, seed, youngAge(seed));
       turnIn(WET);
-      const tips = plant.pieces.filter(isBareTip);
       // Water so dear that nothing is worth it.
       const { energy, water } = plant.prices;
       plant.usual = { energy, water: { ...water, value: 1000 * water.value } };
       assert.ok(optionsIn(lib, plant, aroundIn(WET), plant.usual).every(({ piece, ratio }) =>
         piece === null || ratio <= 1));
-      // Well above 1, as the prices move a little until the next turn.
-      const isPaying = ({ piece, ratio }) => ratio > 2 && tips.includes(piece);
-      const paying = optionsIn(lib, plant, aroundIn(WET), plant.prices).filter(isPaying).map(({ piece }) => piece);
-      turnIn(WET);
-      assert.ok(paying.every((piece) => plant.pieces.includes(piece)), `${species.name} ${seed} dropped a piece`);
-      bare += paying.length;
+      const chains = plant.pieces.filter(isBareTip).map(standingFor);
+      // What the turn itself weighed: the thirst of each option makes its water dearer, which optionsIn leaves out.
+      const options = turnIn(WET).options ?? [];
+      const worthy = chains.filter((chain) => areWorthKeeping(lib, plant, chain, options));
+      assert.ok(worthy.every(([tip]) => plant.pieces.includes(tip)), `${species.name} ${seed} dropped a piece`);
+      bare += worthy.length;
     }
+    assert.ok(bare >= 10, `only ${bare} bare tips of the ${species.name} are worth their keep`);
   }
-  assert.ok(bare >= 10, `only ${bare} bare tips on which something pays`);
 });
 
 test('a bare plant whose store covers a leaf gets one in wet ground and lives', async () => {

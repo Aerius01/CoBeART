@@ -6,6 +6,9 @@ const { loadGrowth } = require('./helpers/glade-growth-plants');
 const upTo = (count) => Array.from({ length: count }, (_, i) => i + 1);
 const mean = (values) => values.reduce((a, b) => a + b, 0) / values.length;
 
+/** The grass has two builds (GR33). */
+const kindsIn = ({ SPECIES, GRASS_TUFT }) => [...SPECIES, GRASS_TUFT];
+
 const COUNT = 40;
 /** After the averaged prices have arrived, which takes the grass a few times its memory of 30 s. */
 const SETTLED_S = 180;
@@ -15,7 +18,7 @@ const RICH = { rain: 0.2, full: 0.12 };
 const POOR = [0.005, 0.01];
 
 /** The 40 lives per species that the first tests look at, lived once. */
-const lives = loadGrowth().then((lib) => lib.SPECIES.map((species) => ({
+const lives = loadGrowth().then((lib) => kindsIn(lib).map((species) => ({
   name: species.name, all: upTo(COUNT).map((seed) => lib.liveAlone(species, seed, [60, 240])),
 })));
 
@@ -43,11 +46,11 @@ test('nine of ten lone plants bloom, and none before its third leaf', async () =
 });
 
 // Each option is judged alone. Two grasses build two or three leaves in one turn that are too much together, and each
-// loses its worst leaf for that.
-const MOST_WITHERED = { grass: 2, stock: 1 };
+// loses its worst leaf for that. One tuft builds eight organs in three turns for the same reason, and loses two leaves.
+const MOST_WITHERED = { grass: 2, 'grass tuft': 2, stock: 1 };
 test('in wet ground hardly any organ withers', async () => {
   const lib = await loadGrowth();
-  for (const species of lib.SPECIES) {
+  for (const species of kindsIn(lib)) {
     const withered = upTo(COUNT).flatMap((seed) => {
       const lab = lib.createLab();
       const { plant } = lib.addPlant(lab, species, seed, 50, 50);
@@ -69,7 +72,7 @@ test('in wet ground hardly any organ withers', async () => {
 // the ground fills again, and the plant builds it anew for ever.
 test('in poor ground nobody builds and loses the same leaf for ever', async () => {
   const lib = await loadGrowth();
-  for (const species of lib.SPECIES) {
+  for (const species of kindsIn(lib)) {
     for (const rain of POOR) {
       for (const seed of [4, 8, 9, 11, 13]) {
         const { hasDied, lastChange } = lib.liveAlone(species, seed, [SETTLED_S, 220], { rain });
@@ -83,7 +86,7 @@ test('in poor ground nobody builds and loses the same leaf for ever', async () =
 
 test('a drought of 4 s costs no healthy ring in poor ground', async () => {
   const lib = await loadGrowth();
-  for (const species of lib.SPECIES) {
+  for (const species of kindsIn(lib)) {
     for (const seed of [7, 8, 11]) {
       const lab = lib.createLab({ rain: 0.01 });
       const { plant } = lib.addPlant(lab, species, seed, 50, 50);
@@ -102,7 +105,7 @@ test('a drought of 4 s costs no healthy ring in poor ground', async () => {
 
 test('with free branching and rings that cost in step with their number, plants still stop', async () => {
   const lib = await loadGrowth();
-  for (const species of lib.SPECIES) {
+  for (const species of kindsIn(lib)) {
     for (const seed of upTo(6)) {
       const { lastChange, plant } = lib.liveAlone(lib.freed(species), seed, [60, 240], RICH);
       assert.ok(lastChange < SETTLED_S,
@@ -122,7 +125,7 @@ test('the stock gets lower the more its stems resist', async () => {
 
 test('30 s after a drought of 4 s plants have at least 80% of their leaves back', async () => {
   const lib = await loadGrowth();
-  for (const species of lib.SPECIES) {
+  for (const species of kindsIn(lib)) {
     const all = upTo(COUNT).map((seed) => lib.surviveDrought(species, seed, 4));
     assert.ok(mean(all.map(({ left }) => left)) < 1, `the drought took nothing from the ${species.name}`);
     const back = mean(all.map((each) => each.back));

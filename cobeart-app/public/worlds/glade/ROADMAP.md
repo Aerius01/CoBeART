@@ -260,12 +260,12 @@ At the end the plant page shows both species of the new engine with real leaves,
 
 ### 2.4 Shapes by values (Opus, wave 3)
 
-- **Owns:** `growth/species/*.mjs`, `render/organ/growth-look.mjs`, tests that hold their values.
+- **Owns:** `growth/species/*.mjs`, `render/organ/growth-look.mjs`, tests that hold their values; for the colour of the grass's stalk also `render/organ/stem-shader.mjs`, `stem-renderer.mjs` and `part-layout.mjs`.
 - **Scope:** both grasses against photos of *Poa annua*, the stock against those of GF38: stalks, angles, righting, bends, piece lengths, drawn thickness. Only values and rules; size in leaves stays as near as it can (GR39). Measure the pieces that go again within a second of being built and whether they can be seen.
 - **Must pass:** the checks of 1.7 for the stock and both grasses; pictures before and after from side, 40 degrees and above; `npm test`, fitness.
 
 - **From wave 1:**
-  - The stalk of the seed head is brownish and the head green; in the photos both are green. The colour is in `render/organ/stem-shader.mjs`, which this package may change for it, with the stock drawn as before.
+  - The stalk of the seed head is brownish and the head green; in the photos both are green. The stems' colours become a part of the `PartShape`; the stock and the old species are drawn as before, to the pixel.
   - The grass is drawn at 0.7 of the full leaf, so its blades are 3.9 mm across from above; 5.7 mm (GR41) is the nominal width at full size. Narrowing keeps the depth of the channel, which so looks steeper.
   - `colourAge` of the grass, 100 P, has not been judged with the real seed head.
 

@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GR`. Scope: one new growth engine for all species of Glade. A plant is a network of stem pieces with leaves and flowers, limited by water pressure, and decides by the value of its options. It replaces the engine of `GE`, `GM` and `GF`. Decisions are numbered `GR1`, `GR2` and so on.
 
-**Status (2027-01-01):** Phase 1 is done and merged to `main`; next is Phase 2, whose grill comes first. Phase 2 starts from the head of `main`, with the engine of Phase 1 at `2c5d1f0`.
+**Status (2027-01-01):** Phase 1 is done and merged to `main`; Phase 2 is being built on `gr-2-look` since 2027-01-02.
 
 **How detailed this is:** each phase has its own grill. Phase 1 has packages worked out as a proposal; the later ones have only their goal, rough packages, what must hold and the questions known so far. Files, interfaces and checks of a package are settled in its phase.
 
@@ -104,6 +104,20 @@ To be verified at the start of each phase.
 - **GR30 A plant without leaf or flower pays for one leaf at a time** (GR1, GR25).
 - **GR31 Settled means that a lone plant builds and loses nothing after 180 s** (the user), not that it is the same at 60 s.
 - **GR32 No general brake against building and losing the same thing** (the user): each cause is found and cured in the economy.
+
+**Grill of Phase 2 (2027-01-02)**
+
+- **GR33 Two grasses are kept until the user has compared them in the arena** (the user): `plain`, whose pieces are all 12 mm long, as now, and `tuft`, which starts with 8 pieces of 2 mm. They differ only in `tuft_pieces` and `tuft_length_m`, so no code knows of them. `plain` is the start value. Alone the tuft looks fuller (17 to 18 leaves and 3 ears at 60 s instead of 9 to 10 and 2); from above in the meadow the user expects `plain` to look good with fewer leaves to draw.
+- **GR34 The grass's ears are drawn,** on stalks of 10 to 12 cm, a value of the species (settles GR24, replaces GF57).
+- **GR35 The model of the grass is annual meadow grass,** *Poa annua*, with open seed heads.
+- **GR36 Leaf sheaths wrap the grass's stem pieces;** only a bare piece shows as a thin tube.
+- **GR37 Shortage looks as approved in `GF`** (GF19, GF44, GF46), by the health of each organ. The plant as a whole does not sag.
+- **GR38 A lost branch wilts in place for about 1 s, all parts together, then fades for about 1 s.**
+- **GR39 Values change in Phase 2 only as far as the shapes need,** with the checks of 1.7 still passing; sizes are set in Phase 4.
+- **GR40 The plant page is rewritten for the new engine,** in place of the old one.
+- **GR41 Grass blades are drawn as wide as the engine counts them,** 5.7 mm instead of the bake's 9.1 (the stock: 13.95 instead of 13.03).
+- **GR42 Seed heads have real size,** about 5 cm and airy. They open pale green and ripen to straw with age; the stalk rises with a narrow closed head, which then spreads, within `open_s`.
+- **GR43 An ear shades by its solid part** (`radius_m`, 4 mm), not by its drawn outline.
 
 **Still in force from `GF`:** blind seeds (GF10), seeds paid only from what is spare (GF37), survival of blooming (GF12), leaf or flower at one place decided by the first payment (GF25), flowers and wide leaves shade by their drawn size (GF17, GF39), the look (GF16, GF18 to GF20, GF26, GF40 to GF48), the share slider (GF2).
 
@@ -213,19 +227,44 @@ At the end a single plant of either species lives by GR1 to GR16 in Node, tested
 
 At the end the plant page shows both species of the new engine with real leaves, stems and flowers, and the user has judged their shapes. The world still runs the old engine.
 
-**Packages:** 2.1 drawing records from the new plants (Opus), 2.2 the plant page on the new engine, with sliders, a drought button and the pressure and options of a clicked plant (Sonnet, after 2.1), 2.3 shapes by values and rules only (Opus, after 2.2).
-
 **Must hold:** the record layouts of `render/organ/` stay, so shaders and bakes serve both engines until Phase 3; what is drawn stands where the light map has it; the checks of 1.7 still pass.
 
 **From Phase 1**
 - A piece or organ built in a turn has no light, pressure or `isServed` until the next one; `Turn` does not say what was built or lost, decide with the renderer whether it should.
 - In the first minute 4 to 7% of all stem pieces go again within a second of being built, mostly two or more from one turn; look whether it shows as flicker.
 
-**For the grill**
-- Do grass flowers become visible ears (GF57 hides them, GR24)? How should the seed heads look?
-- Is the grass's lower part drawn as tubes, as leaf sheaths around the stem, or hidden?
-- Which photos should the grass follow?
-- How should a plant short of water look, and how does a lost branch fade?
+### 2.1 Drawing records from the new plants (Opus, wave 1)
+
+- **Owns:** `growth/drawing.mjs` (new), `growth/plant.mjs`, `growth/losses.mjs`, `growth/species/grass.mjs`, `render/organ/` except `flower-*.mjs`, with `render/organ/growth-look.mjs` (new), the call sites of `drawPlants` and `capture` (`render/renderer.mjs`, `dev/plant.html`, `dev/organ-bench.html`, `dev/organ-check.html`), and the tests of these.
+- **Scope:** `takeTurn` reports what was lost (`Turn.lost`, organs and pieces) without any change of growth. `growth/drawing.mjs`, pure, remembers per plant what the drawing needs beyond the plant (health before the turn, lost parts that still wilt or fade) and writes leaf, lift, stem and flower records in the present layouts, and the pose clock, with P = `pace.build_s`. A part that is dropped wilts for 1 s and then fades for 1 s, a withered one fades for 1 s; a lost branch does so as one (GR38). Wind phase and texture variant come from numbers the piece already has, never from the plant's random numbers. `render/organ/growth-look.mjs` holds what only the drawing needs of a species: bakes, `bendHeight`, stem thickness, sheaths or not, drawn radius of a flower, colour age. Renderers take a `PartShape` instead of an old species, with the new field `bladeWidth` (GR41), which is 1 for the old engine. Leaves of a sheathed species wrap their piece; its tube is drawn only while no full-grown leaf covers it (GR36). `GRASS_TUFT` beside `GRASS` (GR33), and the ear's stalk of 0.12 m, splayed by 0.1 rad.
+- **Must pass:**
+  - growth is unchanged: a fingerprint of 60 random worlds over at least 300 turns equals that of the base commit, for the stock and for the grass with its old stalk values; the tests of 1.7 pass with the new ones
+  - for random plants after 60 s, grown and half grown: every leaf record's base is its piece's end (the piece's start with a sheath of the piece's length), every flower's centre is where `placeFlower` has it, every tube runs from its parent's end to its own, to 1e-6 m
+  - between two turns nothing jumps: read just before and after each turn of 200 random lives with droughts, every base moves by less than 0.5 mm and no health or opacity by more than 0.02, lost parts included
+  - after a loss every record is gone within 2.5 s, also of a plant that died
+  - capture of the old species is bit-identical to the base commit; a captured grass blade is 5.7 mm wide at its widest, without a gap at the collar
+  - `npm test`, fitness
+
+### 2.2 The seed head (Opus, wave 1)
+
+- **Owns:** `dev/organ/ear_mesh.py`, `dev/organ/bake_grass_ear.py`, `dev/organ/tests/test_grass_ear.py`, `assets/organs/grass_ear.vat.glb`, `render/organ/flower-*.mjs`, `cobeart-app/test/glade-organ-bake.test.js`, `cobeart-app/test/glade-grass-ear.test.js` (new).
+- **Scope:** the open seed head of *Poa annua* after photos, generated by a script in the format of `bake_stock_flower.py`: part 0 the branches, part 1 the grains, the same stages, `stalk_z` -0.8 and `unfolds` 0.45, so that with a drawn radius of 0.031 m the head reaches from 25 mm below to 25 mm above its centre. Up to `unfolds` it is a narrow brush, then it spreads; the last stage is wilted: drooping and closed up. The flower renderer colours it by what the bake says it is: pale green when it opens, straw with age over `colourAge`, dry by lost health, without a petal image. The signatures of `loadFlowerAssets` and `createFlowerRenderer` stay, and the stock's flower is drawn exactly as before.
+- **Must pass:** the script gives the committed file byte for byte; the head stays in its bounds at every stage and its width grows steadily after `unfolds`; at most 250 triangles; capture and pixels of the stock's flower equal those of the base commit; pictures from the side and from above at 0.28 px per mm beside the photos used; `npm test`, the Python tests, fitness.
+
+### 2.3 The plant page (Sonnet, wave 2)
+
+- **Owns:** `dev/plant.html`, `dev/growth-row.mjs` (new), `dev/plant-view.mjs`, `dev/growth-world.mjs`, and a new test. `dev/plant-row.mjs` stays until Phase 3, as `dev/organ-check.html` and three test files use it.
+- **Uses:** `growth/drawing.mjs`, `render/organ/growth-look.mjs` and `GRASS_TUFT` of 2.1, the seed head of 2.2.
+- **Scope:** a row of plants of `grass`, `grass tuft` or `stock` in the small world of `dev/growth-world.mjs`, drawn with wind, view and mouse control as today. Sliders for every value of the species in its groups, applied to living plants, with the reason shown when a value is refused; rain, a drought button, shade from above, speed, seed, number of plants. A click picks a plant: per piece pressure, served or not, health and light, and its options with their net worth and what is paid, best first. `window.__plantPage` as today.
+- **Must pass:** driven by a script in headless Chromium: each species grows, every control acts, the drought button wilts and rain restores, a click picks the right plant, no console error; the plants equal those of the lab at equal seeds and times, to the last digit; `npm test`, fitness.
+
+### 2.4 Shapes by values (Opus, wave 3)
+
+- **Owns:** `growth/species/*.mjs`, `render/organ/growth-look.mjs`, tests that hold their values.
+- **Scope:** both grasses against photos of *Poa annua*, the stock against those of GF38: stalks, angles, righting, bends, piece lengths, drawn thickness. Only values and rules; size in leaves stays as near as it can (GR39). Measure the pieces that go again within a second of being built and whether they can be seen.
+- **Must pass:** the checks of 1.7 for the stock and both grasses; pictures before and after from side, 40 degrees and above; `npm test`, fitness.
+
+**Carry-over:** the world keeps the old engine, so old and new looks stand side by side until Phase 3, which removes `SPECIES_LOOK`, `dev/plant-row.mjs` and the old call paths.
 
 **For the user at the gate:** the page, and pictures of both species.
 
@@ -233,7 +272,7 @@ At the end the plant page shows both species of the new engine with real leaves,
 
 At the end Glade runs on the new engine alone and the old one is gone. Expect it to fall behind real time in a full, growing meadow until Phase 5: the prototype took 40 to 58 ms for a step that stands for 16.7 ms.
 
-**Packages:** 3.1 ground, shared water and seeds (Opus), 3.2 values, presets and panel (Sonnet), 3.3 world, renderer and bench on the new engine (Opus, after both), 3.4 the old engine goes (Sonnet, last).
+**Packages:** 3.1 ground, shared water and seeds (Opus), 3.2 values, presets and panel (Sonnet), 3.3 world, renderer and bench on the new engine (Opus, after both), 3.4 the old engine goes (Sonnet, last), 3.5 the two grasses side by side (Sonnet, after 3.3): a switch in the panel between `plain` and `tuft` (GR33), and pictures of both from above with the same seeds and foot path, with leaves drawn and time per step.
 
 **Must hold:** two equal plants on scarce ground drink the same whoever comes first, and at strengths 6 and 4 they drink 60 and 40% (GR15); water and energy balance after every step; no import of the old engine is left, and every removed test is named with its reason.
 
@@ -247,7 +286,7 @@ At the end Glade runs on the new engine alone and the old one is gone. Expect it
 - What does a founding seedling hold, and which values does the panel show?
 - Do walking and standing stay as two sets of values per species?
 
-**For the user at the gate:** Glade in Electron with a short foot path, and videos rendered at true speed. `BRIEF.md` and `CLAUDE.md` then describe the new model.
+**For the user at the gate:** whether `plain` and `tuft` can be told apart in the arena, and which one stays; the other goes, with the switch (GR33). As the tuft grows nearly twice the leaves, say whether a difference comes from the shape or from the number of leaves. Glade in Electron with a short foot path, and videos rendered at true speed. `BRIEF.md` and `CLAUDE.md` then describe the new model.
 
 ## Phase 4: Tuning
 

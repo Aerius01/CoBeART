@@ -14,7 +14,7 @@ import {
   GLSL_ANGLE_CONSTANTS, GLSL_IGN, GLSL_LIFT, GLSL_PLANT_CELL, GLSL_ROTATE_ABOUT, GLSL_SMOOTHSTEP, GLSL_TIPPED,
   GLSL_VAT_FETCH, GLSL_WIND, GLSL_WIND_UNIFORMS,
 } from '../glsl.mjs';
-import { GLSL_FLOWER_STAND, GLSL_PART_RECORD, glslFloat } from './part-glsl.mjs';
+import { GLSL_FLOWER_STAND, GLSL_MIN_WIDTH, GLSL_PART_RECORD, glslFloat } from './part-glsl.mjs';
 import { BUD_SWELLS } from './part-layout.mjs';
 
 /** Attribute locations shared by the shader and the renderer. */
@@ -106,12 +106,12 @@ vec3 partColour(float tint, float phase, float age) {
   return mix(mix(PALE_GREEN, FRESH_GREEN, tint), mix(GOLD, BUFF, phase), smoothstep01(age / u_colourAge));
 }
 
-const float MIN_WIDTH_PX = 1.0;
+${GLSL_MIN_WIDTH}
 // A branch covers so little of a pixel that without a least alpha no sample would be left of it.
 const float LEAST_COVER = 0.3;
 
 // Pixels per mm across the view at clip.
-float pixelsPerMm(vec4 clip) {
+float pixelsPerMmAcrossView(vec4 clip) {
   mat4 rows = transpose(u_viewProj);
   return length(rows[0].xyz - clip.x / clip.w * rows[3].xyz) * 0.5 * u_viewport.x / clip.w;
 }
@@ -213,7 +213,7 @@ void main() {
 #endif
 #ifdef SEED_HEAD
   float halfWidth = a_uv.x * s.radius * swell * windPlant.place.w; // mm
-  float least = 0.5 * MIN_WIDTH_PX / pixelsPerMm(u_viewProj * vec4(world, 1.0));
+  float least = 0.5 * MIN_WIDTH_PX / pixelsPerMmAcrossView(u_viewProj * vec4(world, 1.0));
   world += normalize(v_normal) * max(0.0, least - halfWidth);
   v_cover = max(min(1.0, halfWidth / least), LEAST_COVER * swell);
 #endif

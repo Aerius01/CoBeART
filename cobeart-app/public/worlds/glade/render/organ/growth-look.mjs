@@ -12,7 +12,8 @@ import { BROWNING_STEMS } from './part-layout.mjs';
 /**
  * @typedef {object} GrowthLook
  * @property {string} leaf name of the leaf bake in assets/organs/
- * @property {number} bakedWidth width over length of the blade in that bake, as `width_m` over `length_m` of a species
+ * @property {number} bakedAreaFactor the area that the leaf of that bake shows over that of a grass blade of its length,
+ *   both less what their curl hides
  * @property {readonly string[]} variants of the leaf's texture, in the order of its variants.json
  * @property {string} flower name of the flower bake in assets/organs/
  * @property {number | null} flowerRadius_m of an open flower as drawn; null for that which the engine shades with
@@ -26,15 +27,13 @@ import { BROWNING_STEMS } from './part-layout.mjs';
  *   straight. The highest stem ends of lone plants stand at 0.1 m (grass) and 0.18 m (stock)
  */
 
-const GRASS_LEAF_WIDTH = 0.013 / 0.2;
-
 /** Green up to the seed head, as in the photos of Poa annua. */
 const GRASS_STEMS = Object.freeze({ ...BROWNING_STEMS, high: BROWNING_STEMS.low, stalksRipen: true });
 
 /** @type {Readonly<GrowthLook>} */
 const GRASS_LOOK = Object.freeze({
   leaf: 'grass_leaf',
-  bakedWidth: GRASS_LEAF_WIDTH,
+  bakedAreaFactor: 1,
   variants: Object.freeze(['pointed', 'split_tip', 'frayed', 'torn']),
   flower: 'grass_ear',
   // The outline of the whole seed head; the engine counts only its solid part (GR42, GR43).
@@ -52,8 +51,8 @@ export const GROWTH_LOOK = Object.freeze({
   'grass tuft': GRASS_LOOK,
   stock: Object.freeze({
     leaf: 'stock_leaf',
-    // AREA_FACTOR of species/stock.mjs: how much wider this leaf is than a grass blade of its length.
-    bakedWidth: 3.34 * GRASS_LEAF_WIDTH,
+    // Of the leaf that dev/organ/bake_stock_leaf.py draws, 14 mm wide at 80 mm length (GF39).
+    bakedAreaFactor: 3.34,
     variants: Object.freeze(['few_teeth', 'toothed', 'bitten']),
     flower: 'stock_flower',
     flowerRadius_m: null,
@@ -85,7 +84,7 @@ export function growthLook({ name, flower }) {
  */
 export function growthShape(species) {
   const { leaf, flower, pace } = species;
-  const { bakedWidth, flowerRadius_m: radius, colourAge, stemColours } = growthLook(species);
+  const { bakedAreaFactor, flowerRadius_m: radius, colourAge, stemColours } = growthLook(species);
   return {
     elongationAge: PIECE_GROWS_P,
     openingAge: flower.opening_age,
@@ -96,7 +95,8 @@ export function growthShape(species) {
     wiltAge: pace.wilt_water_s / pace.build_s,
     flowerFadeAge: FADE_S / pace.build_s,
     colourAge,
-    bladeWidth: leaf.width_m / leaf.length_m / bakedWidth,
+    // So the drawn area of a leaf is the one the engine counts.
+    bladeWidth: leaf.area_factor / bakedAreaFactor,
     stemColours,
   };
 }

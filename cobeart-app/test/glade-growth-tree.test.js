@@ -84,13 +84,16 @@ test('a stem goes on nearly upright, a branch leaves where the leaf is', async (
     const isInside = values.every((each) => each >= least - 1e-12 && each <= most + 1e-12);
     assert.ok(isInside, `${action} out of [${least}, ${most}]`);
   };
-  spans('stem', (d) => d.splay, 0.75 - 0.12, 0.75 + 0.12);
-  spans('stem', (d) => d.azimuth, 1 - 0.48, 1 + 0.48);
+  // The species' values; the other numbers are constants of tree.mjs.
+  const { stem: { righting, bend_rad: bend }, rules: { branch } } = STOCK;
+  const upright = piece.splay * righting;
+  spans('stem', (d) => d.splay, Math.min(1.35, Math.max(0, upright - bend)), Math.min(1.35, upright + bend));
+  spans('stem', (d) => d.azimuth, 1 - 4 * bend, 1 + 4 * bend);
   spans('stem', (d) => d.jitter, -0.3, 0.3);
   assert.ok(seen.stem.every(({ turn }) => turn === 2));
   const bud = 2 + 3 * GOLDEN + 0.25;
   spans('branch', (d) => d.azimuth, bud - 0.6, bud + 0.6);
-  spans('branch', (d) => d.splay, 1, 1.35);
+  spans('branch', (d) => d.splay, ...branch.splay_rad);
   spans('branch', (d) => d.turn, 0, 2 * Math.PI);
   spans('branch', (d) => d.jitter, -0.3, 0.3);
   const loose = createTree(changeSpecies(STOCK, { stem: { righting: 1, bend_rad: 1.5 } }), 3, 0);

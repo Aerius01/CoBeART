@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { fakeGl } = require('./helpers/fake-gl');
 
 const RENDER = '../public/worlds/glade/render';
 const ORGANS = path.join(__dirname, '../public/worlds/glade/assets/organs');
@@ -23,16 +24,6 @@ async function load(t, name) {
   return { asked, assets: await loadFlowerAssets(pathToFileURL(`${ORGANS}${path.sep}`), name) };
 }
 
-/** A context that records its calls; constants are their own names. */
-const fakeGl = (calls) => new Proxy({}, {
-  get: (_, name) => (/^[A-Z]/.test(name) ? name : (...args) => {
-    calls.push([name, ...args]);
-    if (name === 'getUniformLocation') return args[1];
-    if (name === 'getParameter') return args[0] === 'VIEWPORT' ? [0, 0, 64, 32] : 1 << 16;
-    return {};
-  }),
-});
-
 test('the seed head loads without an image, the stock flower with its petal', async (t) => {
   const ear = await load(t, 'grass_ear');
   assert.deepEqual(ear.asked, ['grass_ear.vat.glb']);
@@ -50,7 +41,7 @@ test('only the seed head is drawn with alpha to coverage and culling, which are 
   const { createPlantData, createRecordData } = await import(`${RENDER}/organ/plant-data.mjs`);
   const { createGroup } = await import(`${RENDER}/organ/part-groups.mjs`);
   const calls = [];
-  const gl = fakeGl(calls);
+  const gl = fakeGl(calls, { viewport: [0, 0, 64, 32] });
   const data = createPlantData(gl);
   data.setPlants({ width: 6, rows: 1, used: 1, plantsPerRow: 2, data: new Float32Array(24) });
   const recordData = createRecordData(gl);

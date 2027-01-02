@@ -10,7 +10,7 @@ import {
   GLSL_ANGLE_CONSTANTS, GLSL_IGN, GLSL_LIFT, GLSL_PLANT_CELL, GLSL_ROTATE_ABOUT, GLSL_SMOOTHSTEP, GLSL_TIPPED, GLSL_WIND,
   GLSL_WIND_UNIFORMS,
 } from '../glsl.mjs';
-import { GLSL_FLOWER_STAND, GLSL_PART_RECORD } from './part-glsl.mjs';
+import { GLSL_FLOWER_STAND, GLSL_MIN_WIDTH, GLSL_PART_RECORD } from './part-glsl.mjs';
 
 const SIDES = 4;
 /** The ring at the foot of the tube, then the one at its end. */
@@ -83,7 +83,7 @@ ${GLSL_PART_RECORD}
 ${GLSL_FLOWER_STAND}
 #endif
 
-const float MIN_WIDTH_PX = 1.0;
+${GLSL_MIN_WIDTH}
 // The mean width of a tube of four sides over the turns it can be seen from, in radii of its edges: 4 sqrt(2) / pi.
 const float MEAN_WIDTH = 1.8006;
 // How far a tube reaches into the next one, in diameters, so that no gap opens where they meet at an angle.

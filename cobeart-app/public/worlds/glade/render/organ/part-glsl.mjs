@@ -1,9 +1,15 @@
-// Shader code that stem pieces, flowers and their stalks share: reading a record (part-layout.mjs) at a moment, and how
-// a flower stands on its stalk; with the uniforms it takes.
+// Shader code that stem pieces, flowers and their stalks share: reading a record (part-layout.mjs) at a moment, how
+// a flower stands on its stalk, with the uniforms these take, and how thin a part may be drawn.
 
 import { BIRTH_TOLERANCE, CALYX_DEPTH, UNFOLDS } from './part-layout.mjs';
 
 export const glslFloat = (/** @type {number} */ x) => x.toFixed(6);
+
+/**
+ * The least width on screen, of the whole picture. A thinner part would hit other samples of a pixel with every
+ * movement and flicker, so it is drawn this wide and loses in alpha what it gains.
+ */
+export const GLSL_MIN_WIDTH = /* glsl */ `const float MIN_WIDTH_PX = 1.0;`;
 
 /** The uniforms of GLSL_PART_RECORD, without `u_`. */
 export const PART_RECORD_UNIFORMS = Object.freeze(['fadeRate']);

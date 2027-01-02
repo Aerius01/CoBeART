@@ -404,7 +404,8 @@ test('every new species has a look with an existing leaf bake and the blade widt
   }
   const [grass, tuft, stock] = lib.DRAWN.map(lib.growthShape);
   assert.deepEqual(grass, tuft);
-  // The bakes are 9.1 and 13.03 mm wide at the lengths of these species.
+  // By area, at the lengths of these species, the bakes are as wide as 9.1 mm (a grass blade, area factor 1) and
+  // 13.03 mm (that times the stock's 3.34). Drawn, the leaves are as wide as the engine counts.
   near(grass.bladeWidth * 9.1, 5.707, 'grass', 1e-3);
   near(stock.bladeWidth * 13.03, 13.95, 'stock', 1e-2);
   assert.deepEqual([grass.radius, lib.GRASS.flower.radius_m], [0.031, 0.004]);

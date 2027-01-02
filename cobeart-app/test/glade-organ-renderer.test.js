@@ -5,23 +5,9 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { fakeGl } = require('./helpers/fake-gl');
 
 const ORGANS = path.join(__dirname, '../public/worlds/glade/assets/organs');
-
-/**
- * A context that accepts every call and records it in `calls` as [name, ...arguments]. Constants are their own names,
- * queries answer the viewport or a large number, or that of `limits`; a uniform's location is its name.
- */
-function fakeGl(calls, limits = {}) {
-  return new Proxy({}, {
-    get: (_, name) => (/^[A-Z0-9_]+$/.test(name) ? name : (...args) => {
-      calls.push([name, ...args]);
-      if (name === 'getUniformLocation') return args[1];
-      if (name !== 'getParameter') return {};
-      return args[0] === 'VIEWPORT' ? [0, 0, 64, 64] : limits[args[0]] ?? 1 << 16;
-    }),
-  });
-}
 
 const readOrgan = (file) => readFileSync(path.join(ORGANS, file));
 
@@ -88,7 +74,7 @@ test('the texture has a layer per variant and stage, and too many of them are re
   const vat = await bakeOf('grass_leaf');
   const { variants } = JSON.parse(readOrgan('grass_leaf/variants.json').toString());
   const create = (calls, stages, limits) => {
-    const gl = fakeGl(calls, limits);
+    const gl = fakeGl(calls, { limits });
     createLeafRenderer(gl, { vat, textures: { variants, stages, size: [1, 1], images: [] } }, createPlantData(gl),
       createRecordData(gl), { lifted: false });
   };

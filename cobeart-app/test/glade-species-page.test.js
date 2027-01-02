@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
+const { isDeepStrictEqual } = require('node:util');
 const { withoutEars } = require('./helpers/glade-sim');
 const { expectedPrices } = require('./helpers/glade-engine-species.js');
 const { makeStemmed } = require('./helpers/glade-engine-lives.js');
@@ -38,7 +40,8 @@ test('the row steps at 6 Hz, staggered, whatever the frame length', async () => 
   a.run(5);
   b.run(5, 1, false, 0.1);
   assert.deepEqual(a.row.plants.map((e) => e.steps), [30, 30, 30]);
-  assert.deepEqual(b.row.plants.map((e) => e.plant.symbols), a.row.plants.map((e) => e.plant.symbols));
+  const [ofB, ofA] = [b, a].map(({ row }) => row.plants.map((e) => e.plant.symbols));
+  assert.ok(isDeepStrictEqual(ofB, ofA), 'the frame length changed the plants');
   a.run(0.1);
   assert.deepEqual(a.row.plants.map((e) => e.steps), [30, 30, 31]);
   assert.deepEqual(a.row.plants.map((e) => e.seed), [1, 2, 3]);
@@ -196,13 +199,18 @@ test('the projects are listed best return first, with their share paid and upper
 
 const snapshot = (row) => row.plants.map(({ map }) => map.shade.slice());
 
+const assertSameShade = (actual, expected) => {
+  assert.equal(actual.length, expected.length);
+  actual.forEach((shade, i) => assertSameNumbers(shade, expected[i], `shade of plant ${i}`));
+};
+
 test('shade from above: none changes nothing, and it is taken away exactly', async () => {
   const plain = await setUp(2);
   const shaded = await setUp(2);
   shaded.m.setShade(shaded.row, 0);
   plain.run(10);
   shaded.run(10);
-  assert.deepEqual(snapshot(shaded.row), snapshot(plain.row));
+  assertSameShade(snapshot(shaded.row), snapshot(plain.row));
   assert.deepEqual(shaded.row.plants.map((e) => e.plant.symbols), plain.row.plants.map((e) => e.plant.symbols));
 
   shaded.m.setShade(shaded.row, 1.3);
@@ -211,7 +219,7 @@ test('shade from above: none changes nothing, and it is taken away exactly', asy
   const { extinction } = shaded.m.defaultParams();
   assert.deepEqual([r.shade, r.shadeLight], [4.1, Math.exp(-extinction * 4.1)]);
   shaded.m.setShade(shaded.row, 0);
-  assert.deepEqual(snapshot(shaded.row), snapshot(plain.row));
+  assertSameShade(snapshot(shaded.row), snapshot(plain.row));
   assert.throws(() => shaded.m.setShade(shaded.row, -1), /shade is -1/);
 });
 
@@ -224,7 +232,7 @@ test('a plant sown under shade gets it too, and dead plants leave only the shade
   assert.ok(first.plant.gone);
   const canopy = m.createLightMap({ x: [-500, 500], y: [-500, 500] }, m.defaultParams().extinction);
   m.addCanopy(canopy, 0.5);
-  assert.deepEqual(first.map.shade, canopy.shade);
+  assertSameNumbers(first.map.shade, canopy.shade);
   run(1, 1, true);
   const next = row.plants[0];
   assert.notEqual(next, first);

@@ -1,6 +1,7 @@
 // The network of a plant in the new growth engine: its geometry, what may be added and what a removal takes with it.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { isDeepStrictEqual } = require('node:util');
 const {
   loadGrowth, near, handTree, straightStem, randomStep, randomTree, chanceFrom,
 } = require('./helpers/glade-growth-plants');
@@ -275,7 +276,7 @@ test('the network holds through 1,000 random builds and removals, and touches no
       if (action === 'removeBranch') {
         const isAbove = (each) => each !== null && (each === piece || isAbove(each.parent));
         const gone = order.filter(isAbove);
-        assert.deepEqual(result, gone);
+        assert.ok(isDeepStrictEqual(result, gone), 'the branch that was removed');
         gone.forEach((each) => expected.delete(each));
         list = order.filter((each) => !gone.includes(each));
         const parent = before.get(piece.parent);
@@ -299,7 +300,7 @@ test('the network holds through 1,000 random builds and removals, and touches no
             assert.equal(is.kids.length, was.kids.length, `${action}: kids`);
             assert.ok(is.kids.every((kid, k) => kid === was.kids[k]), `${action}: kids`);
           } else if (['parent', 'leaf', 'flower'].includes(key)) assert.equal(is[key], was[key], `${action}: ${key}`);
-          else assert.deepEqual(is[key], was[key], `${action}: ${key}`);
+          else assert.ok(isDeepStrictEqual(is[key], was[key]), `${action}: ${key}`);
         }
       }
       branches = Math.max(branches, tree.pieces.filter((each) => each.order > 0).length);
@@ -316,7 +317,7 @@ test('the same seed gives the same tree', async () => {
   for (const species of growth.SPECIES) {
     const tree = randomTree(growth, species, 7, { steps: 200 });
     assert.ok(tree.pieces.length > 10);
-    assert.deepEqual(randomTree(growth, species, 7, { steps: 200 }), tree);
+    assert.ok(isDeepStrictEqual(randomTree(growth, species, 7, { steps: 200 }), tree), 'another tree');
     assert.notDeepEqual(randomTree(growth, species, 8, { steps: 200 }).pieces, tree.pieces);
   }
 });

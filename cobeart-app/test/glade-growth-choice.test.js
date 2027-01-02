@@ -1,6 +1,7 @@
 // How plants choose among what pays, pay for it and build it, by single turns and over whole lives.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const {
   loadGrowth, near, createAround, optionsIn, handTree, chanceFrom,
 } = require('./helpers/glade-growth-plants');
@@ -318,7 +319,7 @@ test('over 100 lives what is built is what was planned and paid, and the books h
       assert.ok(plant.pieces.every(({ leaf, flower, paid }) =>
         (leaf === null || flower === null) && (paid.leaf === 0 || paid.flower === 0)), label);
     }
-    assert.deepEqual(around.map.shade, filledAnew(lib, plant, around), `life ${life}`);
+    assertSameNumbers(around.map.shade, filledAnew(lib, plant, around), `life ${life}`);
   }
   for (const [what, count] of Object.entries(built)) assert.ok(count >= 50, `${what} built ${count} times`);
 });

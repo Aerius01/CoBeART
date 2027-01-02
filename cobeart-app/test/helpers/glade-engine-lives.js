@@ -2,6 +2,7 @@
 // organs should stand by a calculation apart from the engine's, and the comparison of resting turns with full
 // decisions. Not a test file.
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./same-numbers');
 const {
   REPRODUCTION, STEM, checkBooks, checkSizes, checkSlots, close, createBed, decidedIn, feed, forgetRest, held, isBare,
   makeFlowering, makeSpecies, optionsOf, run,
@@ -355,7 +356,7 @@ const paidInto = (engine, plant) => engine.openProjects(plant).filter(({ action 
  * as a resting plant does not read its light.
  */
 function compareSeedAndFading(engine, plant, copy, apart, seen, what) {
-  assert.deepEqual(plant.pose, copy.pose, `${what}: pose`);
+  assertSameNumbers(plant.pose, copy.pose, `${what}: pose`);
   if ([...plant.leaves, ...plant.flowers, ...plant.pieces].some(({ death }) => death !== null)) {
     assert.equal(plant.shownClock, copy.shownClock, `${what}: its records are old`);
     seen.withFading++;

@@ -1,6 +1,7 @@
 // What the plants of the new growth engine shade and what light they get, against slow sums over every point.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const {
   loadGrowth, near, createAround, handTree, straightStem, randomStep, randomTree, chanceFrom,
 } = require('./helpers/glade-growth-plants');
@@ -125,7 +126,7 @@ test('after 1,000 random steps the map equals one filled anew, and is empty once
       if (i % 3 === 0) for (const each of plants) lib.growShade(each.plant, { ...around, place: each.place });
       if (i % 50 !== 0) continue;
       for (const each of plants) lib.growShade(each.plant, { ...around, place: each.place });
-      assert.deepEqual(world.map.shade, filledAnew(lib, plants, around), `${species.name}, step ${i}`);
+      assertSameNumbers(world.map.shade, filledAnew(lib, plants, around), `${species.name}, step ${i}`);
       organs = Math.max(organs, ...plants.map((each) => lib.organsOf(each.plant).length));
       growing += plants[0].plant.shade.growing.size;
     }
@@ -193,7 +194,7 @@ test('light and what is taken equal slow sums over all points, for built and pla
           }
         }
       }
-      assert.deepEqual(world.map.shade, before, 'reading leaves the shade as it was');
+      assertSameNumbers(world.map.shade, before, 'reading leaves the shade as it was');
     }
   }
   for (const [what, count] of Object.entries(seen)) assert.ok(count >= 20, `${what} seen ${count} times`);
@@ -279,7 +280,7 @@ test('a grown plant writes nothing, also if it was last written just before its 
     assert.equal(plant.shade.growing.size, 6);
     around.time = end + 10;
     lib.growShade(plant, around);
-    assert.deepEqual(around.map.shade, filledAnew(lib, [{ plant, place: around.place }], around));
+    assertSameNumbers(around.map.shade, filledAnew(lib, [{ plant, place: around.place }], around));
     const { changes } = around.map;
     for (let i = 1; i <= 5; i++) {
       around.time += i;
@@ -303,8 +304,8 @@ test('a plant that moves or changes its scale is written anew, grown or not', as
         const before = around.map.shade.slice();
         around.place = place;
         lib.growShade(plant, around);
-        assert.notDeepEqual(around.map.shade, before);
-        assert.deepEqual(around.map.shade, filledAnew(lib, [{ plant, place }], around));
+        assert.ok(around.map.shade.some((value, i) => value !== before[i]), 'the shade stayed as it was');
+        assertSameNumbers(around.map.shade, filledAnew(lib, [{ plant, place }], around));
         lib.readLight(plant, around);
         const organs = lib.organsOf(plant);
         for (const organ of organs) {
@@ -327,7 +328,7 @@ test('slots are used again, and the blades outgrow their first size unharmed', a
   const first = plant.shade.blades.length;
   for (const piece of plant.pieces.slice(1)) lib.enterOrgan(plant, around, lib.addLeaf(plant, piece, 0));
   assert.ok(plant.shade.blades.length > first);
-  assert.deepEqual(around.map.shade, filledAnew(lib, [{ plant, place: around.place }], around));
+  assertSameNumbers(around.map.shade, filledAnew(lib, [{ plant, place: around.place }], around));
   const size = plant.shade.blades.length;
   for (let round = 0; round < 5; round++) {
     const gone = plant.pieces.slice(5, 20).map((piece) => lib.removeOrgan(piece, 'leaf'));
@@ -345,7 +346,7 @@ test('slots are used again, and the blades outgrow their first size unharmed', a
   assert.equal(plant.shade.blades.length, size);
   assert.equal(plant.shade.used, 40);
   assert.equal(new Set(lib.organsOf(plant).map(({ slot }) => slot)).size, 40);
-  assert.deepEqual(around.map.shade, filledAnew(lib, [{ plant, place: around.place }], around));
+  assertSameNumbers(around.map.shade, filledAnew(lib, [{ plant, place: around.place }], around));
 });
 
 test('two plants share one index in turn', async () => {

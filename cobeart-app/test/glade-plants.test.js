@@ -2,6 +2,7 @@
 // spawning.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const { loadSim, addPlant, follow } = require('./helpers/glade-sim');
 
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000], z: [0, 2500] };
@@ -752,7 +753,7 @@ const assertIndexed = (sim, state, seeds) => {
       assert.equal(++seen[i], 1, `slot ${i} is in the index twice`);
     }
   }
-  assert.deepEqual([...seen], new Array(state.count).fill(1));
+  assertSameNumbers(seen, new Uint8Array(state.count).fill(1), 'times each slot is in the index');
 };
 
 /** A state of wet ground where `search` enters the plants into the index and roots nothing. */

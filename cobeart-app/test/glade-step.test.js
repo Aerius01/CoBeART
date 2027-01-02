@@ -1,6 +1,8 @@
 // Glade simulation step (public/worlds/glade/sim/step.mjs, an ES module): wiring and the books of water and energy.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
+const { isDeepStrictEqual } = require('node:util');
 const { loadSim, run, presetWith, follow } = require('./helpers/glade-sim');
 
 /** 60 x 60 cells at h = 50 mm: room for a glade of about 1.2 m radius around the centre. */
@@ -125,7 +127,7 @@ test('min_spacing_mm does not affect deposit, diffuse, spill or decay', async ()
   const wide = await run2(400);
   assert.equal(narrow.count + wide.count, 0);
   assert.ok(narrow.grid.density.some((d) => d > narrow.grid.h), 'the ground must be charged');
-  assert.deepEqual(narrow.grid.density, wide.grid.density);
+  assertSameNumbers(narrow.grid.density, wide.grid.density);
 });
 
 test('the pool grows past its initial capacity in a step and stays id-ordered', async () => {
@@ -255,8 +257,8 @@ for (const preset of ['walking', 'standing']) {
     // What a plant holds and is made of, not its scratch arrays, whose unused ends are not its state.
     const read = ({ water, energy, units, time, dead, symbols }) => ({ water, energy, units, time, dead, symbols });
     for (let i = 0; i < a.count; i++) {
-      assert.deepStrictEqual(read(a.plants.plant[i]), read(b.plants.plant[i]), `plant ${i}`);
+      assert.ok(isDeepStrictEqual(read(a.plants.plant[i]), read(b.plants.plant[i])), `plant ${i} differs`);
     }
-    assert.deepStrictEqual(a.grid.density, b.grid.density);
+    assertSameNumbers(a.grid.density, b.grid.density);
   });
 }

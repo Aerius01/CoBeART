@@ -151,9 +151,9 @@ test('ensureCapacity doubles, keeps every per-slot value of the live plants and 
   s.plants.plant.push(...refs);
   s.count = 10;
   const oldX = s.plants.x;
-  assert.equal(ensureCapacity(s, INITIAL_CAPACITY), s);
-  assert.equal(s.plants.x, oldX, 'no reallocation when the capacity suffices');
-  assert.equal(ensureCapacity(s, INITIAL_CAPACITY * 2 + 1), s);
+  assert.ok(ensureCapacity(s, INITIAL_CAPACITY) === s, 'returns the state it was given');
+  assert.ok(s.plants.x === oldX, 'no reallocation when the capacity suffices');
+  assert.ok(ensureCapacity(s, INITIAL_CAPACITY * 2 + 1) === s, 'returns the state it was given');
   assert.equal(s.capacity, INITIAL_CAPACITY * 4);
   TYPED_KEYS.forEach((key, k) => {
     assert.equal(s.plants[key].length, INITIAL_CAPACITY * 4, key);

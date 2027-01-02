@@ -2,6 +2,7 @@
 // pays for seeds, and that a glade of flowering plants loses no energy with the seeds that find no room.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const {
   DT, L, FLOWER, SEEDS, loadEngine, makeSpecies, makeFlowering, addFlower, fixedSpecies, leafSymbol, flowerSymbol,
   shootSymbol, createBed, setRoof, coverOrgan, feed, run, optionsOf, close, held, checkBooks, liveThrough, decidedIn,
@@ -98,7 +99,7 @@ test('a flower with nothing above has all its light, one under a canopy what tha
       engine.addCanopy(bed.map, 2);
       close(lit(), Math.exp(-2 * bed.map.extinction), 'under a canopy of 2', 0.01);
       engine.addCanopy(bed.map, -2);
-      assert.deepEqual(bed.map.shade, shade, 'the map is as it was');
+      assertSameNumbers(bed.map.shade, shade, 'the map is as it was');
     }
   }
 });

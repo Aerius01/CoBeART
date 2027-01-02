@@ -2,6 +2,7 @@
 // table and the records of leaves, stem pieces and flowers of every species.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const { loadSim } = require('./helpers/glade-sim');
 const { shaderLeaf, referenceLeaves } = require('./helpers/glade-leaf-records.js');
 const { L, addFlower, createBed, feed, fixedSpecies, shootSymbol, loadEngine } = require('./helpers/glade-engine-species.js');
@@ -138,7 +139,7 @@ test('rotation and size come from the pool, sway frequency from the seed, and si
   const b = createMeadowField(MAX_TEXTURE);
   syncMeadowField(a, plants, rows.length, 0.2);
   syncMeadowField(b, plants, rows.length, 0.2);
-  assert.deepEqual(a.freq, b.freq);
+  assertSameNumbers(a.freq, b.freq);
   assert.deepEqual(a.rotation.subarray(0, rows.length), plants.rotation);
   for (let i = 0; i < rows.length; i++) assert.ok(a.freq[i] >= 0.8499 && a.freq[i] <= 1.1501);
   assert.ok(new Set(a.freq.subarray(0, rows.length)).size > 190);

@@ -2,6 +2,7 @@
 // of the options it weighed, and the picking of dev/plant-view.mjs.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 
 const GLADE = '../public/worlds/glade';
 const load = async () => Object.assign({}, ...await Promise.all(
@@ -62,7 +63,7 @@ test('the records are those of the last turn, and a row that takes over a group 
   m.advanceRow(row, m.TURN_S / 3, { autoRestart: false });
   assert.equal(row.group.version, version, 'no turn, no new records');
   const next = m.createRow(m.speciesNamed('stock'), { seed: 1, count: 2, group: row.group });
-  assert.equal(next.group, row.group);
+  assert.ok(next.group === row.group, 'the group is taken over');
   assert.ok(next.group.version > version);
   assert.equal(next.group.leafCount, 0);
 });
@@ -211,7 +212,7 @@ test('shade from above takes light and goes away without a trace', async () => {
   const [shaded, twin] = [1, 2].map(() => m.createRow(m.speciesNamed('stock'), { seed: 1, count: 1 }));
   for (const each of [shaded, twin]) advance(m, each, 20);
   for (const index of [1.3, 4, 0.7, 0]) m.setShade(shaded, index);
-  assert.deepEqual(shaded.plants[0].lab.map.shade, twin.plants[0].lab.map.shade);
+  assertSameNumbers(shaded.plants[0].lab.map.shade, twin.plants[0].lab.map.shade);
   const again = m.createRow(m.speciesNamed('stock'), { seed: 2, count: 1, shade: 2 });
   assert.ok(again.plants[0].lab.map.shade[0] > 0);
 });

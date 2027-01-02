@@ -1,6 +1,7 @@
 // Long runs of the Glade simulation with the shipped presets: reproducibility, spacing and the glade each one grows.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const { loadSim, run, gladeRadius, presetWith, follow, withoutEars } = require('./helpers/glade-sim');
 
 /** The shipped 6 x 6 m arena. */
@@ -19,8 +20,8 @@ test('two runs with the same seed over 30 s give equal ground, shade, plants and
   const { plantString } = await loadSim();
   for (const preset of ['walking', 'standing']) {
     const snapshot = (s) => ({
-      density: Array.from(s.grid.density),
-      shade: Array.from(s.light.shade),
+      density: s.grid.density,
+      shade: s.light.shade,
       strings: s.plants.plant.map(plantString),
       stores: s.plants.plant.map((plant) => [plant.water, plant.energy]),
       x: Array.from(s.plants.x.subarray(0, s.count)),
@@ -30,7 +31,9 @@ test('two runs with the same seed over 30 s give equal ground, shade, plants and
     const one = snapshot(await run(params, PATCH, 30, circle));
     const two = snapshot(await run(params, PATCH, 30, circle));
     assert.ok(one.strings.length > 100, `${preset}: ${one.strings.length} plants`);
-    assert.deepEqual(two, one, preset);
+    assertSameNumbers(two.density, one.density, `${preset}: ground`);
+    assertSameNumbers(two.shade, one.shade, `${preset}: shade`);
+    assert.deepEqual({ ...two, density: null, shade: null }, { ...one, density: null, shade: null }, preset);
     const other = snapshot(await run({ ...params, seed: 2 }, PATCH, 2, circle));
     assert.notDeepEqual(other.x, one.x);
   }

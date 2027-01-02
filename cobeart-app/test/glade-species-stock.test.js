@@ -3,6 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { isDeepStrictEqual } = require('node:util');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { loadEngine } = require('./helpers/glade-engine-species.js');
@@ -350,7 +351,7 @@ test('two plants of one seed are equal, those of two seeds are not', async () =>
     return plant.symbols;
   };
   const first = grow(3);
-  assert.deepEqual(grow(3), first);
+  assert.ok(isDeepStrictEqual(grow(3), first), 'the same seed gave another plant');
   assert.notDeepEqual(grow(4), first);
 });
 

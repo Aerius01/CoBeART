@@ -1,6 +1,7 @@
 // The growth step of public/worlds/glade/engine/: water, energy, light, decisions, wilting, dropping and the string.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const {
   SEEDS, DT, L, loadEngine, makeSpecies, makeFlowering, fixedSpecies, shootSymbol, createBed, setRoof, isBare, step,
   feed, run, allLeaves, livingLeaves, optionsOf, checkSlots, checkSizes, expectedPrices, close, held, checkBooks,
@@ -44,11 +45,13 @@ test('the same seed and feeding give the same plant, other seeds other plants', 
     const { plant, bed } = sow(engine, species, seed);
     run(engine, plant, species, bed, 15);
     run(engine, plant, species, bed, 3, 0.2);
-    return [engine.plantString(plant), records(engine, plant, species), plant.water, plant.energy, [...bed.map.shade]];
+    return [engine.plantString(plant), records(engine, plant, species), plant.water, plant.energy, bed.map.shade];
   };
   const seen = new Set();
   for (const seed of SEEDS) {
-    assert.deepEqual(grown(seed), grown(seed));
+    const [one, two] = [grown(seed), grown(seed)];
+    assert.deepEqual(two.slice(0, -1), one.slice(0, -1));
+    assertSameNumbers(two.at(-1), one.at(-1), `shade of seed ${seed}`);
     seen.add(JSON.stringify(grown(seed)[1]));
   }
   assert.equal(seen.size, SEEDS.length);
@@ -316,7 +319,7 @@ test('a dropped leaf is out of the economy at once, with its place and its shade
   engine.refreshLight(plant, species, bed);
   engine.placeBlade(map, bed.place, plant.shoots[0].symbol, younger, plant.clock, younger.enclosing_m, 1, blade, 0);
   engine.enterBlade(map, blade, 0, 1);
-  assert.deepEqual([...bed.map.shade], [...map.shade]);
+  assertSameNumbers(bed.map.shade, map.shade);
   // The next step pays for the younger leaf alone.
   const next = feed(engine, plant, species, bed);
   close(next.energyUsed, species.organs.leaf.flows.upkeep * 0.6 * DT, 'upkeep after the drop');
@@ -529,10 +532,10 @@ test('the light map always holds exactly the living leaves at their age, also at
         engine.enterBlade(map, blade, 0, 1);
       }
     }
-    assert.deepEqual([...bed.map.shade], [...map.shade], what);
-    const once = [...bed.map.shade];
+    assertSameNumbers(bed.map.shade, map.shade, what);
+    const once = bed.map.shade.slice();
     engine.refreshLight(plant, species, bed);
-    assert.deepEqual([...bed.map.shade], once, `${what}: a second refresh changed the map`);
+    assertSameNumbers(bed.map.shade, once, `${what}: a second refresh changed the map`);
   };
   for (let k = 0; k < 12; k++) {
     if (k === 6) bed.place = { ...bed.place, mmPerModelMetre: 1300 };
@@ -1115,7 +1118,7 @@ test('a resting turn books the water and upkeep, keeps the store and moves the c
       close(plant.clock, before.clock + DT / species.phyllochron_s, 'clock');
       close(plant.time, before.time + DT, 'time');
       assert.deepEqual([plant.lastDt, plant.lastClock], [DT, DT / species.phyllochron_s]);
-      assert.deepEqual(bed.map.shade, shade);
+      assertSameNumbers(bed.map.shade, shade);
       assert.equal(plant.clock, twin.plant.clock);
       assert.equal(engine.plantString(plant), engine.plantString(twin.plant));
       const drawn = records(twin.engine, twin.plant, twin.species);
@@ -1234,7 +1237,7 @@ test('a resting plant that skips the sums of its shade decides on the same turns
         else if (moved) seen.skipped++;
       }
       assert.ok(Object.values(seen).every((n) => n > 20), JSON.stringify(seen));
-      assert.deepEqual(one.bed.map.shade, twin.bed.map.shade);
+      assertSameNumbers(one.bed.map.shade, twin.bed.map.shade);
     }
   });
 
@@ -1317,7 +1320,7 @@ test('a plant does not rest before its blades are grown in the light map', async
     feed(engine, twin.plant, species, twin.bed);
     if (turn(engine, one.plant, species, one.bed).decided) continue;
     rested++;
-    assert.deepEqual(one.bed.map.shade, twin.bed.map.shade, `turn ${k}`);
+    assertSameNumbers(one.bed.map.shade, twin.bed.map.shade, `turn ${k}`);
   }
   assert.ok(rested > 5, `${rested} turns rested`);
 });

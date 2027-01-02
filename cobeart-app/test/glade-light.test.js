@@ -1,6 +1,7 @@
 // The light map of engine/light.mjs and the blade points of engine/blade.mjs (GM7, GM8, GM12, GM24).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const fixture = require('./fixtures/glade-blade-points.json');
 
 const ARENA = { x: [-3000, 3000], y: [-3000, 3000] };
@@ -400,11 +401,11 @@ test('a canopy shades everything below by exp(-k * index), and its removal resto
   const lit = lib.caughtArea(map, level, 0, true);
 
   lib.addCanopy(map, 0);
-  assert.deepEqual(map.shade, before);
+  assertSameNumbers(map.shade, before);
   lib.addCanopy(map, 2);
   near(lib.caughtArea(map, level, 0, true), lit * Math.exp(-2 * 0.8), 1e-9, 'under a canopy of 2');
   lib.addCanopy(map, -2);
-  assert.deepEqual(map.shade, before);
+  assertSameNumbers(map.shade, before);
 
   const empty = lib.createLightMap(ARENA, 1);
   for (const index of [0.1, 0.3, 0.000008, 4.7]) lib.addCanopy(empty, index);

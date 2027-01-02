@@ -4,6 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const { makeStemmed, stemmedSettings, standsOf, centreOf, smoothstep } = require('./helpers/glade-engine-lives.js');
 const { loadEngine, makeFlowering, createBed, feed, seededRandom } = require('./helpers/glade-engine-species.js');
 
@@ -170,7 +171,7 @@ test('a plant of a species without stems has leaf records as poseLeaves writes t
   const count = row.plants.reduce((index, { plant }, i) => m.poseLeaves(plant, species, i, alone, index), 0);
   assert.ok(count > 5);
   assert.equal(count, group.leafCount);
-  assert.deepEqual(group.records.subarray(0, alone.length), alone);
+  assertSameNumbers(group.records.subarray(0, alone.length), alone);
 });
 
 test('a plant with stems whose flower is not drawn counts no flower record', async () => {

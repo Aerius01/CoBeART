@@ -2,6 +2,7 @@
 // land, and what is lost where it cannot.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const {
   L, loadEngine, makeSpecies, addFlower, fixedSpecies, flowerSymbol, shootSymbol, createBed, step, feed,
   close, held, checkBooks, forgetRest, decidedIn,
@@ -255,7 +256,7 @@ test('a seed that falls outside the arena is lost with its energy, and none is m
 
 /** What a failed try must leave as it was. */
 const everything = ({ state, sim }) => ({
-  density: [...state.grid.density], count: state.count, nextId: state.nextId,
+  density: state.grid.density.slice(), count: state.count, nextId: state.nextId,
   held: state.plants.plant.map((plant) => sim.plantEnergy(plant)),
 });
 
@@ -285,7 +286,9 @@ test('on dry ground, too close to a plant or in a cell that cannot pay, a try co
         assert.deepEqual(t.sow(), { sown: 0, energyLost: t.sim.seedCostOf(t.species) }, name);
         assert.equal(t.state.plants.plant[0].seed, null, name);
       }
-      assert.deepEqual(everything(t), before, name);
+      const after = everything(t);
+      assertSameNumbers(after.density, before.density, `${name}: ground`);
+      assert.deepEqual({ ...after, density: null }, { ...before, density: null }, name);
     }
     // Just above the threshold and with enough water, it lands.
     const { sow, state, ripen, params, species, sim } = await setUp([[0, 0]],

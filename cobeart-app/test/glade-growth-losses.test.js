@@ -1,6 +1,7 @@
 // What plants of the new growth engine lose by withering and on purpose, what comes back, and when they are dead.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { assertSameNumbers } = require('./helpers/same-numbers');
 const {
   loadGrowth, near, createAround, optionsIn, handTree, straightStem, randomTree, chanceFrom,
 } = require('./helpers/glade-growth-plants');
@@ -61,7 +62,7 @@ function assertMapOf(lib, plant, around, label) {
     lib.enterOrgan(twin, fresh, organ);
   }
   organs.forEach((organ, i) => { organ.slot = slots[i]; });
-  assert.deepEqual(around.map.shade, fresh.map.shade, label);
+  assertSameNumbers(around.map.shade, fresh.map.shade, label);
 }
 
 /** Withers with roots that are served or not, whatever the organs get. */

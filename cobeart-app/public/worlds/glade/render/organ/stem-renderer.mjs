@@ -51,13 +51,18 @@ export function createStemRenderer(gl, data, recordData) {
     const program = createOrganProgram(gl, data, {
       label: `stem renderer, ${kind}`,
       vertexShader: ({ capture }) => stemVertexShader({ stalk: kind === 'flowers', capture }),
-      fragment: STEM_FRAGMENT_SHADER, uniforms: [...PART_RECORD_UNIFORMS, 'viewport', ...uniforms],
+      fragment: STEM_FRAGMENT_SHADER,
+      uniforms: [...PART_RECORD_UNIFORMS, 'viewport', 'lowColour', 'highColour', 'darkens', ...uniforms],
       varyings: STEM_VARYINGS,
       setConstants() {},
       setDraw(u, { shape }) {
         const [, , width, height] = gl.getParameter(gl.VIEWPORT);
         gl.uniform2f(u.viewport, width, height);
         gl.uniform1f(u.fadeRate, shape[fadeRate]);
+        const { low, high, darkens_m: darkens } = shape.stemColours;
+        gl.uniform3fv(u.lowColour, low);
+        gl.uniform3fv(u.highColour, high);
+        gl.uniform2fv(u.darkens, darkens);
         setShape(u, shape);
       },
     });
@@ -79,7 +84,11 @@ export function createStemRenderer(gl, data, recordData) {
   };
   const pieces = createKind('stems', STEM_RECORD_FLOATS, 'stemFadeRate', () => {}, []);
   const stalks = createKind('flowers', FLOWER_RECORD_FLOATS, 'flowerFadeRate',
-    (u, shape) => setFlowerStandUniforms(gl, u, shape), FLOWER_STAND_UNIFORMS);
+    (u, shape) => {
+      setFlowerStandUniforms(gl, u, shape);
+      gl.uniform1f(u.ripens, shape.stemColours.stalksRipen ? 1 : 0);
+      gl.uniform1f(u.colourAge, shape.colourAge);
+    }, [...FLOWER_STAND_UNIFORMS, 'ripens', 'colourAge']);
 
   return {
     vertexCount: STEM_VERTICES,

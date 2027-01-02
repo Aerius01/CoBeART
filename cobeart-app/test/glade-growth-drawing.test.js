@@ -73,15 +73,16 @@ function readAt(lib, { drawing, shape, plant }, group, time) {
       record: group.flowers.subarray((i + 4) * lib.FLOWER_RECORD_FLOATS, (i + 5) * lib.FLOWER_RECORD_FLOATS),
     });
   });
-  // Covered pieces have no record: each record is told by its birth and direction.
-  const keyOf = (birth, x, y) => [birth, x, y].map((value) => Math.round(value * 1e4)).join();
-  const pieces = new Map(parts.filter(({ kind }) => kind === undefined).map((piece) => [keyOf(
+  // Covered pieces have no record: each record is told by its birth and direction, which it holds rounded to float32.
+  const pieces = parts.filter(({ kind }) => kind === undefined).map((piece) => ({ piece, told: [
     (piece.birth - drawing.time) / plant.species.pace.build_s, Math.sin(piece.splay) * Math.cos(piece.azimuth),
-    Math.sin(piece.splay) * Math.sin(piece.azimuth)), piece]));
+    Math.sin(piece.splay) * Math.sin(piece.azimuth)] }));
   for (let i = 1; i < group.stemCount; i++) {
     const record = group.stems.subarray(i * lib.STEM_RECORD_FLOATS, (i + 1) * lib.STEM_RECORD_FLOATS);
-    const piece = pieces.get(keyOf(record[3], record[8], record[9]));
-    assert.ok(piece !== undefined && !seen.has(piece), 'every stem record belongs to one piece');
+    const own = pieces.filter(({ told }) => distance(told, [record[3], record[8], record[9]]) < 5e-5);
+    assert.equal(own.length, 1, 'every stem record belongs to one piece');
+    const [{ piece }] = own;
+    assert.ok(!seen.has(piece), 'every piece has one stem record');
     const got = lib.readStem(group.stems, i, poseClock, shape);
     seen.set(piece, got === null ? { opacity: 0 }
       : { ...got, opacity: 1 - got.fade, end: along(got.base, got.direction, got.length), record });
@@ -397,5 +398,10 @@ test('every new species has a look with an existing leaf bake and the blade widt
   assert.deepEqual([grass.radius, lib.GRASS.flower.radius_m], [0.031, 0.004]);
   assert.equal(stock.radius, lib.STOCK.flower.radius_m);
   assert.equal(lib.growthShape(lib.changeSpecies(lib.STOCK, { flower: { radius_m: 0.02 } })).radius, 0.02);
+  // The stalks of the grass stay green to the top and ripen with their heads, those of the stock turn brownish.
+  const { low, high, stalksRipen } = grass.stemColours;
+  assert.deepEqual([high, stalksRipen], [low, true]);
+  assert.notDeepEqual(stock.stemColours.high, stock.stemColours.low);
+  assert.equal(stock.stemColours.stalksRipen, false);
   assert.throws(() => lib.growthLook({ ...lib.GRASS, name: 'moss' }), /species moss has no entry in GROWTH_LOOK/);
 });

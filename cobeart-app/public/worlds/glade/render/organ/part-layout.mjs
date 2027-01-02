@@ -110,7 +110,21 @@ export const BIRTH_TOLERANCE = 1e-5;
  */
 
 /**
- * What reading the records takes from the species, the same for all of its plants: uniforms.
+ * The colours of stem pieces and stalks in health, as RGB from 0 to 1.
+ * @typedef {object} StemColours
+ * @property {readonly [number, number, number]} low near the ground
+ * @property {readonly [number, number, number]} high
+ * @property {readonly [number, number]} darkens_m the heights between which `low` goes over into `high`, model m
+ * @property {boolean} stalksRipen whether a stalk turns straw with its flower, over `colourAge`
+ */
+
+/** Green at the ground, brownish towards the top as in the photos of the stock, but brighter. */
+export const BROWNING_STEMS = /** @type {Readonly<StemColours>} */ (Object.freeze({
+  low: [0.46, 0.60, 0.25], high: [0.50, 0.42, 0.34], darkens_m: [0.03, 0.20], stalksRipen: false,
+}));
+
+/**
+ * What drawing the records takes from the species, the same for all of its plants: uniforms.
  * @typedef {object} PartShape
  * @property {number} elongationAge P over which a stem piece lengthens; 1 for a species without, which has no lifts
  * @property {number} openingAge P from the birth of a flower until it is open
@@ -121,6 +135,7 @@ export const BIRTH_TOLERANCE = 1e-5;
  * @property {number} flowerFadeAge P a flower takes to fade
  * @property {number} colourAge P at which a flower has its end colour
  * @property {number} bladeWidth how wide the blades of leaves are drawn, over the width in their bake
+ * @property {Readonly<StemColours>} stemColours
  */
 
 /**
@@ -138,6 +153,7 @@ export function partShape({ phyllochron_s: phyllochron, water, organs: { leaf, f
     flowerFadeAge: flower.fade_s / phyllochron,
     colourAge: flower.colour_age,
     bladeWidth: 1,
+    stemColours: BROWNING_STEMS,
   };
 }
 

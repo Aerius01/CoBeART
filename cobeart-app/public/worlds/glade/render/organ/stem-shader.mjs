@@ -47,6 +47,13 @@ layout(location = ${STEM_LOCATION + 4}) in vec4 i_own;   // size, phase
 #endif
 
 uniform vec2 u_viewport;             // px
+uniform vec3 u_lowColour;
+uniform vec3 u_highColour;
+uniform vec2 u_darkens;              // heights, m
+#ifdef STALK
+uniform float u_ripens;              // 1 if the stalk turns straw with its flower, else 0
+uniform float u_colourAge;           // P
+#endif
 
 ${GLSL_WIND_UNIFORMS}
 out vec3 v_normal;
@@ -83,10 +90,7 @@ const float MEAN_WIDTH = 1.8006;
 const float OVERLAP = 0.3;
 const float STALK_THICKNESS_M = 0.0011;
 
-// Green at the ground, brownish towards the top as in the photo, but brighter; and dry.
-const vec3 LOW_COLOUR = vec3(0.46, 0.60, 0.25);
-const vec3 HIGH_COLOUR = vec3(0.50, 0.42, 0.34);
-const vec2 DARKENS_M = vec2(0.03, 0.20);  // heights
+// Dry or ripe.
 const vec3 STRAW = vec3(0.80, 0.68, 0.42);
 
 // Pixels that 1 mm across a tube covers where it runs in the direction d (arena axes, unit) through the point that is
@@ -153,7 +157,11 @@ void main() {
   float widen = max(1.0, MIN_WIDTH_PX / (mm * pixelsPerMm(axis, clip)));
   float angle = TAU * (float(gl_VertexID % ${SIDES}) + 0.5) / ${SIDES}.0;
   v_normal = placeNormal(rideNormal(tipped(direction, vec3(cos(angle), sin(angle), 0.0)), height));
-  v_colour = mix(mix(LOW_COLOUR, HIGH_COLOUR, smoothstep(DARKENS_M.x, DARKENS_M.y, p.z)), STRAW, 1.0 - part.health);
+  vec3 colour = mix(u_lowColour, u_highColour, smoothstep(u_darkens.x, u_darkens.y, p.z));
+#ifdef STALK
+  colour = mix(colour, STRAW, u_ripens * smoothstep01(part.age / u_colourAge));
+#endif
+  v_colour = mix(colour, STRAW, 1.0 - part.health);
   v_cover = 1.0 / widen;
   v_opacity = part.opacity;
   gl_Position = u_viewProj * vec4(centre + v_normal * (mm * widen / MEAN_WIDTH), 1.0);

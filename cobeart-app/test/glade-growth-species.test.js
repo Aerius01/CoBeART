@@ -136,7 +136,7 @@ test('a changed species is checked and derived anew', async () => {
   within(changed.flower.opening_age, 3, 1e-12, 'opening_age');
   assert.deepEqual(changed.rules.branch, { ...STOCK.rules.branch, above: 3, main: null });
   assert.deepEqual(changed.rules.leaf, STOCK.rules.leaf);
-  assert.equal(STOCK.rules.branch.above, 2);
+  assert.equal(STOCK.rules.branch.above, 4);
   assert.throws(() => changeSpecies(STOCK, { leaf: { water: -1 } }), SpeciesError);
   assert.throws(() => changeSpecies(STOCK, { leafs: { water: 1 } }), /leafs is/);
 });
@@ -169,6 +169,9 @@ const PROTOTYPE = {
   },
 };
 
+/** What departs from the prototype, after photos of the plants: stems of the stock that curve more evenly. */
+const DEPARTURES = { stock: { 'stem.bend_rad': 0.12 } };
+
 /** A full leaf's area over the prototype's 10 cm2: energy amounts shrink by it. */
 const K = 10 / 14.352;
 
@@ -196,11 +199,11 @@ function converted({ leaf, stem, flower, root, seed, mind, store }) {
   };
 }
 
-test('the species hold the prototype\'s values in the new units, within 0.5%', async () => {
+test('the species hold the prototype\'s values in the new units, within 0.5%, but for the departures', async () => {
   const { GRASS, STOCK } = await loadGrowth();
   for (const species of [GRASS, STOCK]) {
     const prototype = PROTOTYPE[species.name];
-    for (const [dotted, expected] of Object.entries(converted(prototype))) {
+    for (const [dotted, expected] of Object.entries({ ...converted(prototype), ...DEPARTURES[species.name] })) {
       const [part, key] = dotted.split('.');
       within(species[part][key], expected, 0.005, `${species.name} ${dotted}`);
     }
@@ -209,10 +212,12 @@ test('the species hold the prototype\'s values in the new units, within 0.5%', a
     assert.equal(species.root.wilt_s, 3);
     assert.deepEqual(species.pace, { build_s: 0.33, ring_s: 1, wilt_water_s: 1.2, wilt_energy_s: 10 });
   }
-  assert.deepEqual([GRASS.flower.stalk_m, GRASS.flower.stalk_splay_rad], [0.12, 0.1]);
+  // The prototype's ear had no stalk. Its branches left at 0.1 to 0.5 (grass) and 0.7 to 1.25 (stock); in the photos
+  // the shoots of the grass lean further out, and the ring of the stock starts nearly flat.
+  assert.deepEqual([GRASS.flower.stalk_m, GRASS.flower.stalk_splay_rad], [0.12, 0.25]);
   assert.deepEqual([STOCK.flower.stalk_m, STOCK.flower.stalk_splay_rad], [0.018, 0.96]);
-  assert.deepEqual(GRASS.rules.branch.splay_rad, [0.1, 0.5]);
-  assert.deepEqual(STOCK.rules.branch.splay_rad, [0.7, 1.25]);
+  assert.deepEqual(GRASS.rules.branch.splay_rad, [0.15, 0.7]);
+  assert.deepEqual(STOCK.rules.branch.splay_rad, [1, 1.35]);
 });
 
 test('the grown blade leans as the prototype\'s leaf does on average', async () => {
@@ -237,7 +242,7 @@ test('the grown blade leans as the prototype\'s leaf does on average', async () 
   }
 });
 
-test('the rules allow what the prototype\'s did', async () => {
+test('the rules allow what the prototype\'s did, but for leaves high on the stock\'s ring', async () => {
   const { allows, GRASS, STOCK } = await loadGrowth();
   const between = (place, from, to) => place >= from && place <= to;
   const expected = {
@@ -248,7 +253,8 @@ test('the rules allow what the prototype\'s did', async () => {
       branch: (order, place) => between(place, 1, 3),
     },
     stock: {
-      leaf: (order, place) => between(place, 1, 9),
+      // The prototype's side stems had leaves up to place 9 too.
+      leaf: (order, place) => between(place, 1, order === 0 ? 9 : 3),
       // The main axis counts from above its 6 short pieces.
       flower: (order, place) => between(order === 0 ? place - 6 : place, 4, Infinity),
       stem: (order, place) => place >= 1,
@@ -265,6 +271,8 @@ test('the rules allow what the prototype\'s did', async () => {
       }
     }
   }
+  // The prototype's stock branched as soon as 2 pieces stood above a bud, so that hardly any had a middle stem.
+  assert.deepEqual([GRASS.rules.branch.above, STOCK.rules.branch.above], [2, 4]);
   assert.throws(() => allows(GRASS, 'root', 0, 1), /action is "root"/);
 });
 

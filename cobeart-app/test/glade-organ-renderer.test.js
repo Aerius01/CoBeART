@@ -66,12 +66,13 @@ async function createRecorded(calls) {
     stems: new Float32Array(16 * 9), flowers: new Float32Array(20 * 9), leafCount, liftCount, stemCount,
     flowerCount, version,
   });
-  /** The calls of drawing the plants of every species named in `groups`, in this order. */
-  const drawAll = (groups) => {
+  /** The calls of drawing the plants of every species named in `groups`, in this order, with `change` in the shapes. */
+  const drawAll = (groups, change = {}) => {
     for (const [name, own] of Object.entries(groups)) plants[name].setGroups(own);
     calls.length = 0;
-    drawPlants(Object.keys(groups).map((name) => ({ renderer: plants[name], shape: partShape(species[name]) })),
-      { flip: [1, 1] });
+    drawPlants(Object.keys(groups).map((name) => ({
+      renderer: plants[name], shape: { ...partShape(species[name]), ...change },
+    })), { flip: [1, 1] });
     return calls.slice();
   };
   /** The calls of drawing `groups` as plants of the species `name`. */
@@ -111,6 +112,21 @@ test('all organs of a plant bend up to the height of its species, and a draw wit
   assert.deepEqual(heights('stock'), [0.25, 0.25, 0.25, 0.25]);
   assert.throws(() => setViewAndWindUniforms(fakeGl([]), {}, { flip: [1, 1] }),
     /bendHeight is undefined.*SPECIES_LOOK/);
+});
+
+test('stem pieces and stalks get the colours of their shape, and only stalks ripen', async () => {
+  const { drawAll, groupOf } = await createRecorded([]);
+  const { BROWNING_STEMS } = await import('../public/worlds/glade/render/organ/part-layout.mjs');
+  const valuesOf = (calls, name, uniform) => callsOf(calls, name).filter(([u]) => u === uniform)
+    .map(([, value]) => value);
+  const own = { low: [0.1, 0.2, 0.3], high: [0.4, 0.5, 0.6], darkens_m: [0.01, 0.02], stalksRipen: true };
+  for (const [change, colours] of [[{}, BROWNING_STEMS], [{ stemColours: own }, own]]) {
+    const calls = drawAll({ stock: [groupOf(0, 0, 1, 1, 1)] }, change);
+    assert.deepEqual(valuesOf(calls, 'uniform3fv', 'u_lowColour'), [colours.low, colours.low]);
+    assert.deepEqual(valuesOf(calls, 'uniform3fv', 'u_highColour'), [colours.high, colours.high]);
+    assert.deepEqual(valuesOf(calls, 'uniform2fv', 'u_darkens'), [colours.darkens_m, colours.darkens_m]);
+    assert.deepEqual(valuesOf(calls, 'uniform1f', 'u_ripens'), [colours.stalksRipen ? 1 : 0]);
+  }
 });
 
 test('every organ is drawn once per group that has it, the blended stems after all others', async () => {

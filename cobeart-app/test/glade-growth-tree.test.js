@@ -83,13 +83,13 @@ test('a stem goes on nearly upright, a branch leaves where the leaf is', async (
     const isInside = values.every((each) => each >= least - 1e-12 && each <= most + 1e-12);
     assert.ok(isInside, `${action} out of [${least}, ${most}]`);
   };
-  spans('stem', (d) => d.splay, 0.75 - 0.2, 0.75 + 0.2);
-  spans('stem', (d) => d.azimuth, 1 - 0.8, 1 + 0.8);
+  spans('stem', (d) => d.splay, 0.75 - 0.12, 0.75 + 0.12);
+  spans('stem', (d) => d.azimuth, 1 - 0.48, 1 + 0.48);
   spans('stem', (d) => d.jitter, -0.3, 0.3);
   assert.ok(seen.stem.every(({ turn }) => turn === 2));
   const bud = 2 + 3 * GOLDEN + 0.25;
   spans('branch', (d) => d.azimuth, bud - 0.6, bud + 0.6);
-  spans('branch', (d) => d.splay, 0.7, 1.25);
+  spans('branch', (d) => d.splay, 1, 1.35);
   spans('branch', (d) => d.turn, 0, 2 * Math.PI);
   spans('branch', (d) => d.jitter, -0.3, 0.3);
   const loose = createTree(changeSpecies(STOCK, { stem: { righting: 1, bend_rad: 1.5 } }), 3, 0);
@@ -210,18 +210,18 @@ test('a removed branch is returned whole, parents first, with its organs', async
   assert.equal(organsOf(tree).length, 1);
 });
 
-test('a branch may leave only where the prototype allowed one', async () => {
+test('a branch may leave only where the prototype allowed one, in the stock once 4 pieces stand above', async () => {
   const growth = await loadGrowth();
   const { mayBranch, SPECIES } = growth;
   const expected = {
     grass: { from: 1, to: 3, above: 2, order: 2 },
-    stock: { from: 2, to: 6, above: 2, order: 1 },
+    stock: { from: 2, to: 6, above: 4, order: 1 },
   };
   for (const species of SPECIES) {
     const { from, to, above, order: most } = expected[species.name];
     for (let order = 0; order <= 3; order++) {
       for (let place = 0; place <= 20; place++) {
-        for (let higher = 0; higher <= 3; higher++) {
+        for (let higher = 0; higher <= 5; higher++) {
           // A piece with `higher` pieces above it on its axis.
           let piece = { order, place: place + higher, kids: [] };
           for (let i = higher - 1; i >= 0; i--) piece = { order, place: place + i, kids: [piece] };

@@ -1,10 +1,10 @@
 // A flowering plant: a tuft of short pieces, a ring of leaning stems and flowers on stalks. Start values: those of the
-// rework prototype, in the units of growth/species.mjs.
+// rework prototype, in the units of growth/species.mjs, but for what photos of Malcolmia maritima show otherwise
+// (GF38): an upright stem in the middle, a ring that starts nearly flat and curves up evenly, no leaf above a flower.
 
 import { createSpecies } from '../species.mjs';
 
 const everywhere = { from: 1 };
-const lowLeaves = { from: 1, to: 9 };
 const lowBuds = { from: 2, to: 6 };
 
 export const STOCK = createSpecies({
@@ -15,7 +15,7 @@ export const STOCK = createSpecies({
   },
   stem: {
     length_m: 0.032, tuft_length_m: 0.003, tuft_pieces: 6, resistance: 100, cost: 6.968, upkeep: 0.8361, water: 0.03,
-    righting: 0.75, bend_rad: 0.2, energy_resistance: 0,
+    righting: 0.75, bend_rad: 0.12, energy_resistance: 0,
   },
   flower: {
     cost: 0.6968, upkeep: 0.03484, water: 0.005, radius_m: 0.0125, stalk_m: 0.018, stalk_splay_rad: 0.96, worth: 1,
@@ -33,10 +33,11 @@ export const STOCK = createSpecies({
   pace: { build_s: 0.33, ring_s: 1, wilt_water_s: 1.2, wilt_energy_s: 10 },
   store: { base: 1.394, per_ring: 1.394, per_m: 3.484 },
   rules: {
-    leaf: { main: lowLeaves, side: lowLeaves },
+    leaf: { main: { from: 1, to: 9 }, side: { from: 1, to: 3 } },
     // The main axis counts its flower places from above the tuft.
     flower: { main: { from: 10 }, side: { from: 4 } },
     stem: { main: everywhere, side: everywhere },
-    branch: { main: lowBuds, side: lowBuds, above: 2, most_order: 1, splay_rad: [0.7, 1.25] },
+    // The middle stem is under way before the ring begins, or hardly any plant would have one.
+    branch: { main: lowBuds, side: lowBuds, above: 4, most_order: 1, splay_rad: [1, 1.35] },
   },
 });

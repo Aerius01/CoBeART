@@ -5,6 +5,7 @@ import { FADE_S, PIECE_GROWS_P } from '../../growth/drawing.mjs';
 import { loadFlowerAssets } from './flower-assets.mjs';
 import { loadLeafAssets } from './leaf-assets.mjs';
 import { checkVariants } from './leaf-bake.mjs';
+import { BROWNING_STEMS } from './part-layout.mjs';
 
 /** @typedef {import('../../growth/species.mjs').Species} Species */
 
@@ -20,11 +21,15 @@ import { checkVariants } from './leaf-bake.mjs';
  *   is bare
  * @property {number} stemThickness_m thin enough to be hidden by the sheaths, whose radius is 0.65 mm where they are
  *   the narrowest
+ * @property {Readonly<import('./part-layout.mjs').StemColours>} stemColours
  * @property {number} bendHeight model m: up to here the plants bend with their lean in the wind, above it they are
  *   straight. The highest stem ends of lone plants stand at 0.1 m (grass) and 0.18 m (stock)
  */
 
 const GRASS_LEAF_WIDTH = 0.013 / 0.2;
+
+/** Green up to the seed head, as in the photos of Poa annua. */
+const GRASS_STEMS = Object.freeze({ ...BROWNING_STEMS, high: BROWNING_STEMS.low, stalksRipen: true });
 
 /** @type {Readonly<GrowthLook>} */
 const GRASS_LOOK = Object.freeze({
@@ -34,9 +39,10 @@ const GRASS_LOOK = Object.freeze({
   flower: 'grass_ear',
   // The outline of the whole seed head; the engine counts only its solid part (GR42, GR43).
   flowerRadius_m: 0.031,
-  colourAge: 100,
+  colourAge: 300,
   hasSheaths: true,
   stemThickness_m: 0.0011,
+  stemColours: GRASS_STEMS,
   bendHeight: 0.1,
 });
 
@@ -54,6 +60,7 @@ export const GROWTH_LOOK = Object.freeze({
     colourAge: 120,
     hasSheaths: false,
     stemThickness_m: 0.0015,
+    stemColours: BROWNING_STEMS,
     bendHeight: 0.25,
   }),
 });
@@ -78,7 +85,7 @@ export function growthLook({ name, flower }) {
  */
 export function growthShape(species) {
   const { leaf, flower, pace } = species;
-  const { bakedWidth, flowerRadius_m: radius, colourAge } = growthLook(species);
+  const { bakedWidth, flowerRadius_m: radius, colourAge, stemColours } = growthLook(species);
   return {
     elongationAge: PIECE_GROWS_P,
     openingAge: flower.opening_age,
@@ -90,6 +97,7 @@ export function growthShape(species) {
     flowerFadeAge: FADE_S / pace.build_s,
     colourAge,
     bladeWidth: leaf.width_m / leaf.length_m / bakedWidth,
+    stemColours,
   };
 }
 

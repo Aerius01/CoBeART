@@ -1,5 +1,6 @@
 // A tuft of long narrow leaves, in two builds that are kept until they have been compared in the arena (GR33). Start
-// values: those of the rework prototype, in the units of growth/species.mjs, but for the stalk of the ear (GR34).
+// values: those of the rework prototype, in the units of growth/species.mjs, but for what photos of Poa annua show
+// otherwise: the ear stands on a stalk (GR34) that leans a little, and the side shoots lean further out.
 
 import { changeSpecies, createSpecies } from '../species.mjs';
 
@@ -18,7 +19,7 @@ export const GRASS = createSpecies({
     righting: 0.8, bend_rad: 0.08, energy_resistance: 0,
   },
   flower: {
-    cost: 1.045, upkeep: 0.03484, water: 0.003, radius_m: 0.004, stalk_m: 0.12, stalk_splay_rad: 0.1,
+    cost: 1.045, upkeep: 0.03484, water: 0.003, radius_m: 0.004, stalk_m: 0.12, stalk_splay_rad: 0.25,
     worth: 0.8, seed_rate: 0.1, open_s: 1.5,
   },
   root: {
@@ -36,7 +37,7 @@ export const GRASS = createSpecies({
     leaf: { main: everywhere, side: everywhere },
     flower: { main: ears, side: ears },
     stem: { main: everywhere, side: everywhere },
-    branch: { main: tillers, side: tillers, above: 2, most_order: 2, splay_rad: [0.1, 0.5] },
+    branch: { main: tillers, side: tillers, above: 2, most_order: 2, splay_rad: [0.15, 0.7] },
   },
 });
 

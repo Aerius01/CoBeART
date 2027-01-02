@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { loadGrowth } = require('./helpers/glade-growth-plants');
 
 const APART_MM = 75;
-/** By measurement the last changes are at 122 and 217 s in wet ground, and at 120 s or before in the poor ones. */
+/** By measurement the last changes are at 87 and 90 s in wet ground, and at 87 s or before in the poor ones. */
 const WINDOW_S = [240, 300];
 
 /**
@@ -35,8 +35,7 @@ for (const firstSeed of [1, 301]) {
     () => checkRest(firstSeed, 6, { rain: 0.2 }));
 }
 
-// One seedling dies early.
-test('nor does anybody in a small crowd in poor ground', () => checkRest(1, 4, { rain: 0.01, living: 15 }));
+test('nor does anybody in a small crowd in poor ground', () => checkRest(1, 4, { rain: 0.01 }));
 
 // Priced by the water of the ground as it is, a leaf not built yet looks cheap: built, it dries the ground, water gets
 // dear, it goes, and is built again for ever. These two crowds did so then; in the second three seedlings die early.

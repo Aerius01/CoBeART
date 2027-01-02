@@ -40,13 +40,17 @@ export const STRICTEST_CHOICE = 1000;
 
 export class SpeciesError extends Error {
   name = 'SpeciesError';
+  /** Whether the value was refused by a check that takes whole numbers only. */
+  needsWhole = false;
 }
 
 /** @typedef {(value: unknown, path: string, species: string) => unknown} Check returns a copy of a good value */
 
-const fail = (species, path, value, fix) => {
+const fail = (species, path, value, fix, { needsWhole = false } = {}) => {
   const given = typeof value === 'number' ? String(value) : JSON.stringify(value);
-  throw new SpeciesError(`species "${species}": ${path} is ${given}; ${fix}`);
+  const error = new SpeciesError(`species "${species}": ${path} is ${given}; ${fix}`);
+  error.needsWhole = needsWhole;
+  throw error;
 };
 
 /** @returns {Check} */
@@ -56,7 +60,7 @@ const number = (least, most, { isAbove = false, isWhole = false } = {}) => (valu
   if (!isGood) {
     fail(species, path, value,
       `give a ${isWhole ? 'whole' : 'finite'} number ${isAbove ? 'above' : 'of at least'} ${least} ` +
-      `and at most ${most}`);
+      `and at most ${most}`, { needsWhole: isWhole });
   }
   return value;
 };

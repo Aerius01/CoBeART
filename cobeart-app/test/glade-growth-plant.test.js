@@ -583,3 +583,40 @@ test('a resting plant also decides again when a change leaves its supply and its
     });
   }
 });
+
+test('a turn says what its decision weighed, and null where it made none', async () => {
+  const lib = await loadGrowth();
+  const lab = lib.createLab();
+  const grown = lib.addPlant(lab, lib.STOCK, 3, lib.MIDDLE_MM, lib.MIDDLE_MM);
+  const seen = { rested: 0, withered: 0, built: 0, weighed: 0 };
+  const rain = lab.rain;
+  for (let turn = 0; turn < 1500 && lab.grown.length > 0; turn++) {
+    // Long enough for a settled plant to rest, then a drought that kills it.
+    lab.rain = turn < 1200 ? rain : 0;
+    const before = new Set(grown.plant.pieces);
+    const organs = new Set(lib.organsOf(grown.plant));
+    const { rings } = grown.plant;
+    lib.turnLab(lab);
+    const { options, hasRested, hasDied, lost } = grown.turn;
+    if (hasRested || hasDied) assert.equal(options, null);
+    if (hasRested) seen.rested++;
+    if (options === null) {
+      if (!hasRested) {
+        // A root ring that withers is a loss without a lost part.
+        const hasLost = lost.length > 0 || hasDied || grown.plant.rings < rings;
+        assert.ok(hasLost, `turn ${turn} decided nothing without a loss`);
+        seen.withered++;
+      }
+      continue;
+    }
+    seen.weighed++;
+    assert.equal(options.at(-1).action, 'ring');
+    // Weighed before anything was built: no option on a piece of this turn.
+    for (const { piece } of options) assert.ok(piece === null || before.has(piece), `turn ${turn}`);
+    for (const { kind, piece } of lib.organsOf(grown.plant).filter((organ) => !organs.has(organ))) {
+      seen.built++;
+      assert.ok(options.some((o) => o.piece === piece && o.action === kind && o.ratio > 1), `turn ${turn}: ${kind}`);
+    }
+  }
+  assert.ok(Object.values(seen).every((count) => count > 0), JSON.stringify(seen));
+});

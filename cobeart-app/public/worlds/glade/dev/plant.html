@@ -69,29 +69,21 @@ import { createPlantRenderer, drawPlants } from '../render/organ/plant-renderer.
 import { loadGrowthAssets } from '../render/organ/growth-look.mjs';
 import {
   PAGE_SPECIES, START_RAIN, advanceRow, createRow, heightOf, poseRow, readout, setDrought, setRain, setShade,
-  setSpecies, speciesNamed, valueControls, withValues,
+  setSpecies, speciesNamed,
 } from './growth-row.mjs';
+import { valueControls, withValues } from '../growth/species-values.mjs';
+import { PAGE_CONTROLS, checkControl } from './page-controls.mjs';
 import {
   OBLIQUE_ELEVATION_DEG, pannedMatrix, pickPlant, projectPoint, rowPositions, viewMatrix,
 } from './plant-view.mjs';
 
 /** Longest frame that is caught up, so that a hidden tab does not return to a burst of turns. */
 const MAX_FRAME_S = 0.1;
-const MAX_PLANTS = 12;
-const MAX_SPEED = 5;
-const MAX_SEED = 100000;
-/** Most rain of the slider, over that of a new row. */
-const MAX_RAIN = 4 * START_RAIN;
-/** Densest shade from above, as leaf area over the ground. */
-const MAX_SHADE = 5;
 /** Step of the wind spring and of a scripted advance. */
 const TICK_S = 1 / 60;
 const READOUT_PERIOD_MS = 100;
-const ZOOM_RANGE = [0.2, 12];
 const ZOOM_PER_WHEEL_PX = 0.001;
 const DRAG_DEG_PER_PX = 0.4;
-/** How far the picture can be moved, in half widths and heights of the canvas at zoom 1. */
-const PAN_LIMIT = 1.5;
 /** How far the pointer may move between press and release and still click. */
 const CLICK_SLOP_PX = 4;
 const RIGHT_BUTTON = 2;
@@ -225,7 +217,7 @@ async function start() {
     price('usual energy', r.usual?.energy),
     price('usual water', r.usual?.water),
     `rain           ${row.isDry ? 'none, drought' : `${row.rain.toFixed(3)} water per cell and s`}`,
-    `light in shade ${(100 * Math.exp(-row.plants[r.index].lab.map.extinction * row.shade)).toFixed(1)}% ` +
+    `light in shade ${(100 * r.shadeLight).toFixed(1)}% ` +
       `(LAI ${row.shade.toFixed(1)})`,
     `plants died    ${row.plantDeaths}`,
   ].join('\n');
@@ -304,41 +296,41 @@ async function start() {
       restart();
     },
   };
-  /** The values that set() refuses, by page control, with what to give. */
-  const pageChecks = {
-    species: (name) => speciesNamed(name),
-    picked: (n) => Number.isInteger(n) && n >= 1 && n <= params.plants || `a whole number from 1 to ${params.plants}`,
-    plants: (n) => Number.isInteger(n) && n >= 1 && n <= MAX_PLANTS || `a whole number from 1 to ${MAX_PLANTS}`,
-    shade: (x) => x >= 0 && x <= MAX_SHADE || `a leaf area index from 0 to ${MAX_SHADE}`,
-    rain: (x) => x >= 0 && x <= MAX_RAIN || `water per cell and s from 0 to ${MAX_RAIN}`,
+  /** What set() refuses of the controls that are not numbers. */
+  const pageChecks = { species: (name) => speciesNamed(name) };
+  /** A slider's [min, max, step]. */
+  const sliderOf = (key) => {
+    const { min, max, step } = PAGE_CONTROLS[key];
+    return [min, max, step];
   };
 
   const gui = new GUI({ container: byId('controls'), width: 280 });
   const page = gui.addFolder('Plant');
   page.add(params, 'species', Object.keys(PAGE_SPECIES)).listen().onChange(effects.species);
-  page.add(params, 'rain', 0, MAX_RAIN, 0.001).name('rain (water per cell/s)').listen().onChange(effects.rain);
+  page.add(params, 'rain', ...sliderOf('rain')).name('rain (water per cell/s)').listen().onChange(effects.rain);
   page.add(params, 'drought').listen().onChange(effects.drought);
-  page.add(params, 'shade', 0, MAX_SHADE, 0.1).name('shade from above (LAI)').listen().onChange(effects.shade);
-  page.add(params, 'speed', 0, MAX_SPEED, 0.1).name('speed (x)').listen();
-  page.add(params, 'seed', 0, MAX_SEED, 1).listen().onFinishChange(effects.seed);
-  page.add(params, 'plants', 1, MAX_PLANTS, 1).name('plants in row').listen().onChange(effects.plants);
-  const pickedControl = page.add(params, 'picked', 1, params.plants, 1).name('picked plant (click)').listen();
+  page.add(params, 'shade', ...sliderOf('shade')).name('shade from above (LAI)').listen().onChange(effects.shade);
+  page.add(params, 'speed', ...sliderOf('speed')).name('speed (x)').listen();
+  page.add(params, 'seed', ...sliderOf('seed')).listen().onFinishChange(effects.seed);
+  page.add(params, 'plants', ...sliderOf('plants')).name('plants in row').listen().onChange(effects.plants);
+  const pickedControl = page.add(params, 'picked', PAGE_CONTROLS.picked.min, params.plants, PAGE_CONTROLS.picked.step)
+    .name('picked plant (click)').listen();
   page.add(params, 'autoRestart').name('auto restart').listen();
   const buttons = { restart: () => restart(), 'start values': reset };
   for (const name of Object.keys(buttons)) page.add(buttons, name);
   const speciesFolder = gui.addFolder('Species');
   const wind = gui.addFolder('Wind');
   wind.add(params, 'wind').name('on').listen();
-  wind.add(params, 'speed_mps', 0, 20, 0.1).name('speed (m/s)').listen();
-  wind.add(params, 'direction_deg', 0, 360, 1).name('direction (deg)').listen();
-  wind.add(params, 'gust_mps', 0, 30, 0.1).name('gust peak (m/s)').listen();
+  wind.add(params, 'speed_mps', ...sliderOf('speed_mps')).name('speed (m/s)').listen();
+  wind.add(params, 'direction_deg', ...sliderOf('direction_deg')).name('direction (deg)').listen();
+  wind.add(params, 'gust_mps', ...sliderOf('gust_mps')).name('gust peak (m/s)').listen();
   const view = gui.addFolder('View');
   view.add(params, 'view', ['top', 'oblique']).listen();
-  view.add(params, 'zoom', ...ZOOM_RANGE, 0.05).name('zoom (wheel)').listen();
-  view.add(params, 'turn_deg', -180, 180, 1).name('turn (drag, deg)').listen();
-  view.add(params, 'elevation_deg', 0, 90, 1).name('elevation (drag, deg)').listen();
-  view.add(params, 'pan_x', -PAN_LIMIT, PAN_LIMIT, 0.001).name('move x (right drag)').listen();
-  view.add(params, 'pan_y', -PAN_LIMIT, PAN_LIMIT, 0.001).name('move y (right drag)').listen();
+  view.add(params, 'zoom', ...sliderOf('zoom')).name('zoom (wheel)').listen();
+  view.add(params, 'turn_deg', ...sliderOf('turn_deg')).name('turn (drag, deg)').listen();
+  view.add(params, 'elevation_deg', ...sliderOf('elevation_deg')).name('elevation (drag, deg)').listen();
+  view.add(params, 'pan_x', ...sliderOf('pan_x')).name('move x (right drag)').listen();
+  view.add(params, 'pan_y', ...sliderOf('pan_y')).name('move y (right drag)').listen();
   byId('goneRestart').onclick = () => restart();
 
   /** Makes the sliders and the titles those of the species shown. */
@@ -377,25 +369,26 @@ async function start() {
     if (press !== null && !press.hasMoved && e.button === 0) pick(e.offsetX, e.offsetY);
     press = null;
   });
-  const clampPan = (/** @type {number} */ x) => Math.min(PAN_LIMIT, Math.max(-PAN_LIMIT, x));
+  /** @param {keyof typeof PAGE_CONTROLS} key @param {number} x @returns {number} within the control's range */
+  const clamped = (key, x) => Math.min(PAGE_CONTROLS[key].max, Math.max(PAGE_CONTROLS[key].min, x));
   canvas.addEventListener('pointermove', (e) => {
     if (!canvas.hasPointerCapture(e.pointerId)) return;
     if (press !== null) press.hasMoved ||= Math.hypot(e.offsetX - press.x, e.offsetY - press.y) > CLICK_SLOP_PX;
     if (dragButton === RIGHT_BUTTON) {
-      params.pan_x = clampPan(params.pan_x + (2 * e.movementX) / (canvas.clientWidth * params.zoom));
-      params.pan_y = clampPan(params.pan_y - (2 * e.movementY) / (canvas.clientHeight * params.zoom));
+      params.pan_x = clamped('pan_x', params.pan_x + (2 * e.movementX) / (canvas.clientWidth * params.zoom));
+      params.pan_y = clamped('pan_y', params.pan_y - (2 * e.movementY) / (canvas.clientHeight * params.zoom));
       return;
     }
     const turn = params.turn_deg + e.movementX * DRAG_DEG_PER_PX;
     params.turn_deg = turn - 360 * Math.round(turn / 360);
     if (params.view === 'oblique') {
-      params.elevation_deg = Math.min(90, Math.max(0, params.elevation_deg + e.movementY * DRAG_DEG_PER_PX));
+      params.elevation_deg = clamped('elevation_deg', params.elevation_deg + e.movementY * DRAG_DEG_PER_PX);
     }
   });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const zoom = params.zoom * Math.exp(-e.deltaY * ZOOM_PER_WHEEL_PX);
-    params.zoom = Math.min(ZOOM_RANGE[1], Math.max(ZOOM_RANGE[0], zoom));
+    params.zoom = clamped('zoom', zoom);
   }, { passive: false });
 
   const resize = () => {
@@ -417,8 +410,8 @@ async function start() {
       values[key] = value;
       apply();
     } else if (Object.hasOwn(params, key)) {
-      const verdict = pageChecks[key]?.(value);
-      if (typeof verdict === 'string') throw new Error(`set: ${key} is ${value}; give ${verdict}`);
+      if (Object.hasOwn(PAGE_CONTROLS, key)) checkControl(key, value, params);
+      else pageChecks[key]?.(value);
       params[key] = value;
       effects[key]?.();
     } else {

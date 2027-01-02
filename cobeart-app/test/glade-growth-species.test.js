@@ -107,6 +107,28 @@ test('whole numbers and cross rules', async () => {
   refuses(growth, withValue(raw, ['flower', 'open_s'], 0), ': flower.open_s is 0;', 'above 0');
 });
 
+test('a refusal says whether only a whole number would do', async () => {
+  const { createSpecies, SpeciesError, STOCK } = await loadGrowth();
+  const needsWhole = (keys, value) => {
+    try {
+      createSpecies(withValue(rawOf(STOCK), keys, value));
+    } catch (err) {
+      assert.ok(err instanceof SpeciesError, err.stack);
+      return err.needsWhole;
+    }
+    return assert.fail(`${keys.join('.')} takes ${value}`);
+  };
+  assert.equal(new SpeciesError('any').needsWhole, false);
+  for (const [keys, value] of [[['stem', 'tuft_pieces'], 1.5], [['stem', 'tuft_pieces'], -1],
+    [['rules', 'leaf', 'main', 'from'], 1.5]]) {
+    assert.equal(needsWhole(keys, value), true, `${keys.join('.')} = ${value}`);
+  }
+  for (const [keys, value] of [[['leaf', 'cost'], -1], [['rules', 'leaf', 'main'], { from: 5, to: 4 }],
+    [['name'], '']]) {
+    assert.equal(needsWhole(keys, value), false, `${keys.join('.')} = ${value}`);
+  }
+});
+
 const isDeepFrozen = (value) =>
   value === null || typeof value !== 'object' || (Object.isFrozen(value) && Object.values(value).every(isDeepFrozen));
 

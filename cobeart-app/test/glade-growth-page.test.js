@@ -1,12 +1,13 @@
-// The plant page of the new growth engine without its DOM and WebGL: the row of dev/growth-row.mjs, what a turn says
-// of the options it weighed, and the picking of dev/plant-view.mjs.
+// The plant page of the new growth engine without its DOM and WebGL: the row of dev/growth-row.mjs, the ranges of
+// dev/page-controls.mjs and the picking of dev/plant-view.mjs.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { assertSameNumbers } = require('./helpers/same-numbers');
 
 const GLADE = '../public/worlds/glade';
 const load = async () => Object.assign({}, ...await Promise.all(
-  ['dev/growth-row', 'dev/growth-world', 'dev/plant-view', 'growth/species', 'growth/tree', 'engine/light',
+  ['dev/growth-row', 'dev/growth-world', 'dev/page-controls', 'dev/plant-view', 'growth/species',
+    'growth/species-values', 'engine/light',
     'render/organ/leaf-layout', 'render/organ/part-layout']
     .map((file) => import(`${GLADE}/${file}.mjs`))));
 
@@ -97,43 +98,6 @@ test('a pose is a turn behind the lab plus the rest, and every record names the 
   }
 });
 
-test('a turn says what its decision weighed, and null where it made none', async () => {
-  const m = await load();
-  const lab = m.createLab();
-  const grown = m.addPlant(lab, m.speciesNamed('stock'), 3, m.MIDDLE_MM, m.MIDDLE_MM);
-  const seen = { rested: 0, withered: 0, built: 0, weighed: 0 };
-  const rain = lab.rain;
-  for (let turn = 0; turn < 1500 && lab.grown.length > 0; turn++) {
-    // Long enough for a settled plant to rest, then a drought that kills it.
-    lab.rain = turn < 1200 ? rain : 0;
-    const before = new Set(grown.plant.pieces);
-    const organs = new Set(m.organsOf(grown.plant));
-    const { rings } = grown.plant;
-    m.turnLab(lab);
-    const { options, hasRested, hasDied, lost } = grown.turn;
-    if (hasRested || hasDied) assert.equal(options, null);
-    if (hasRested) seen.rested++;
-    if (options === null) {
-      if (!hasRested) {
-        // A root ring that withers is a loss without a lost part.
-        const hasLost = lost.length > 0 || hasDied || grown.plant.rings < rings;
-        assert.ok(hasLost, `turn ${turn} decided nothing without a loss`);
-        seen.withered++;
-      }
-      continue;
-    }
-    seen.weighed++;
-    assert.equal(options.at(-1).action, 'ring');
-    // Weighed before anything was built: no option on a piece of this turn.
-    for (const { piece } of options) assert.ok(piece === null || before.has(piece), `turn ${turn}`);
-    for (const { kind, piece } of m.organsOf(grown.plant).filter((organ) => !organs.has(organ))) {
-      seen.built++;
-      assert.ok(options.some((o) => o.piece === piece && o.action === kind && o.ratio > 1), `turn ${turn}: ${kind}`);
-    }
-  }
-  assert.ok(Object.values(seen).every((count) => count > 0), JSON.stringify(seen));
-});
-
 test('the readout lists the options best first and without those on pieces that are gone', async () => {
   const m = await load();
   const row = m.createRow(m.speciesNamed('stock'), { seed: 1, count: 1 });
@@ -198,31 +162,6 @@ test('a new build time is refused on a living row, which stays as it was', async
   assert.ok(row.plants.every(({ plant }) => plant.species === species));
 });
 
-test('every given number of a species gets a control, and no derived one', async () => {
-  const m = await load();
-  for (const name of NAMES) {
-    const species = m.speciesNamed(name);
-    const controls = m.valueControls(species);
-    const keys = controls.map(({ key }) => key);
-    for (const derived of ['leaf.size', 'leaf.scale', 'leaf.area_factor', 'leaf.grown_s', 'flower.opening_age']) {
-      assert.ok(!keys.includes(derived), derived);
-    }
-    for (const given of ['leaf.income', 'stem.tuft_pieces', 'rules.flower.main.from', 'rules.branch.splay_rad.1']) {
-      assert.ok(keys.includes(given), given);
-    }
-    const wholes = controls.filter(({ step }) => step === 1).map(({ key }) => key);
-    assert.ok(wholes.includes('stem.tuft_pieces') && wholes.includes('rules.branch.above'));
-    assert.ok(!wholes.includes('leaf.cost') && !wholes.includes('mind.choice'));
-    for (const { key, start, min, max } of controls) assert.ok(min <= start && start <= max && min < max, key);
-    const starts = Object.fromEntries(controls.map(({ key, start }) => [key, start]));
-    assert.deepEqual(m.withValues(species, starts), species);
-    const changed = m.withValues(species, { ...starts, 'rules.branch.splay_rad.1': 1.4, 'rules.flower.main.from': 7 });
-    assert.equal(changed.rules.branch.splay_rad[1], 1.4);
-    assert.equal(changed.rules.branch.splay_rad[0], species.rules.branch.splay_rad[0]);
-    assert.equal(changed.rules.flower.main.from, 7);
-  }
-});
-
 test('shade from above takes light and goes away without a trace', async () => {
   const m = await load();
   const row = m.createRow(m.speciesNamed('stock'), { seed: 1, count: 2 });
@@ -233,7 +172,10 @@ test('shade from above takes light and goes away without a trace', async () => {
   m.setShade(row, 4);
   advance(m, row, m.TURN_S);
   assert.ok(light() < open / 2, `${open} -> ${light()}`);
+  const { extinction } = row.plants[1].lab.map;
+  assert.equal(m.readout(row, 1).shadeLight, Math.exp(-4 * extinction));
   m.setShade(row, 0);
+  assert.equal(m.readout(row, 1).shadeLight, 1);
   m.setShade(row, 2);
   m.setShade(row, 0);
 
@@ -306,4 +248,36 @@ test('a point is projected to canvas pixels, x_max at the left, and not from beh
   assert.ok(left[0] < 400 && right[0] > 400);
   assert.deepEqual(m.projectPoint(matrix, [0, 0, 0], [800, 600]), [400, 300]);
   assert.equal(m.projectPoint(m.viewMatrix('oblique', 1, 1, 1), [0, 1e5, 0], [800, 800]), null);
+});
+
+test('every numeric control takes both ends of its range and nothing beyond them', async () => {
+  const m = await load();
+  const params = { plants: 12 };
+  assert.deepEqual(Object.keys(m.PAGE_CONTROLS), ['rain', 'shade', 'speed', 'seed', 'plants', 'picked', 'speed_mps',
+    'direction_deg', 'gust_mps', 'zoom', 'turn_deg', 'elevation_deg', 'pan_x', 'pan_y']);
+  assert.ok(Object.isFrozen(m.PAGE_CONTROLS));
+  assert.equal(m.PAGE_CONTROLS.rain.max, 4 * m.START_RAIN);
+  for (const [key, range] of Object.entries(m.PAGE_CONTROLS)) {
+    const { min, max, step } = range;
+    assert.ok(Object.isFrozen(range) && min < max && step > 0, key);
+    for (const value of [min, max]) m.checkControl(key, value, params);
+    for (const value of [min - step, max + step, NaN, Infinity, -Infinity, String(min), undefined, null]) {
+      assert.throws(() => m.checkControl(key, value, params), (err) =>
+        err.message.startsWith(`set: ${key} is ${value}; give `) && err.message.endsWith(` from ${min} to ${max}`),
+      `${key} takes ${value}`);
+    }
+  }
+});
+
+test('whole controls refuse fractions, others are not held to their step, and picked stays in the row', async () => {
+  const m = await load();
+  for (const key of ['seed', 'plants', 'picked']) {
+    assert.throws(() => m.checkControl(key, 1.5, { plants: 12 }), new RegExp(`${key} is 1.5; give a whole number`));
+  }
+  m.checkControl('zoom', 1.2345, { plants: 1 });
+  m.checkControl('turn_deg', 0.5, { plants: 1 });
+  m.checkControl('picked', 3, { plants: 3 });
+  assert.throws(() => m.checkControl('picked', 4, { plants: 3 }), /picked is 4; give a whole number from 1 to 3$/);
+  assert.throws(() => m.checkControl('rain', -1, { plants: 1 }), /give water per cell and s from 0 to 0\.12$/);
+  assert.throws(() => m.checkControl('shade', 6, { plants: 1 }), /give a leaf area index from 0 to 5$/);
 });

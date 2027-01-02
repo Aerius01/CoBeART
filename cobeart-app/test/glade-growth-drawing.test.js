@@ -130,6 +130,8 @@ test('every part stands where the plant has it, and its light map, grown and hal
             }
             assert.deepEqual([...got.record.subarray(3, 6)],
               [piece.leaf.scale, piece.leaf.azimuth, piece.leaf.angle_offset].map(Math.fround));
+            assert.deepEqual([...got.record.subarray(9, 12)], Array(3).fill(Math.fround(Math.sin(piece.splay))));
+            assert.equal(got.record[19], ROW, `${label}: row of a leaf`);
           }
           if (piece.flower !== null) {
             const got = seen.get(piece.flower);
@@ -141,6 +143,8 @@ test('every part stands where the plant has it, and its light map, grown and hal
             const tip = along(got.base, got.direction, piece.flower.stalk_m);
             assert.ok(distance(tip, centre) < 1e-6, `${label}: flower`);
             if (got.opened === 1) assert.ok(distance(got.end, centre) < 1e-6, `${label}: open flower`);
+            assert.equal(got.record[11], Math.fround(piece.flower.turn), `${label}: turn`);
+            assert.equal(got.record[15], ROW, `${label}: row of a flower`);
           }
           const tube = seen.get(piece);
           if (tube === undefined) {
@@ -151,6 +155,8 @@ test('every part stands where the plant has it, and its light map, grown and hal
           assert.ok(!look.hasSheaths || piece.leaf === null || piece.leaf.health < 1 ||
             drawing.time - lib.TURN_S - piece.leaf.birth < lib.ELONGATION_AGE * buildS, `${label}: bare`);
           assert.ok(distance(tube.base, start) < 1e-6 && distance(tube.end, end) < 1e-6, `${label}: tube`);
+          assert.equal(tube.record[11], Math.fround(look.stemThickness_m), `${label}: thickness`);
+          assert.equal(tube.record[15], ROW, `${label}: row of a stem`);
         }
         const highest = Math.max(...[...seen.values()].map(({ end }) => end?.[2] ?? 0));
         assert.ok(group.top >= highest, `${label}: reaches ${highest}, not ${group.top}`);
@@ -339,22 +345,28 @@ test('Turn.lost names every organ and piece that left, and a drawing changes not
   assert.ok(lost > 50 && deaths > 0, `${lost} lost, ${deaths} dead`);
 });
 
-test('phases and variants are spread evenly over the leaves', async () => {
+test('phases and variants are spread evenly over the leaves, and phases over the flowers', async () => {
   const lib = await load();
   const phases = [0, 0, 0, 0];
+  const flowerPhases = [0, 0, 0, 0];
   const variants = [0, 0, 0, 0];
   for (let seed = 1; seed <= 60; seed++) {
     const drawn = draw(lib, lib.GRASS, seed);
     while (drawn.lab.time < 15) drawn.turn();
-    const { records, leafCount } = write(lib, drawn);
+    const { records, leafCount, flowers, flowerCount } = write(lib, drawn);
     for (let i = 2; i < leafCount; i++) {
       phases[Math.floor(4 * records[i * lib.LEAF_FLOATS + 15])]++;
       variants[records[i * lib.LEAF_FLOATS + 23]]++;
     }
+    // The first records are those that write() leaves for another plant.
+    for (let i = 4; i < flowerCount; i++) {
+      flowerPhases[Math.floor(4 * flowers[i * lib.FLOWER_RECORD_FLOATS + 17])]++;
+    }
   }
-  const sum = phases.reduce((a, b) => a + b);
-  for (const count of [...phases, ...variants]) {
-    assert.ok(Math.abs(count / sum - 0.25) < 0.08, `${phases}, ${variants}`);
+  for (const counts of [phases, variants, flowerPhases]) {
+    const sum = counts.reduce((a, b) => a + b);
+    assert.ok(sum > 100, `${counts}`);
+    for (const count of counts) assert.ok(Math.abs(count / sum - 0.25) < 0.08, `${counts}`);
   }
 });
 
@@ -398,6 +410,14 @@ test('every new species has a look with an existing leaf bake and the blade widt
   assert.deepEqual([grass.radius, lib.GRASS.flower.radius_m], [0.031, 0.004]);
   assert.equal(stock.radius, lib.STOCK.flower.radius_m);
   assert.equal(lib.growthShape(lib.changeSpecies(lib.STOCK, { flower: { radius_m: 0.02 } })).radius, 0.02);
+  // Ages count in `build_s`.
+  for (const species of lib.DRAWN) {
+    const { openingAge, wiltAge, flowerFadeAge } = lib.growthShape(species);
+    const { build_s: buildS, wilt_water_s: wiltS } = species.pace;
+    near(openingAge, species.flower.open_s / buildS, `${species.name}: opening`);
+    near(wiltAge, wiltS / buildS, `${species.name}: wilting`);
+    near(flowerFadeAge, lib.FADE_S / buildS, `${species.name}: fading`);
+  }
   // The stalks of the grass stay green to the top and ripen with their heads, those of the stock turn brownish.
   const { low, high, stalksRipen } = grass.stemColours;
   assert.deepEqual([high, stalksRipen], [low, true]);

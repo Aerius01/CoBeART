@@ -6,7 +6,8 @@ const { assertSameNumbers } = require('./helpers/same-numbers');
 
 const GLADE = '../public/worlds/glade';
 const load = async () => Object.assign({}, ...await Promise.all(
-  ['dev/growth-row', 'dev/growth-world', 'dev/plant-view', 'growth/species', 'growth/tree', 'engine/light']
+  ['dev/growth-row', 'dev/growth-world', 'dev/plant-view', 'growth/species', 'growth/tree', 'engine/light',
+    'render/organ/leaf-layout', 'render/organ/part-layout']
     .map((file) => import(`${GLADE}/${file}.mjs`))));
 
 const NAMES = ['grass', 'grass tuft', 'stock'];
@@ -66,6 +67,34 @@ test('the records are those of the last turn, and a row that takes over a group 
   assert.ok(next.group === row.group, 'the group is taken over');
   assert.ok(next.group.version > version);
   assert.equal(next.group.leafCount, 0);
+});
+
+test('a pose is a turn behind the lab plus the rest, and every record names the row of its plant', async () => {
+  const m = await load();
+  const species = m.speciesNamed('stock');
+  const row = m.createRow(species, { seed: 1, count: 3 });
+  const turns = 120;
+  m.advanceRow(row, (turns + 1 / 3) * m.TURN_S, { autoRestart: false });
+  const table = new Float32Array(3 * m.PLANT_FLOATS);
+  m.poseRow(row, table);
+  // The last turn began one turn before the lab's time and the moment shown is a third of a turn after that.
+  const clock = (m.TURN_S / 3 - m.TURN_S) / species.pace.build_s;
+  for (let i = 0; i < 3; i++) {
+    const [shownClock, alpha] = table.subarray(i * m.PLANT_FLOATS + m.PLANT_CLOCK);
+    assert.ok(Math.abs(alpha - 1 / 3) < 1e-5, `place ${i}: turn fraction ${alpha}`);
+    assert.ok(Math.abs(shownClock - clock) < 1e-5, `place ${i}: clock ${shownClock}, not ${clock}`);
+    assert.equal(table[i * m.PLANT_FLOATS + m.PLANT_TINT], Math.fround(m.plantTint(1 + i)), `place ${i}: tint`);
+  }
+  const { records, leafCount, stems, stemCount, flowers, flowerCount } = row.group;
+  const rowsOf = (values, count, floats, slot) => Array.from({ length: count }, (_, i) => values[i * floats + slot]);
+  const leafRows = rowsOf(records, leafCount, m.LEAF_FLOATS, 19);
+  for (const rows of [leafRows, rowsOf(stems, stemCount, m.STEM_RECORD_FLOATS, 15),
+    rowsOf(flowers, flowerCount, m.FLOWER_RECORD_FLOATS, 15)]) {
+    assert.deepEqual([...new Set(rows)].sort(), [0, 1, 2]);
+  }
+  for (let i = 0; i < 3; i++) {
+    assert.equal(leafRows.filter((each) => each === i).length, leavesOf(m, row, i), `place ${i}: leaves`);
+  }
 });
 
 test('a turn says what its decision weighed, and null where it made none', async () => {
@@ -219,29 +248,32 @@ test('shade from above takes light and goes away without a trace', async () => {
 
 test('a dead plant wilts and fades until it is gone, and then another takes its place if asked to', async () => {
   const m = await load();
-  const row = m.createRow(m.speciesNamed('grass'), { seed: 1, count: 1 });
+  const row = m.createRow(m.speciesNamed('grass'), { seed: 1, count: 2 });
   advance(m, row, 20);
-  // With a leaf out of reach it is dead as soon as the last one withers, while its stems still stand.
+  const places = () => row.plants.map((_, i) => m.readout(row, i));
+  // With a leaf out of reach a plant is dead as soon as the last one withers, while its stems still stand.
   m.setSpecies(row, m.withValues(row.species, { 'leaf.cost': 100 }));
   m.setDrought(row, true);
   const until = (status, autoRestart) => {
-    for (let i = 0; i < 2000 && m.readout(row, 0).status !== status; i++) advance(m, row, m.TURN_S, autoRestart);
-    assert.equal(m.readout(row, 0).status, status);
+    const isThere = () => places().every((place) => place.status === status);
+    for (let i = 0; i < 2000 && !isThere(); i++) advance(m, row, m.TURN_S, autoRestart);
+    assert.ok(isThere(), `not every plant is ${status}`);
   };
   until('dead', false);
-  assert.equal(row.plantDeaths, 1);
+  assert.equal(row.plantDeaths, 2);
   assert.ok(row.group.stemCount + row.group.leafCount > 0, 'still to be seen');
   assert.deepEqual(m.readout(row, 0).options, []);
   until('gone', false);
   assert.equal(row.group.stemCount + row.group.leafCount + row.group.flowerCount, 0);
-  assert.equal(m.heightOf(row.plants[0]), 0);
+  assert.deepEqual(row.plants.map(m.heightOf), [0, 0]);
   advance(m, row, 5);
-  assert.equal(m.readout(row, 0).status, 'gone', 'without auto restart the place stays empty');
+  assert.deepEqual(places().map((place) => place.status), ['gone', 'gone'], 'without auto restart they stay empty');
   m.setDrought(row, false);
   m.setSpecies(row, m.speciesNamed('grass'));
   advance(m, row, m.TURN_S, true);
-  const { status, seed, age } = m.readout(row, 0);
-  assert.deepEqual({ status, seed, age }, { status: 'alive', seed: 2, age: 0 });
+  // The first plants had the seeds 1 and 2.
+  assert.deepEqual(places().map(({ status, seed, age }) => ({ status, seed, age })),
+    [{ status: 'alive', seed: 3, age: 0 }, { status: 'alive', seed: 4, age: 0 }]);
   advance(m, row, 10, true);
   assert.ok(leavesOf(m, row) > 0);
 });

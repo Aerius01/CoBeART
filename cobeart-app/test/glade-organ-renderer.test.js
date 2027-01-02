@@ -114,14 +114,21 @@ test('all organs of a plant bend up to the height of its species, and a draw wit
     /bendHeight is undefined.*SPECIES_LOOK/);
 });
 
-test('stem pieces and stalks get the colours of their shape, and only stalks ripen', async () => {
-  const { drawAll, groupOf } = await createRecorded([]);
+test('stem pieces and stalks get the colours of their shape, only stalks ripen, and leaves their width', async () => {
+  const { draw, drawAll, groupOf } = await createRecorded([]);
   const { BROWNING_STEMS } = await import('../public/worlds/glade/render/organ/part-layout.mjs');
   const valuesOf = (calls, name, uniform) => callsOf(calls, name).filter(([u]) => u === uniform)
     .map(([, value]) => value);
+  const leafWidths = (calls) => valuesOf(calls, 'uniform1f', 'u_bladeWidth');
+  // The shapes of the old engine draw the blades as they are baked.
+  assert.deepEqual(leafWidths(draw('stock', [groupOf(2, 2, 0, 0, 1)])), [1]);
+  assert.deepEqual(leafWidths(drawAll({ stock: [groupOf(2, 2, 0, 0, 1)] }, { bladeWidth: 0.5 })), [0.5]);
   const own = { low: [0.1, 0.2, 0.3], high: [0.4, 0.5, 0.6], darkens_m: [0.01, 0.02], stalksRipen: true };
-  for (const [change, colours] of [[{}, BROWNING_STEMS], [{ stemColours: own }, own]]) {
+  const changes = [[{}, BROWNING_STEMS, 120], [{ stemColours: own, colourAge: 7 }, own, 7]];
+  for (const [change, colours, colourAge] of changes) {
     const calls = drawAll({ stock: [groupOf(0, 0, 1, 1, 1)] }, change);
+    // The flowers, then their stalks.
+    assert.deepEqual(valuesOf(calls, 'uniform1f', 'u_colourAge'), [colourAge, colourAge]);
     assert.deepEqual(valuesOf(calls, 'uniform3fv', 'u_lowColour'), [colours.low, colours.low]);
     assert.deepEqual(valuesOf(calls, 'uniform3fv', 'u_highColour'), [colours.high, colours.high]);
     assert.deepEqual(valuesOf(calls, 'uniform2fv', 'u_darkens'), [colours.darkens_m, colours.darkens_m]);

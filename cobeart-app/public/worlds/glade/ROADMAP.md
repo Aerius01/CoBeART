@@ -4,7 +4,7 @@ Load the `orchestrate` skill before any implementation work. The user names the 
 
 **Roadmap ID:** `GR`. Scope: one new growth engine for all species of Glade. A plant is a network of stem pieces with leaves and flowers, limited by water pressure, and decides by the value of its options. It replaces the engine of `GE`, `GM` and `GF`. Decisions are numbered `GR1`, `GR2` and so on.
 
-**Status (2027-01-01):** Phase 1 is done and merged to `main`; Phase 2 is being built on `gr-2-look` since 2027-01-02.
+**Status (2027-01-02):** Phases 1 and 2 are done and merged to `main`. Next: Phase 3, the meadow, from the head of `main`, beginning with its grill.
 
 **How detailed this is:** each phase has its own grill. Phase 1 has packages worked out as a proposal; the later ones have only their goal, rough packages, what must hold and the questions known so far. Files, interfaces and checks of a package are settled in its phase.
 
@@ -387,8 +387,11 @@ A trial (GR9). It stays only if the user sees a gain.
 - **Fixers:** thirst rule, my choice Opus, script Opus (substance 0.01, reach 0.81): right at the first try. Prices and spare water, both Opus (0.64, 0.94): right. Bare plants and stems, both Opus (0.03, 0.90): right. Poor ground, both Opus (0.01, 0.92): right, with a new ring loop, reported by itself; that one mine Sonnet, script Opus (0.01, 0.83), Sonnet used: right. Water price of dried ground, mine Sonnet, script Opus (0.01, 0.87), Sonnet used: right. Structure, both Opus (0.47, 0.98): right. Rings, mine Sonnet, script Opus (0.00, 0.78), Sonnet used: right.
 - **New against the prototype:** bare pieces get what water the organs leave in a shortage; the supply counts organs only and what the roots use, 1 to 2% above the prototype's.
 
-### Phase 2 (in progress, base `07653af`)
+### Phase 2 (2027-01-02, `01ca120` to `0ea691e`, 727 tests)
 
+- **Wave 1:** 2.1 `c1d60f3`, 2.2 `20bac60`. **Wave 2:** 2.3 `42550e8`, with `Turn.options` in `fc5609d`. **Wave 3:** 2.4 `de2179b`, `21a6321`. Decisions of the grill: GR33 to GR44.
+- **The user's verdict (2027-01-02):** the plants on the page look good; merged as they are.
+- **At the merge:** `npm test` 727 pass, fitness 0 violations, its own tests 16 pass, 39 checks of the page in Chromium pass. Package pytest 243 and organ bake pytest 50 pass at `5cecf45`, no Python changed since.
 - **Gate A, correctness:** round 1 found three small faults of the plant page, fixed in `4ba5687`. Round 2 was cut off when a test took 24 GB (fixed in `aebc39b`), was run again and found no defect. Its three findings were gaps in the tests, closed in `474cc0c`: 16 breaks on purpose each fail a test now. Not covered: how the seed heads keep thin parts visible from far (`v_cover`), which only the GPU works out.
 - **Gate B, structure:** sound, no defect. Done: the species sliders moved to `growth/species-values.mjs`, the ranges of the page's controls stand once and bind `set()` too (`812917f`); the leaf bake is described by its area factor, the least drawn width stands once (`3a5c315`). 24 pictures of the page equal the base to the pixel. Left out: a module for the page's readout text.
 - **GR41 in other words:** blades are drawn with the area that the engine counts. By that measure the stock's leaf is 13.95 mm wide; across its widest place it shows about 11 mm.
@@ -396,5 +399,7 @@ A trial (GR9). It stays only if the user sees a gain.
 - **Gate D, final check:** no defect. Fixed: `set()` and `restart()` of the page check every control, and one test no longer compares whole plants with `deepEqual`. Fixer: Sonnet, without asking the script; right.
 - **Fixers of gate B:** mine Sonnet for both, script Opus for both (substance 0.02 and 0.03, reach 0.98 and 0.96), Sonnet used: right.
 - **Fixers:** the memory fix and the test gaps went to Sonnet (the script said `opus` for reach and `judge`); both were right the first time.
+
+**Base of Phase 3:** the commit on `main` that adds this line; its code is that of `0ea691e`.
 
 One subsection per phase: commit ids, test results, decisions, lessons, and the next phase's base commit.

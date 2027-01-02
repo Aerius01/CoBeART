@@ -22,6 +22,8 @@
   canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   #mark { position: absolute; transform: translateX(-50%); color: #fc6; pointer-events: none; white-space: nowrap; }
   #controls { overflow: auto; background: #111; }
+  #halted { position: absolute; inset: 0 0 auto; max-height: 50%; overflow: auto; margin: 0; padding: 1em;
+    color: #f66; background: #000; white-space: pre-wrap; }
   #error { position: fixed; inset: 0; color: #f66; padding: 1em; white-space: pre-wrap; background: #000; }
 </style>
 </head>
@@ -30,6 +32,8 @@
   <div id="gone" hidden><pre id="goneText"></pre><button id="goneRestart" type="button">restart</button></div>
   <pre id="rejected" hidden></pre>
   <pre id="readout"></pre>
+  <p class="note">A changed leaf.width_m, leaf.length_m, flower.radius_m (stock), flower.open_s or pace.wilt_water_s
+    shows at once on all parts, lengths and angles only on parts built later, and pace.build_s starts the row anew.</p>
   <p class="note">Options that the last decision weighed, best net first: worth of the whole plan less what was left
     to pay. Cost, left and paid in full-size leaves; paid is what lies towards it now. Only those above 0 pay.</p>
   <div class="box">
@@ -47,7 +51,7 @@
     </table>
   </div>
 </div>
-<div id="stage"><canvas id="view"></canvas><div id="mark" hidden></div></div>
+<div id="stage"><canvas id="view"></canvas><div id="mark" hidden></div><pre id="halted" hidden></pre></div>
 <div id="controls"></div>
 <div id="error" hidden></div>
 <script type="module">
@@ -95,10 +99,13 @@ const CLEAR_COLOR = [0.03, 0.035, 0.025, 1];
 /** Model metres of the plants to arena mm. */
 const MM_PER_M = 1000;
 
-/** @param {unknown} err */
-function showError(err) {
+/**
+ * @param {unknown} err
+ * @param {'error' | 'halted'} [id] of the box: `error` covers the page, for one that did not load
+ */
+function showError(err, id = 'error') {
   console.error(err);
-  const box = /** @type {HTMLElement} */ (document.getElementById('error'));
+  const box = byId(id);
   box.hidden = false;
   box.textContent = String(/** @type {Error} */ (err)?.stack ?? err);
 }
@@ -145,16 +152,22 @@ async function start() {
   let field = windField(1);
   let table = createPlantTable(1, maxSize);
   let windTime = 0;
+  /** The error that stopped the page's growth and drawing, until a restart. @type {unknown} */
+  let failure = null;
+  const halt = (err) => {
+    failure = err;
+    showError(err, 'halted');
+  };
 
   const restart = (seed = params.seed) => {
     params.seed = seed;
-    const species = row?.species.name === params.species ? row.species
-      : withValues(speciesNamed(params.species), active);
-    row = createRow(species, {
+    row = createRow(withValues(speciesNamed(params.species), active), {
       seed, count: params.plants, rain: params.rain, isDry: params.drought, shade: params.shade, group: row?.group,
     });
     field = windField(params.plants);
     table = createPlantTable(params.plants, maxSize);
+    failure = null;
+    byId('halted').hidden = true;
   };
 
   const stepWind = (dt) => {
@@ -246,11 +259,16 @@ async function start() {
     byId('rejected').textContent = message;
     byId('rejected').hidden = !message;
   };
-  /** Makes the species of the current values the living one, or keeps the last accepted one and shows why. */
+  /**
+   * Makes the species of the current values the living one, or keeps the last accepted one and shows why. A new
+   * `pace.build_s` starts the row anew.
+   */
   const apply = () => {
     try {
-      setSpecies(row, withValues(speciesNamed(params.species), values));
+      const species = withValues(speciesNamed(params.species), values);
       active = { ...values };
+      if (species.pace.build_s === row.species.pace.build_s) setSpecies(row, species);
+      else restart();
       showRejection('');
     } catch (err) {
       if (err.name !== 'SpeciesError') throw err;
@@ -412,12 +430,18 @@ async function start() {
   window.__plantPage = {
     /** @param {number} seconds of plant time; the wind runs as long */
     advance(seconds) {
-      for (let left = seconds; left > 1e-9; left -= TICK_S) {
-        const dt = Math.min(TICK_S, left);
-        growBy(dt);
-        stepWind(dt);
+      if (failure !== null) throw failure;
+      try {
+        for (let left = seconds; left > 1e-9; left -= TICK_S) {
+          const dt = Math.min(TICK_S, left);
+          growBy(dt);
+          stepWind(dt);
+        }
+        draw();
+      } catch (err) {
+        halt(err);
+        throw err;
       }
-      draw();
     },
     setRain: (x) => set('rain', x),
     setDrought: (isDry) => set('drought', isDry),
@@ -477,6 +501,7 @@ async function start() {
   const frame = (now) => {
     const real = Math.min(MAX_FRAME_S, Math.max(0, (now - last) / 1000));
     last = now;
+    if (failure !== null) return;
     if (params.speed > 0) growBy(real * params.speed);
     stepWind(real);
     render();
@@ -484,14 +509,14 @@ async function start() {
       lastReadout = now;
       showReadout();
     }
-    requestAnimationFrame(guarded);
   };
   const guarded = (now) => {
     try {
       frame(now);
     } catch (err) {
-      showError(err);
+      halt(err);
     }
+    requestAnimationFrame(guarded);
   };
   requestAnimationFrame(guarded);
 }

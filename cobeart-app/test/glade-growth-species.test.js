@@ -103,6 +103,8 @@ test('whole numbers and cross rules', async () => {
   refuses(growth, withValue(raw, ['rules', 'leaf', 'main'], { from: 5, to: 4 }), ': rules.leaf.main.from is 5;');
   refuses(growth, withValue(raw, ['rules', 'branch', 'splay_rad'], [1, 0.5]), ': rules.branch.splay_rad.0 is 1;');
   refuses(growth, withValue(raw, ['rules', 'branch', 'splay_rad'], [1]), ': rules.branch.splay_rad is [1];');
+  // The renderer divides by the age at which a flower is open.
+  refuses(growth, withValue(raw, ['flower', 'open_s'], 0), ': flower.open_s is 0;', 'above 0');
 });
 
 const isDeepFrozen = (value) =>

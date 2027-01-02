@@ -155,6 +155,19 @@ test('a changed value reaches the living plants and a refused one leaves them al
   assert.throws(() => m.setSpecies(row, m.speciesNamed('stock')), /create a new row/);
 });
 
+test('a new build time is refused on a living row, which stays as it was', async () => {
+  const m = await load();
+  const species = m.speciesNamed('stock');
+  const row = m.createRow(species, { seed: 1, count: 2 });
+  advance(m, row, 20);
+  const { shape } = row;
+  const slower = m.withValues(species, { 'pace.build_s': 2 * species.pace.build_s });
+  assert.throws(() => m.setSpecies(row, slower), /pace\.build_s is 0\.66.*0\.33; create a new row/);
+  assert.equal(row.species, species);
+  assert.equal(row.shape, shape);
+  assert.ok(row.plants.every(({ plant }) => plant.species === species));
+});
+
 test('every given number of a species gets a control, and no derived one', async () => {
   const m = await load();
   for (const name of NAMES) {

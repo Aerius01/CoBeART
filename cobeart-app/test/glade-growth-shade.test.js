@@ -381,10 +381,10 @@ test('wrong calls say what to do', async () => {
   assert.throws(() => lib.growShade(plant, nowhere), /placeBlade: point 0 is at \(NaN/);
 });
 
-test('a flower that opens at once is full grown from birth', async () => {
+test('a flower that has had its time to open is full grown', async () => {
   const lib = await load();
-  const species = lib.changeSpecies(lib.STOCK, { flower: { open_s: 0 } });
-  const around = createAround(lib, { place: placeAt(0, 0), time: 0 });
+  const species = lib.changeSpecies(lib.STOCK, { flower: { open_s: 1e-9 } });
+  const around = createAround(lib, { place: placeAt(0, 0), time: 1 });
   const plant = plantOf(lib, straightStem(lib, species, 2, { flowers: [2] }), around);
   lib.readLight(plant, around);
   assert.equal(plant.shade.growing.size, 0);

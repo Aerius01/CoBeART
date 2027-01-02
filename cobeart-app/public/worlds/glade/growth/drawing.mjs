@@ -171,7 +171,8 @@ export function writePoseClock(drawing, time, out, o) {
 
 /**
  * Whether the sheath of its leaf hides a piece over the whole turn: it has its full length then, and shrinks as soon
- * as the leaf loses health. So the piece comes and goes while it cannot be seen.
+ * as the leaf loses health. So the piece comes and goes while it is hidden, but for a few pixels that can show at the
+ * joints.
  */
 function isCovered({ parts, time, dt, build_s: p }, { leaf }, { hasSheaths }) {
   if (!hasSheaths || leaf === null) return false;

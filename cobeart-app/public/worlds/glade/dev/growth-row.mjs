@@ -137,14 +137,21 @@ export function setShade(row, index) {
 }
 
 /**
- * Makes `species` that of the living plants and of those sown later. Dead plants keep theirs. What the plants have
- * built keeps its shape.
+ * Makes `species` that of the living plants and of those sown later. Dead plants keep theirs. The leaves that the
+ * plants have keep their length and angle, but what growthShape takes from a species is drawn anew at once on all
+ * parts, also of dead plants that still fade: the width of blades, the radius of the stock's flowers, and how fast
+ * flowers open and wilt. The light map keeps what was entered.
  * @param {Row} row changed in place
- * @param {Readonly<Species>} species with the name of the row's: another species takes a new row
+ * @param {Readonly<Species>} species with the name and `pace.build_s` of the row's: others take a new row
  */
 export function setSpecies(row, species) {
   if (species.name !== row.species.name) {
     throw new Error(`setSpecies: the row grows ${row.species.name}, not ${species.name}; create a new row for it`);
+  }
+  // Drawn ages count in `build_s` while births are in seconds, so grown parts would turn young or old.
+  if (species.pace.build_s !== row.species.pace.build_s) {
+    throw new Error(`setSpecies: pace.build_s is ${species.pace.build_s}, but the plants of the row were built with ` +
+      `${row.species.pace.build_s}; create a new row for it`);
   }
   row.species = species;
   row.shape = growthShape(species);

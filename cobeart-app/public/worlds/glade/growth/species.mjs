@@ -122,7 +122,7 @@ const checkSpecies = object({
   }),
   flower: object({
     cost: above0(100), upkeep: from0(100), water: above0(1), radius_m: above0(0.1), stalk_m: from0(0.5),
-    stalk_splay_rad: from0(Math.PI / 2), worth: from0(100), seed_rate: from0(100), open_s: from0(1000),
+    stalk_splay_rad: from0(Math.PI / 2), worth: from0(100), seed_rate: from0(100), open_s: above0(1000),
   }),
   root: object({
     conductance: above0(100), reach_m: above0(10), cost: above0(1000), cost_power: from0(10), upkeep: from0(100),

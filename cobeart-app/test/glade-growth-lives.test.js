@@ -45,9 +45,9 @@ test('nine of ten lone plants bloom, and none before its third leaf', async () =
   }
 });
 
-// Each option is judged alone. Two grasses build two or three leaves in one turn that are too much together, and each
-// loses its worst leaf for that. One tuft builds eight organs in three turns for the same reason, and loses two leaves.
-const MOST_WITHERED = { grass: 2, 'grass tuft': 2, stock: 1 };
+// Each option is judged alone, so what is built soon after one another can be too much together. Of the lives below,
+// one grass loses one leaf and one tuft two leaves at once; no stock loses any.
+const MOST_WITHERED = { grass: 1, 'grass tuft': 2, stock: 0 };
 test('in wet ground hardly any organ withers', async () => {
   const lib = await loadGrowth();
   for (const species of kindsIn(lib)) {

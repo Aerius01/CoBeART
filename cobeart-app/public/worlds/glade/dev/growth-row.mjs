@@ -173,7 +173,7 @@ function turnPlant(row, entry) {
 }
 
 /** @param {Row} row @param {RowPlant} entry @returns {number} s in the plant's own time at which it is shown now */
-export const momentOf = (row, { lab }) => Math.max(0, lab.time - TURN_S + row.rest);
+const momentOf = (row, { lab }) => Math.max(0, lab.time - TURN_S + row.rest);
 
 function writeRowRecords(row) {
   const { group } = row;

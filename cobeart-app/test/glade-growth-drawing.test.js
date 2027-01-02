@@ -45,6 +45,9 @@ function write(lib, { drawing, look }) {
   return { ...group, top };
 }
 
+/** The counts of a group, in the order of RECORD_KINDS. */
+const countsOf = (lib, group) => Object.values(lib.RECORD_KINDS).map(({ count }) => group[count]);
+
 /** What the records in `group` say at `time`, by the part of the plant they belong to. */
 function readAt(lib, { drawing, shape, plant }, group, time) {
   const poseClock = new Float32Array(3);
@@ -376,14 +379,29 @@ test('wrong calls say what to do', async () => {
   const { drawing, plant, look, lab } = drawn;
   const clock = new Float32Array([9, 9, 9]);
   lib.writePoseClock(drawing, 0, clock, 0);
-  assert.deepEqual([[...clock], lib.recordCounts(drawing, look)], [[0, 0, 0], { leaves: 0, stems: 0, flowers: 0 }]);
+  const unturned = lib.createGroup();
+  const top = lib.writeRecords(drawing, look, 0, unturned);
+  assert.deepEqual([[...clock], countsOf(lib, unturned), top], [[0, 0, 0], [0, 0, 0, 0], 0]);
   drawn.turn();
   drawn.turn();
   const well = { lost: [], hasDied: false };
   assert.throws(() => lib.noteTurn(drawing, plant, well, lab.time + 1, lib.TURN_S), /does not follow the last one/);
   assert.throws(() => lib.noteTurn(drawing, plant, well, lab.time, 0), /dt is 0/);
   assert.throws(() => lib.writePoseClock(drawing, drawing.time - 1, clock, 0), /before the last turn/);
-  assert.throws(() => lib.writeRecords(drawing, look, 0, lib.createGroup()), /lifts does not fit 0 floats.*4 floats/);
+  const cramped = lib.createGroup();
+  assert.throws(() => lib.writeRecords(drawing, look, 0, cramped),
+    /lifts does not fit 0 floats.*parts\.size records of that kind, 4 floats/);
+  assert.deepEqual(countsOf(lib, cramped), [0, 0, 0, 0]);
+  const filled = { ...lib.createGroup(), leafCount: 2, liftCount: 2, stemCount: 1, flowerCount: 4 };
+  for (const key of Object.keys(lib.RECORD_KINDS)) lib.reserveRecords(filled, key, drawing.parts.size);
+  lib.writeRecords(drawing, look, 0, filled);
+  const parts = [...drawing.parts.keys()];
+  const leaves = parts.filter(({ kind }) => kind === 'leaf').length;
+  const flowers = parts.filter(({ kind }) => kind === 'flower').length;
+  const stems = parts.length - leaves - flowers;
+  assert.ok(leaves > 0 && stems > 0, `${leaves} leaves, ${stems} stems`);
+  // A stock has no sheaths, so every piece is drawn.
+  assert.deepEqual(countsOf(lib, filled), [2 + leaves, 2 + leaves, 1 + stems, 4 + flowers]);
   lib.noteTurn(drawing, plant, { lost: plant.pieces.slice(1), hasDied: true }, lab.time, lib.TURN_S);
   assert.throws(() => lib.noteTurn(drawing, plant, well, lab.time + lib.TURN_S, lib.TURN_S), /has died/);
   // A living plant whose turn is late stands still.

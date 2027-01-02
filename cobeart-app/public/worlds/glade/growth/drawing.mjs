@@ -5,8 +5,9 @@
 //
 // How to use it:
 // 1. createDrawing() with the plant, and noteTurn after every turn that it takes, up to the one in which it dies;
-// 2. after each turn, and only then, write its records: recordCounts for the room they need, then writeRecords
-//    (appendDrawing of render/organ/part-groups.mjs does both). They hold until its next turn, or for good if it died;
+// 2. after each turn, and only then, write its records with writeRecords, which needs room for parts.size records of
+//    each kind (appendDrawing of render/organ/part-groups.mjs makes it and writes). They hold until its next turn, or
+//    for good if it died;
 // 3. on every frame writePoseClock, which moves the plant along them;
 // 4. forget the plant once isGone.
 //
@@ -59,7 +60,7 @@ const PHASE_STEPS = 2 ** 16;
  */
 
 /**
- * Where the records go: a PartGroup of render/organ/part-layout.mjs, or the like.
+ * Where the records go, and how many of each kind are there: a PartGroup of render/organ/part-layout.mjs, or the like.
  * @typedef {object} RecordArrays
  * @property {Float32Array} records of leaves
  * @property {number} leafCount
@@ -123,9 +124,9 @@ export function noteTurn(drawing, plant, { lost, hasDied }, time, dt) {
   Object.assign(drawing, { time, dt, build_s: plant.species.pace.build_s, isDead: hasDied });
   for (const part of lost) noteLoss(conditionOf(drawing, part), part.health, began, time);
   if (hasDied) return;
-  for (const part of [...plant.pieces.slice(1), ...organsOf(plant)]) {
-    conditionOf(drawing, part).after = part.health;
-  }
+  const { pieces } = plant;
+  for (let i = 1; i < pieces.length; i++) conditionOf(drawing, pieces[i]).after = pieces[i].health;
+  for (const organ of organsOf(plant)) conditionOf(drawing, organ).after = organ.health;
 }
 
 /** Seconds from the start of the last turn to the moment shown at `time`. Only a dead plant goes on past its end. */
@@ -178,30 +179,6 @@ function isCovered({ parts, time, dt, build_s: p }, { leaf }, { hasSheaths }) {
   if (!hasSheaths || leaf === null) return false;
   const { before, after, fadeStart } = parts.get(leaf) ?? { fadeStart: 0 };
   return fadeStart === Infinity && before === 1 && after === 1 && (time - dt - leaf.birth) / p >= ELONGATION_AGE;
-}
-
-/** The parts to be drawn, by the kind of their record. */
-function sorted(drawing, look) {
-  /** @type {{leaves: Organ[], flowers: Organ[], stems: Piece[]}} */
-  const kinds = { leaves: [], flowers: [], stems: [] };
-  for (const part of drawing.parts.keys()) {
-    if (!isOrgan(part)) {
-      if (!isCovered(drawing, part, look)) kinds.stems.push(part);
-    } else if (part.kind === 'leaf') kinds.leaves.push(part);
-    else kinds.flowers.push(part);
-  }
-  return kinds;
-}
-
-/**
- * @param {Drawing} drawing
- * @param {DrawnLook} look
- * @returns {{leaves: number, stems: number, flowers: number}} how many records writeRecords writes; as many lifts as
- *   leaves
- */
-export function recordCounts(drawing, look) {
-  const { leaves, stems, flowers } = sorted(drawing, look);
-  return { leaves: leaves.length, stems: stems.length, flowers: flowers.length };
 }
 
 /**
@@ -322,27 +299,36 @@ function writeFlower(drawing, flower, { flowerRadius_m: radius }, row, out, inde
 function checkRoom(out, floats, index, count, name) {
   if ((index + count) * floats > out.length) {
     throw new Error(`writeRecords: record ${index + count - 1} of the ${name} does not fit ${out.length} floats; ` +
-      `make room for recordCounts, ${floats} floats each`);
+      `make room for parts.size records of that kind, ${floats} floats each`);
   }
 }
 
 /**
- * Writes the records of all parts of a plant, also those it has lost that still wilt or fade.
+ * Writes the records of all parts of a plant, also those it has lost that still wilt or fade, in the order in which the
+ * drawing came to know them. A piece under a sheath gets none.
  * @param {Drawing} drawing
  * @param {DrawnLook} look
  * @param {number} row the plant's row in the plant table
- * @param {RecordArrays} out its arrays are written from the counts on; the counts stay. A lift goes with every leaf
+ * @param {RecordArrays} out changed in place: its arrays are written from the counts on, and the counts move past what
+ *   is written. A lift goes with every leaf
  * @returns {number} how high above the ground the plant can reach, m; 0 if nothing is to be drawn
  */
 export function writeRecords(drawing, look, row, out) {
-  const { leaves, stems, flowers } = sorted(drawing, look);
-  checkRoom(out.records, LEAF_FLOATS, out.leafCount, leaves.length, 'leaves');
-  checkRoom(out.lifts, LIFT_FLOATS, out.liftCount, leaves.length, 'lifts');
-  checkRoom(out.stems, STEP_STEM_FLOATS, out.stemCount, stems.length, 'stems');
-  checkRoom(out.flowers, STEP_FLOWER_FLOATS, out.flowerCount, flowers.length, 'flowers');
-  return Math.max(0,
-    ...leaves.map((leaf, i) =>
-      writeLeaf(drawing, leaf, look, row, out.records, out.leafCount + i, out.lifts, out.liftCount + i)),
-    ...stems.map((piece, i) => writeStem(drawing, piece, look, row, out.stems, out.stemCount + i)),
-    ...flowers.map((flower, i) => writeFlower(drawing, flower, look, row, out.flowers, out.flowerCount + i)));
+  const { size } = drawing.parts;
+  checkRoom(out.records, LEAF_FLOATS, out.leafCount, size, 'leaves');
+  checkRoom(out.lifts, LIFT_FLOATS, out.liftCount, size, 'lifts');
+  checkRoom(out.stems, STEP_STEM_FLOATS, out.stemCount, size, 'stems');
+  checkRoom(out.flowers, STEP_FLOWER_FLOATS, out.flowerCount, size, 'flowers');
+  let top = 0;
+  for (const part of drawing.parts.keys()) {
+    if (!isOrgan(part)) {
+      if (!isCovered(drawing, part, look)) {
+        top = Math.max(top, writeStem(drawing, part, look, row, out.stems, out.stemCount++));
+      }
+    } else if (part.kind === 'leaf') {
+      top = Math.max(top,
+        writeLeaf(drawing, part, look, row, out.records, out.leafCount++, out.lifts, out.liftCount++));
+    } else top = Math.max(top, writeFlower(drawing, part, look, row, out.flowers, out.flowerCount++));
+  }
+  return top;
 }

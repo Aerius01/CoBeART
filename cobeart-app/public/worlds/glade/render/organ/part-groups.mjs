@@ -5,7 +5,7 @@ import { leafCount } from '../../engine/plant.mjs';
 import { poseLeaves } from '../../engine/pose.mjs';
 import { poseStepParts } from '../../engine/pose-parts.mjs';
 import { drawsFlowers } from '../../engine/species.mjs';
-import { recordCounts, writeRecords } from '../../growth/drawing.mjs';
+import { writeRecords } from '../../growth/drawing.mjs';
 import { LEAF_BIRTHS, LEAF_FLOATS } from './leaf-layout.mjs';
 import {
   FLOWER_RECORD_FLOATS, LIFT_BIRTHS, LIFT_FLOATS, PART_BIRTHS, STEM_RECORD_FLOATS,
@@ -58,7 +58,8 @@ export const hasRecords = (groups) =>
   groups.some(({ leafCount: leaves, stemCount, flowerCount }) => leaves + stemCount + flowerCount > 0);
 
 /**
- * Makes room in `group` for `count` more records of the kind `key`, by doubling.
+ * Makes room in `group` for `count` more records of the kind `key`, by doubling. It does not count them, so `count` may
+ * be more than are written.
  * @param {PartGroup} group changed in place
  * @param {RecordKey} key
  * @param {number} count
@@ -116,7 +117,7 @@ export function appendRecords(group, plant, species, row) {
 }
 
 /**
- * Appends all records of a plant of the new growth engine.
+ * Appends all records of a plant of the new growth engine, after making room for as many of each kind as it has parts.
  * @param {PartGroup} group changed in place
  * @param {import('../../growth/drawing.mjs').Drawing} drawing of the plant
  * @param {import('../../growth/drawing.mjs').DrawnLook} look growthLook of its species
@@ -124,15 +125,8 @@ export function appendRecords(group, plant, species, row) {
  * @returns {number} how high above its base the plant can reach, model metres; 0 if nothing is to be drawn
  */
 export function appendDrawing(group, drawing, look, row) {
-  const { leaves, stems, flowers } = recordCounts(drawing, look);
-  reserveRecords(group, 'records', leaves);
-  reserveRecords(group, 'lifts', leaves);
-  reserveRecords(group, 'stems', stems);
-  reserveRecords(group, 'flowers', flowers);
-  const top = writeRecords(drawing, look, row, group);
-  group.leafCount += leaves;
-  group.liftCount += leaves;
-  group.stemCount += stems;
-  group.flowerCount += flowers;
-  return top;
+  for (const key of /** @type {RecordKey[]} */ (Object.keys(RECORD_KINDS))) {
+    reserveRecords(group, key, drawing.parts.size);
+  }
+  return writeRecords(drawing, look, row, group);
 }

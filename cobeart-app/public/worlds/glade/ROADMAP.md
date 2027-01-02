@@ -393,6 +393,7 @@ A trial (GR9). It stays only if the user sees a gain.
 - **Gate B, structure:** sound, no defect. Done: the species sliders moved to `growth/species-values.mjs`, the ranges of the page's controls stand once and bind `set()` too (`812917f`); the leaf bake is described by its area factor, the least drawn width stands once (`3a5c315`). 24 pictures of the page equal the base to the pixel. Left out: a module for the page's readout text.
 - **GR41 in other words:** blades are drawn with the area that the engine counts. By that measure the stock's leaf is 13.95 mm wide; across its widest place it shows about 11 mm.
 - **Gate C, leaner:** no defect. A plant's records are written in one pass instead of two (`18f608d`): `appendDrawing` takes 2.5 to 3.0 us instead of 3.8 to 4.3, with equal records over 120 s of three crowds and equal pictures. Fixer: mine Sonnet, script Opus (0.02, 0.83), Sonnet used: right.
+- **Gate D, final check:** no defect. Fixed: `set()` and `restart()` of the page check every control, and one test no longer compares whole plants with `deepEqual`. Fixer: Sonnet, without asking the script; right.
 - **Fixers of gate B:** mine Sonnet for both, script Opus for both (substance 0.02 and 0.03, reach 0.98 and 0.96), Sonnet used: right.
 - **Fixers:** the memory fix and the test gaps went to Sonnet (the script said `opus` for reach and `judge`); both were right the first time.
 

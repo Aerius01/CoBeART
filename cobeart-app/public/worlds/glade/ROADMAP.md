@@ -384,4 +384,9 @@ A trial (GR9). It stays only if the user sees a gain.
 - **Fixers:** thirst rule, my choice Opus, script Opus (substance 0.01, reach 0.81): right at the first try. Prices and spare water, both Opus (0.64, 0.94): right. Bare plants and stems, both Opus (0.03, 0.90): right. Poor ground, both Opus (0.01, 0.92): right, with a new ring loop, reported by itself; that one mine Sonnet, script Opus (0.01, 0.83), Sonnet used: right. Water price of dried ground, mine Sonnet, script Opus (0.01, 0.87), Sonnet used: right. Structure, both Opus (0.47, 0.98): right. Rings, mine Sonnet, script Opus (0.00, 0.78), Sonnet used: right.
 - **New against the prototype:** bare pieces get what water the organs leave in a shortage; the supply counts organs only and what the roots use, 1 to 2% above the prototype's.
 
+### Phase 2 (in progress, base `07653af`)
+
+- **Gate A, correctness:** round 1 found three small faults of the plant page, fixed in `4ba5687`. Round 2 was cut off when a test took 24 GB (fixed in `aebc39b`), was run again and found no defect. Its three findings were gaps in the tests, closed in `474cc0c`: 16 breaks on purpose each fail a test now. Not covered: how the seed heads keep thin parts visible from far (`v_cover`), which only the GPU works out.
+- **Fixers:** the memory fix and the test gaps went to Sonnet (the script said `opus` for reach and `judge`); both were right the first time.
+
 One subsection per phase: commit ids, test results, decisions, lessons, and the next phase's base commit.

@@ -23,12 +23,21 @@ import { flowerWorth, leafWorth, pieceBurden, ringCost, ringWorth, seedNeed } fr
  * @property {Prices} usual the averaged prices
  */
 /** @typedef {import('./network.mjs').RootedTree & import('./shade.mjs').ShadedTree & Condition} WitheringPlant */
-/** @typedef {{hasLost: boolean, returned: number}} Loss `returned`: the energy that really came back into the store */
+/**
+ * What one function of this module took from the plant.
+ * @typedef {object} Loss
+ * @property {boolean} hasLost also true if only a ring went
+ * @property {number} returned the energy that really came back into the store
+ * @property {readonly (Organ | Piece)[]} lost the organs and pieces that left the plant, as they were: with health 0
+ *   what withered, with what it had left what was dropped. A piece still holds its organs and its parent
+ */
 
 /** Health that something in want of nothing regains per s: it remembers a drought for some seconds. */
 const HEAL_PER_S = 0.1;
 /** What is worth less than this is dropped. Below 0, so that rounding never drops what just breaks even. */
 const DROP_BELOW = -1e-6;
+/** @type {Readonly<Loss>} */
+const NO_LOSS = Object.freeze({ hasLost: false, returned: 0, lost: Object.freeze([]) });
 
 // What comes back
 
@@ -44,28 +53,31 @@ function giveBack(plant, cost) {
   return returned;
 }
 
-/** The functions that lose something return the energy that came back. */
+/** @returns {Loss} */
 function loseOrgan(plant, around, { piece, kind }) {
   const organ = removeOrgan(piece, kind);
   leaveOrgan(plant, around, organ);
-  return giveBack(plant, organCost(plant.species, kind));
+  return { hasLost: true, returned: giveBack(plant, organCost(plant.species, kind)), lost: [organ] };
 }
 
+/** @returns {Loss} the piece with all it carries */
 function losePiece(plant, around, piece) {
   const { species } = plant;
   const gone = removeBranch(plant, piece);
   const organs = organsOf({ pieces: gone });
   for (const organ of organs) leaveOrgan(plant, around, organ);
-  return giveBack(plant, gone.reduce((sum, each) => sum + pieceCost(species, each), 0) +
+  const returned = giveBack(plant, gone.reduce((sum, each) => sum + pieceCost(species, each), 0) +
     organs.reduce((sum, organ) => sum + organCost(species, organ.kind), 0));
+  return { hasLost: true, returned, lost: [...gone, ...organs] };
 }
 
+/** @returns {Loss} */
 function loseRing(plant) {
   const cost = ringCost(plant.species, plant.rings) + plant.ringPaid;
   plant.rings--;
   plant.ringPaid = 0;
   plant.rootHealth = 1;
-  return giveBack(plant, cost);
+  return { hasLost: true, returned: giveBack(plant, cost), lost: [] };
 }
 
 // Withering
@@ -85,28 +97,27 @@ export function wither(plant, around, missed, dt) {
   const { pace, root } = plant.species;
   const harmTo = (isServed, missedEnergy, wiltWater) =>
     (isServed ? 0 : dt / wiltWater) + missedEnergy * dt / pace.wilt_energy_s;
-  let hasLost = false;
-  let returned = 0;
-  const note = (energy) => {
-    hasLost = true;
-    returned += energy;
-  };
+  /** @type {Loss[]} */
+  const losses = [];
 
   for (const organ of organsOf(plant)) {
     organ.health = healthAfter(organ.health, harmTo(organ.isServed, organ.missedEnergy, pace.wilt_water_s), dt);
-    if (organ.health <= 0) note(loseOrgan(plant, around, organ));
+    if (organ.health <= 0) losses.push(loseOrgan(plant, around, organ));
   }
   for (const piece of plant.pieces.slice(1).reverse()) {
     const isBare = piece.kids.length === 0 && piece.leaf === null && piece.flower === null;
     const harm = isBare ? harmTo(piece.isServed, missed, pace.wilt_water_s) : 0;
     piece.health = healthAfter(piece.health, harm, dt);
-    if (piece.health <= 0) note(losePiece(plant, around, piece));
+    if (piece.health <= 0) losses.push(losePiece(plant, around, piece));
   }
   if (plant.rings > 0) {
     plant.rootHealth = healthAfter(plant.rootHealth, harmTo(plant.pieces[0].isServed, missed, root.wilt_s), dt);
-    if (plant.rootHealth <= 0) note(loseRing(plant));
+    if (plant.rootHealth <= 0) losses.push(loseRing(plant));
   }
-  return { hasLost, returned };
+  return losses.length === 0 ? NO_LOSS : {
+    hasLost: true, returned: losses.reduce((sum, loss) => sum + loss.returned, 0),
+    lost: losses.flatMap(({ lost }) => lost),
+  };
 }
 
 // Dropping on purpose
@@ -141,10 +152,10 @@ function organJudge(plant, around, atBest) {
 export function dropWorst(plant, around, options, prices, findMore = () => []) {
   const drop = findDrop(plant, around, options, prices) === null ? null
     : findDrop(plant, around, [...options, ...findMore()], prices);
-  return drop === null ? { hasLost: false, returned: 0 } : { hasLost: true, returned: drop() };
+  return drop === null ? NO_LOSS : drop();
 }
 
-/** @returns {(() => number) | null} loses what dropWorst would with these options and returns what came back */
+/** @returns {(() => Loss) | null} loses what dropWorst would with these options */
 function findDrop(plant, around, options, prices) {
   const { species, pieces, usual } = plant;
   const atBest = (worthAt) => Math.max(worthAt(usual), worthAt(prices));
@@ -193,7 +204,7 @@ export function dropRing(plant, { full, fullLess }) {
   const { species, rings, usual } = plant;
   const isKept = rings < 2 || !plant.pieces[0].isServed ||
     ringWorth(species, usual, full - fullLess, 0) >= 0;
-  return isKept ? { hasLost: false, returned: 0 } : { hasLost: true, returned: loseRing(plant) };
+  return isKept ? NO_LOSS : loseRing(plant);
 }
 
 // Death
@@ -225,12 +236,16 @@ export function isDead(plant) {
 }
 
 /**
- * Takes all organs off the plant and out of the light map, and its rings. Nothing comes back.
+ * Takes all organs off the plant and out of the light map, and its rings. Nothing comes back. Its bare pieces stay in
+ * the plant, which takes no more turns.
  * @param {WitheringPlant} plant
  * @param {Pick<Around, 'map'>} around
+ * @returns {Loss['lost']} all that stood, without the crown
  */
 export function die(plant, around) {
-  for (const { piece, kind } of organsOf(plant)) leaveOrgan(plant, around, removeOrgan(piece, kind));
+  const organs = organsOf(plant);
+  for (const { piece, kind } of organs) leaveOrgan(plant, around, removeOrgan(piece, kind));
   plant.rings = 0;
   plant.ringPaid = 0;
+  return [...plant.pieces.slice(1), ...organs];
 }

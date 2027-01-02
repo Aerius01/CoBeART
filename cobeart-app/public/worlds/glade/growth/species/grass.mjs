@@ -1,6 +1,7 @@
-// A tuft of long narrow leaves. Start values: those of the rework prototype, in the units of growth/species.mjs.
+// A tuft of long narrow leaves, in two builds that are kept until they have been compared in the arena (GR33). Start
+// values: those of the rework prototype, in the units of growth/species.mjs, but for the stalk of the ear (GR34).
 
-import { createSpecies } from '../species.mjs';
+import { changeSpecies, createSpecies } from '../species.mjs';
 
 const everywhere = { from: 1 };
 const ears = { from: 5 };
@@ -17,8 +18,8 @@ export const GRASS = createSpecies({
     righting: 0.8, bend_rad: 0.08, energy_resistance: 0,
   },
   flower: {
-    cost: 1.045, upkeep: 0.03484, water: 0.003, radius_m: 0.004, stalk_m: 0, stalk_splay_rad: 0, worth: 0.8,
-    seed_rate: 0.1, open_s: 1.5,
+    cost: 1.045, upkeep: 0.03484, water: 0.003, radius_m: 0.004, stalk_m: 0.12, stalk_splay_rad: 0.1,
+    worth: 0.8, seed_rate: 0.1, open_s: 1.5,
   },
   root: {
     conductance: 0.1, reach_m: 0.056, cost: 0.2787, cost_power: 3, upkeep: 0.0209, water: 0.0008, strength: 6,
@@ -38,3 +39,6 @@ export const GRASS = createSpecies({
     branch: { main: tillers, side: tillers, above: 2, most_order: 2, splay_rad: [0.1, 0.5] },
   },
 });
+
+/** The same grass, but the main axis starts with short pieces, so that its lower leaves stand close together. */
+export const GRASS_TUFT = changeSpecies(GRASS, { name: 'grass tuft', stem: { tuft_pieces: 8, tuft_length_m: 0.002 } });

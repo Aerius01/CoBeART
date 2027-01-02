@@ -5,6 +5,7 @@ import { COLUMN_MM, groundLight } from '../engine/light.mjs';
 import { createDataTexture, createGpuTimer, linkProgram } from './gl.mjs';
 import { PLANT_WIND, windUniforms } from './wind.mjs';
 import { hasRecords } from './organ/part-groups.mjs';
+import { partShape } from './organ/part-layout.mjs';
 import { createPlantData } from './organ/plant-data.mjs';
 import { createPlantRenderer, drawPlants } from './organ/plant-renderer.mjs';
 import { LIGHT_FRAGMENT_SHADER, SCREEN_VERTEX_SHADER, WATER_FRAGMENT_SHADER } from './shaders.mjs';
@@ -251,7 +252,7 @@ export function createRenderer(canvas, arena, assets) {
     data.setPlants(field.table);
     const drawn = speciesList.flatMap((species, kind) => {
       const { groups } = field.records[kind];
-      return hasRecords(groups) ? [{ renderer: plants[species.name], species, groups }] : [];
+      return hasRecords(groups) ? [{ renderer: plants[species.name], shape: partShape(species), groups }] : [];
     });
     for (const { renderer, groups } of drawn) renderer.setGroups(groups);
     gpuTimer?.begin();

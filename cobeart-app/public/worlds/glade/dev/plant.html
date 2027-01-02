@@ -55,7 +55,7 @@ import { PLANT_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind
 import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../render/organ/leaf-layout.mjs';
 import { drawsFlowers } from '../engine/species.mjs';
 import { createGroup } from '../render/organ/part-groups.mjs';
-import { FLOWER_RECORD_FLOATS, LIFT_FLOATS, STEM_RECORD_FLOATS } from '../render/organ/part-layout.mjs';
+import { FLOWER_RECORD_FLOATS, LIFT_FLOATS, STEM_RECORD_FLOATS, partShape } from '../render/organ/part-layout.mjs';
 import { createPlantData } from '../render/organ/plant-data.mjs';
 import { createPlantRenderer, drawPlants } from '../render/organ/plant-renderer.mjs';
 import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
@@ -175,7 +175,7 @@ async function start() {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    drawPlants([{ renderer, species }], drawUniforms());
+    drawPlants([{ renderer, shape: partShape(species) }], drawUniforms());
   };
 
   const price = (name, p) => `${name.padEnd(15)}${p ? `${p.value.toFixed(2)}, interest ${p.interest.toFixed(3)}/s` :
@@ -427,7 +427,7 @@ async function start() {
     /** Draws, then returns what the vertex shaders made of the records (plant-renderer.mjs PlantCapture). */
     capture() {
       draw();
-      return renderers[entry.name].capture(species, drawUniforms());
+      return renderers[entry.name].capture(partShape(species), drawUniforms());
     },
     state() {
       return { rowTime: row.time, rejection, params: { ...params }, values: { ...active },

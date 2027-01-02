@@ -60,6 +60,7 @@ uniform float u_stageFirst;          // P
 uniform float u_stagesPerP;
 uniform int u_stageLast;
 uniform float u_sheathLength;        // model metres, the reference leaf's full sheath length
+uniform float u_bladeWidth;          // drawn over baked width of the blade
 
 ${GLSL_WIND_UNIFORMS}
 out vec3 v_normal;
@@ -145,6 +146,14 @@ void main() {
   vec4 collarArch = mix(texelFetch(u_stages, ivec2(i0, 0), 0), texelFetch(u_stages, ivec2(i1, 0), 0), w);
   vec4 directionSheath = mix(texelFetch(u_stages, ivec2(i0, 1), 0), texelFetch(u_stages, ivec2(i1, 1), 0), w);
   float bladeLength = mix(texelFetch(u_stages, ivec2(i0, 2), 0).x, texelFetch(u_stages, ivec2(i1, 2), 0).x, w);
+
+  // The blade narrows or widens across its midrib, which lies at y = 0, from its full wrap at the collar on.
+  // The depth of its channel stays.
+  if (blade && u_bladeWidth != 1.0) {
+    float across = mix(1.0, u_bladeWidth, smoothstep01(s / u_collarBend));
+    position.y *= across;
+    normal = normalize(vec3(normal.x, normal.y / across, normal.z));
+  }
 
   // Placement (placement.py place_vertex, steps 1 to 4): scale, raise by the sheath offset, slide and shorten the
   // blade, turn it by the angle offset.

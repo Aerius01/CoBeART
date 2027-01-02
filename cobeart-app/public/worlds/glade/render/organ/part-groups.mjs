@@ -5,6 +5,7 @@ import { leafCount } from '../../engine/plant.mjs';
 import { poseLeaves } from '../../engine/pose.mjs';
 import { poseStepParts } from '../../engine/pose-parts.mjs';
 import { drawsFlowers } from '../../engine/species.mjs';
+import { recordCounts, writeRecords } from '../../growth/drawing.mjs';
 import { LEAF_BIRTHS, LEAF_FLOATS } from './leaf-layout.mjs';
 import {
   FLOWER_RECORD_FLOATS, LIFT_BIRTHS, LIFT_FLOATS, PART_BIRTHS, STEM_RECORD_FLOATS,
@@ -111,5 +112,27 @@ export function appendRecords(group, plant, species, row) {
     group.flowerCount += drawsFlowers(species) ? plant.flowers.length : 0;
   }
   group.leafCount += leaves;
+  return top;
+}
+
+/**
+ * Appends all records of a plant of the new growth engine.
+ * @param {PartGroup} group changed in place
+ * @param {import('../../growth/drawing.mjs').Drawing} drawing of the plant
+ * @param {import('../../growth/drawing.mjs').DrawnLook} look growthLook of its species
+ * @param {number} row the plant's row in the plant table
+ * @returns {number} how high above its base the plant can reach, model metres; 0 if nothing is to be drawn
+ */
+export function appendDrawing(group, drawing, look, row) {
+  const { leaves, stems, flowers } = recordCounts(drawing, look);
+  reserveRecords(group, 'records', leaves);
+  reserveRecords(group, 'lifts', leaves);
+  reserveRecords(group, 'stems', stems);
+  reserveRecords(group, 'flowers', flowers);
+  const top = writeRecords(drawing, look, row, group);
+  group.leafCount += leaves;
+  group.liftCount += leaves;
+  group.stemCount += stems;
+  group.flowerCount += flowers;
   return top;
 }

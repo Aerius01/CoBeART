@@ -45,7 +45,7 @@ import { LIFT_FLOATS } from './part-layout.mjs';
 
 const UNIFORMS = Object.freeze([
   'position', 'normal', 'stages', 'leafTextures', 'stageFirst', 'stagesPerP', 'stageLast', 'collarBend',
-  'sheathLength', 'healthStages', 'vCollar',
+  'sheathLength', 'healthStages', 'vCollar', 'bladeWidth',
 ]);
 
 /**
@@ -108,6 +108,9 @@ export function createLeafRenderer(gl, { vat, textures }, data, recordData, { li
         gl.uniform1f(location, params.decline[name]);
       }
     },
+    setDraw(u, { shape }) {
+      gl.uniform1f(u.bladeWidth, shape.bladeWidth);
+    },
   });
 
   const mesh = {
@@ -129,7 +132,7 @@ export function createLeafRenderer(gl, { vat, textures }, data, recordData, { li
     recordData.groups().forEach(({ records, lifts }, g) => {
       if (lifted && lifts.count !== records.count) {
         throw new Error(`leaf renderer: group ${g} has ${lifts.count} lifts for ${records.count} leaves; write one ` +
-          'per leaf of a species with stems (poseStepParts)');
+          'per leaf of a species with stems (poseStepParts, writeRecords)');
       }
     });
     return groupDraws(recordData, 'records', vertexArrays);

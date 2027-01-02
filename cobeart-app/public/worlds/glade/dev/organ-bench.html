@@ -34,6 +34,7 @@ import {
   LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writeLeaf, writePlacement,
 } from '../render/organ/leaf-layout.mjs';
 import { createGroup } from '../render/organ/part-groups.mjs';
+import { partShape } from '../render/organ/part-layout.mjs';
 import { createPlantData } from '../render/organ/plant-data.mjs';
 import { createPlantRenderer, drawPlants } from '../render/organ/plant-renderer.mjs';
 import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
@@ -300,7 +301,7 @@ async function start() {
     group.leafCount = index;
     group.version++;
     renderer.setGroups([group]);
-    drawTimed(() => drawPlants([{ renderer, species }], uniforms));
+    drawTimed(() => drawPlants([{ renderer, shape: partShape(species) }], uniforms));
     return writeMs;
   };
   const leavesDrawn = () => field.count * clump.length;

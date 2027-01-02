@@ -188,7 +188,7 @@ test('what is served again recovers by 0.1 per s up to 1, and a served plant los
     for (let i = 0; i < 2 * turns; i++) witherWith(lib, plant, around, WELL, dt);
     for (const { health } of all) near(health, low + 0.1, '1 s later');
     for (let i = 0; i < 20 / dt; i++) {
-      assert.deepEqual(witherWith(lib, plant, around, WELL, dt), { hasLost: false, returned: 0 });
+      assert.deepEqual(witherWith(lib, plant, around, WELL, dt), { hasLost: false, returned: 0, lost: [] });
     }
     for (const { health } of all) assert.equal(health, 1);
     assert.equal(plant.rootHealth, 1);
@@ -577,7 +577,7 @@ test('a ring goes when a smaller root gets the same water and stays when it pays
     assert.equal(dropRingIn(lib, limited, share).hasLost, true);
     assert.equal(limited.rings, rings);
   }
-  assert.deepEqual(dropRingIn(lib, limited, share), { hasLost: false, returned: 0 });
+  assert.deepEqual(dropRingIn(lib, limited, share), { hasLost: false, returned: 0, lost: [] });
 
   // Even where its water is worth nothing.
   limited.usual = pricesAt(lib.STOCK, 1, 0);
@@ -599,7 +599,7 @@ test('no ring is dropped for want of water while the roots are not served; withe
     const plant = plantOf(lib, straightStem(lib, lib.STOCK, 2, { leaves: [1, 2] }), around, { rings: 3 });
     serveAll(lib, plant, soil);
     assert.equal(plant.pieces[0].isServed, false);
-    assert.deepEqual(dropRingIn(lib, plant, soil), { hasLost: false, returned: 0 });
+    assert.deepEqual(dropRingIn(lib, plant, soil), { hasLost: false, returned: 0, lost: [] });
     assert.equal(plant.rings, 3);
     assert.equal(witherWith(lib, plant, around, { areRootsServed: false, missed: 0 }, root.wilt_s).hasLost, true);
     assert.equal(plant.rings, 2);

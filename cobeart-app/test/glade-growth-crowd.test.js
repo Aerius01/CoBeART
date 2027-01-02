@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { loadGrowth } = require('./helpers/glade-growth-plants');
 
 const APART_MM = 75;
-/** By measurement the last changes are at 122 and 113 s in wet ground, and at 88 s or before in the poor ones. */
+/** By measurement the last changes are at 122 and 217 s in wet ground, and at 120 s or before in the poor ones. */
 const WINDOW_S = [240, 300];
 
 /**
@@ -35,11 +35,14 @@ for (const firstSeed of [1, 301]) {
     () => checkRest(firstSeed, 6, { rain: 0.2 }));
 }
 
-test('nor does anybody in a small crowd in poor ground', () => checkRest(1, 4, { rain: 0.01 }));
+// One seedling dies early.
+test('nor does anybody in a small crowd in poor ground', () => checkRest(1, 4, { rain: 0.01, living: 15 }));
 
 // Priced by the water of the ground as it is, a leaf not built yet looks cheap: built, it dries the ground, water gets
-// dear, it goes, and is built again for ever. In the second crowd three seedlings die early.
-for (const [firstSeed, ground] of [[1, { rain: 0.01, full: 0.02 }], [101, { rain: 0.0075, full: 0.04, living: 22 }]]) {
+// dear, it goes, and is built again for ever. These two crowds did so then; in the second three seedlings die early.
+for (const [firstSeed, ground] of [
+  [901, { rain: 0.01, full: 0.02 }], [601, { rain: 0.0075, full: 0.04, living: 22 }],
+]) {
   test(`nor in poor ground that holds little, rain ${ground.rain} and at most ${ground.full} per cell, ` +
     `seeds from ${firstSeed}`, () => checkRest(firstSeed, 5, ground));
 }

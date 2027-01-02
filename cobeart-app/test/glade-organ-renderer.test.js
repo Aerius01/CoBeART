@@ -50,6 +50,7 @@ async function createRecorded(calls) {
   const { createPlantData } = await import('../public/worlds/glade/render/organ/plant-data.mjs');
   const { createPlantRenderer, drawPlants } = await import('../public/worlds/glade/render/organ/plant-renderer.mjs');
   const { createGroup } = await import('../public/worlds/glade/render/organ/part-groups.mjs');
+  const { partShape } = await import('../public/worlds/glade/render/organ/part-layout.mjs');
   const gl = fakeGl(calls);
   const data = createPlantData(gl);
   data.setPlants({ width: 6, rows: 1, used: 1, plantsPerRow: 2, data: new Float32Array(24) });
@@ -69,7 +70,7 @@ async function createRecorded(calls) {
   const drawAll = (groups) => {
     for (const [name, own] of Object.entries(groups)) plants[name].setGroups(own);
     calls.length = 0;
-    drawPlants(Object.keys(groups).map((name) => ({ renderer: plants[name], species: species[name] })),
+    drawPlants(Object.keys(groups).map((name) => ({ renderer: plants[name], shape: partShape(species[name]) })),
       { flip: [1, 1] });
     return calls.slice();
   };

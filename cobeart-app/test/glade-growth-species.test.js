@@ -209,7 +209,7 @@ test('the species hold the prototype\'s values in the new units, within 0.5%', a
     assert.equal(species.root.wilt_s, 3);
     assert.deepEqual(species.pace, { build_s: 0.33, ring_s: 1, wilt_water_s: 1.2, wilt_energy_s: 10 });
   }
-  assert.deepEqual([GRASS.flower.stalk_m, GRASS.flower.stalk_splay_rad], [0, 0]);
+  assert.deepEqual([GRASS.flower.stalk_m, GRASS.flower.stalk_splay_rad], [0.12, 0.1]);
   assert.deepEqual([STOCK.flower.stalk_m, STOCK.flower.stalk_splay_rad], [0.018, 0.96]);
   assert.deepEqual(GRASS.rules.branch.splay_rad, [0.1, 0.5]);
   assert.deepEqual(STOCK.rules.branch.splay_rad, [0.7, 1.25]);

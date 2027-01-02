@@ -1,6 +1,6 @@
 // Layout of the records of stem pieces and flowers and of the movement of leaves on stem pieces, which
-// engine/pose-parts.mjs poseStepParts writes, and how to read them at a moment, as the vertex shaders do. Pure module:
-// no DOM, no WebGL.
+// engine/pose-parts.mjs poseStepParts and growth/drawing.mjs writeRecords write, and how to read them at a
+// moment, as the vertex shaders do. Pure module: no DOM, no WebGL.
 import { smoothstep } from '../../engine/blade.mjs';
 import { LEAF_FLOATS } from '../../engine/pose.mjs';
 import { LIFT_FLOATS, STEP_FLOWER_FLOATS, STEP_STEM_FLOATS } from '../../engine/pose-parts.mjs';
@@ -15,6 +15,7 @@ import { mulberry32 } from '../wind.mjs';
  *   plant rests and keeps its records;
  * - `alpha`: 0 before the step, 1 after it;
  * - `fadeClock`: shares of the LEAF's fade_s, from minus the step's length to 0.
+ * For a dead plant of growth/, which takes no more steps, all three run on at their pace, `alpha` above 1.
  *
  * Positions and lengths are in model metres and plant coordinates, before the plant's rotation, size and place. A
  * direction is a unit vector that never points down; its record holds x and y, and z = sqrt(max(0, 1 - x² - y²)).
@@ -25,7 +26,8 @@ import { mulberry32 } from '../wind.mjs';
  * - 3: birth (P), at most 0. The organ is hidden while clock - birth < -BIRTH_TOLERANCE: one that the step built is
  *   born at its end;
  * - 4 to 7: its lift, below;
- * - 12: health before the step, 13: health after it, 1 (sound) to 0 (withered). Now: mix(before, after, alpha);
+ * - 12: health before the step, 13: health after it, 1 (sound) to 0 (withered). Now: mix(before, after, alpha) from 0
+ *   to 1;
  * - 14: fade at `fadeClock` 0, in shares of the organ's OWN fade_s. Below 0 it has not begun, and one that is not to
  *   fade has -1e6; it may be above 1. Now: clamp(fade + fadeClock * rate, 0, 1), `rate` being stemFadeRate or
  *   flowerFadeRate of partShape. 1 is invisible;
@@ -118,6 +120,7 @@ export const BIRTH_TOLERANCE = 1e-5;
  * @property {number} wiltAge P an organ without water takes to lose its health
  * @property {number} flowerFadeAge P a flower takes to fade
  * @property {number} colourAge P at which a flower has its end colour
+ * @property {number} bladeWidth how wide the blades of leaves are drawn, over the width in their bake
  */
 
 /**
@@ -134,6 +137,7 @@ export function partShape({ phyllochron_s: phyllochron, water, organs: { leaf, f
     wiltAge: water.wilt_s / phyllochron,
     flowerFadeAge: flower.fade_s / phyllochron,
     colourAge: flower.colour_age,
+    bladeWidth: 1,
   };
 }
 
@@ -158,7 +162,7 @@ function readPart(records, o, [clock, alpha, fadeClock], elongationAge, fadeRate
     base: liftedBase(records, o, records, o + 4, clock, elongationAge),
     direction: /** @type {[number, number, number]} */ ([x, y, Math.sqrt(Math.max(0, 1 - x * x - y * y))]),
     age: Math.max(0, age),
-    health: records[o + 12] + (records[o + 13] - records[o + 12]) * alpha,
+    health: Math.min(1, Math.max(0, records[o + 12] + (records[o + 13] - records[o + 12]) * alpha)),
     fade: Math.min(1, Math.max(0, records[o + 14] + fadeClock * fadeRate)),
     row: records[o + 15],
   };

@@ -290,7 +290,7 @@ function checkParts(gl, assets, species) {
   const capture = (/** @type {boolean} */ blows) => {
     place(blows);
     data.setPlants(table);
-    return renderer.capture(species, {
+    return renderer.capture(shape, {
       viewProj: new Float32Array(16), time: 1.3, ...windUniforms({ ...PLANT_WIND, enabled: blows }),
     });
   };

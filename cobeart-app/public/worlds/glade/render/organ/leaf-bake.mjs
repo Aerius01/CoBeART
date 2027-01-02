@@ -190,13 +190,13 @@ export function checkManifest(manifest, vCollar) {
 
 /**
  * Throws unless the textures hold the variants the species' leaves pick from, in the same order.
- * @param {readonly string[]} speciesVariants organs.leaf.variants of the species
+ * @param {readonly string[]} speciesVariants organs.leaf.variants of the species, or `variants` of its GROWTH_LOOK
  * @param {readonly string[]} textureVariants variants of variants.json
  */
 export function checkVariants(speciesVariants, textureVariants) {
   if (JSON.stringify(speciesVariants) === JSON.stringify(textureVariants)) return;
-  throw new Error(`the species' organs.leaf.variants are ${JSON.stringify(speciesVariants)} but the variants.json of ` +
-    `its leaf textures lists ${JSON.stringify(textureVariants)}; make the two equal`);
+  throw new Error(`the species' organs.leaf.variants or GROWTH_LOOK variants are ${JSON.stringify(speciesVariants)} ` +
+    `but the variants.json of its leaf textures lists ${JSON.stringify(textureVariants)}; make the two equal`);
 }
 
 /**

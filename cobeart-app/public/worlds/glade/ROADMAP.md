@@ -289,6 +289,7 @@ At the end Glade runs on the new engine alone and the old one is gone. Expect it
 - Seed heads need a canvas with `antialias: true`, as the world has; `dev/organ-bench.html` has none, so its picture of them flickers and is no measure.
 - Measure the seed heads (237 triangles each) and the records of `growth/drawing.mjs` with a full meadow.
 - A plant's records are written only right after its turn; the picture runs one turn behind.
+- No test grows `grass tuft` in a crowd. With it in place of the grass, the crowd in poor ground (rain 0.0075, at most 0.04 per cell, seeds from 601) fails; look at it if the user keeps the tuft.
 
 **For the grill**
 - Is the slow version merged to `main` at once, or kept on a branch until Phase 5?
@@ -305,6 +306,10 @@ At the end the values are right for single plants and for the meadow. Only value
 **Packages:** 4.1 a lab that measures the meadow against the targets (Sonnet), 4.2 energy and height of the plants (Opus, after 4.1), 4.3 the mix and the presets (Opus, after 4.2).
 
 **Must hold:** first find what limits a target, then tune it; no value sits on an edge where a small change breaks the plants.
+
+**From Phase 2**
+- The stock has 2.7 stems and 2.2 flowers per blooming stem at 60 s; GF38 aimed at 4 to 5 and 3 to 7. Today's costs pay for about 3 stems, and in some plants the ring is one-sided. Cheaper stems alone make it tall: 26 cm at a quarter of the resistance.
+- Pieces that go again within a second of being built: 6.7% in the grass, 7.0% in the tuft, 10.8% in the stock. Each shows for about 2 s. In the grasses one cannot see it; in the stock a bare shoot of up to 32 mm comes and goes, plain from the side and faint from above.
 
 **For the grill:** the targets for
 - income against upkeep of a settled plant (prototype 3 to 4 times),

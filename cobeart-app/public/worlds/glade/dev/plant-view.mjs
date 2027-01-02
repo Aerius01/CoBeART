@@ -59,3 +59,55 @@ export function viewMatrix(view, places, aspect, zoom, turn = 0, elevation = OBL
   const oblique = obliqueMatrix({ x: [-half, half], y: [-half, half] }, zoom, aspect);
   return lifted(turned(oblique, turn, OBLIQUE_ELEVATION_DEG - elevation), LOOK_HEIGHT_MM);
 }
+
+/**
+ * @param {Float32Array} m a view-projection
+ * @param {number} x in half widths of the canvas, to the right
+ * @param {number} y in half heights of the canvas, up
+ * @returns {Float32Array} `m` with its picture moved by that much
+ */
+export function pannedMatrix(m, x, y) {
+  const out = Float32Array.from(m);
+  for (let column = 0; column < 4; column++) {
+    out[4 * column] += x * m[4 * column + 3];
+    out[4 * column + 1] += y * m[4 * column + 3];
+  }
+  return out;
+}
+
+/** @typedef {[number, number]} Point px from the left and the top of the canvas */
+
+/**
+ * @param {Float32Array} m a view-projection
+ * @param {readonly [number, number, number]} position arena mm
+ * @param {readonly [number, number]} size of the canvas, px
+ * @returns {Point | null} where the position shows; null behind the camera
+ */
+export function projectPoint(m, [x, y, z], [width, height]) {
+  const [cx, cy, w] = [0, 1, 3].map((row) => m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row]);
+  return w > 0 ? [(cx / w + 1) * width / 2, (1 - cy / w) * height / 2] : null;
+}
+
+/** Distance of `point` to the straight line from `from` to `to`. */
+function distanceToSegment([px, py], [ax, ay], [bx, by]) {
+  const [dx, dy] = [bx - ax, by - ay];
+  const length2 = dx * dx + dy * dy;
+  const share = length2 > 0 ? Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / length2)) : 0;
+  return Math.hypot(px - ax - share * dx, py - ay - share * dy);
+}
+
+/**
+ * The plant of a row that a click means: that whose upright line, from the floor to its top, shows nearest.
+ * @param {Float32Array} m the view-projection of the picture clicked on
+ * @param {readonly number[]} tops height of each plant of the row, mm, in the order of rowPositions
+ * @param {Point} point clicked
+ * @param {readonly [number, number]} size of the canvas, px
+ * @returns {number} its place in the row
+ */
+export function pickPlant(m, tops, point, size) {
+  const distances = rowPositions(tops.length).map((x, i) => {
+    const [foot, top] = [0, tops[i]].map((z) => projectPoint(m, [x, 0, z], size));
+    return foot && top ? distanceToSegment(point, foot, top) : Infinity;
+  });
+  return distances.indexOf(Math.min(...distances));
+}

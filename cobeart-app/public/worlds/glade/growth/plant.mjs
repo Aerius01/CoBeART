@@ -59,6 +59,8 @@ import { averaged, flowerWorthPerWater, leafPays, leafWorthPerWater, pricesOf, s
  * @property {boolean} hasRested whether it skipped a decision that would have done nothing
  * @property {import('./losses.mjs').Loss['lost']} lost every organ and piece that left the plant in this turn, by
  *   withering, dropping or its death; of a dead plant also the pieces that still stood, without the crown
+ * @property {readonly import('./plan.mjs').Option[] | null} options what the decision of this turn weighed, before
+ *   anything was built or dropped; null on a turn without a decision (rested, something withered, died)
  * @property {Books} books
  */
 
@@ -181,10 +183,12 @@ function decide(plant, around, outlook, pricesWith, dt) {
     () => (isUsual ? [] : findOptions(plant, around, inFull, usual)));
   const loss = branch.hasLost ? branch : dropRing(plant, outlook);
   const { spent, isActive } = loss.hasLost ? { spent: 0, isActive: true } : invest(plant, around, options, dt);
-  return { spent, returned: loss.returned, lost: loss.lost, isIdle: !isActive };
+  return { spent, returned: loss.returned, lost: loss.lost, isIdle: !isActive, options };
 }
 
-const NOT_DECIDED = Object.freeze({ spent: 0, returned: 0, lost: Object.freeze([]), hasRested: false });
+const NOT_DECIDED = Object.freeze(
+  { spent: 0, returned: 0, lost: Object.freeze([]), hasRested: false, options: null },
+);
 
 /**
  * One decision, or none: a decision that does nothing leaves the plant as it was, random numbers included, so the same
@@ -196,9 +200,9 @@ function decideOrRest(plant, around, outlook, pricesWith, dt) {
   if (idle !== null && idle.length === seen.length && idle.every((value, i) => value === seen[i])) {
     return { ...NOT_DECIDED, hasRested: true };
   }
-  const { spent, returned, lost, isIdle } = decide(plant, around, outlook, pricesWith, dt);
+  const { spent, returned, lost, isIdle, options } = decide(plant, around, outlook, pricesWith, dt);
   plant.idle = isIdle ? seen : null;
-  return { spent, returned, lost, hasRested: false };
+  return { spent, returned, lost, hasRested: false, options };
 }
 
 /**
@@ -225,7 +229,7 @@ export function takeTurn(plant, around, dt) {
   const decided = withered.hasLost || hasDied ? NOT_DECIDED : decideOrRest(plant, around, outlook, pricesWith, dt);
   return {
     drunk, ripe: seeds.ripe, hasDied, haveRingsChanged: plant.rings !== ringsBefore, hasRested: decided.hasRested,
-    lost: [...withered.lost, ...leftByDeath, ...decided.lost],
+    lost: [...withered.lost, ...leftByDeath, ...decided.lost], options: decided.options,
     books: {
       made: flows.made, lost: flows.lost, paid: flows.paid, spent: decided.spent, seeds: seeds.spent,
       returned: withered.returned + decided.returned,

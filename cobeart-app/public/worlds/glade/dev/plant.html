@@ -10,62 +10,74 @@
   body { display: grid; grid-template-columns: 320px 1fr 280px; grid-template-rows: 100%; }
   #side { overflow: auto; padding: 8px; box-sizing: border-box; background: #111; }
   #side pre { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  #string { max-height: 30vh; overflow: auto; color: #ad9; }
-  #projectNote { margin: 0 0 4px; font-size: 12px; color: #999; }
-  #projectBox { height: 260px; overflow: auto; margin: 0 0 8px; border: 1px solid #333; }
-  #projectBox table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
-  #projectBox th { position: sticky; top: 0; background: #222; font-weight: normal; }
-  #projectBox th, #projectBox td { padding: 1px 3px; text-align: right; white-space: nowrap; overflow: hidden; }
-  #projectBox th:first-child, #projectBox td:first-child { width: 34%; text-align: left; white-space: normal; }
+  .note { margin: 0 0 4px; font-size: 12px; color: #999; }
+  .box { height: 260px; overflow: auto; margin: 0 0 8px; border: 1px solid #333; }
+  .box table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .box th { position: sticky; top: 0; background: #222; font-weight: normal; }
+  .box th, .box td { padding: 1px 2px; text-align: right; white-space: nowrap; font-size: 11px; }
+  .box th:first-child, .box td:first-child { text-align: left; }
   #rejected { color: #f66; }
   #gone { color: #fc6; }
-  canvas { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; touch-action: none; cursor: grab; }
+  #stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #mark { position: absolute; transform: translateX(-50%); color: #fc6; pointer-events: none; white-space: nowrap; }
   #controls { overflow: auto; background: #111; }
   #error { position: fixed; inset: 0; color: #f66; padding: 1em; white-space: pre-wrap; background: #000; }
 </style>
 </head>
 <body>
 <div id="side">
-  <pre id="readout"></pre>
-  <p id="projectNote">Open projects, best return first. Projects with a return above 1 are paid,
-    best first; of a place's options only the best, and of the flowers not begun yet only the best. ≤ means at most.
-    Cost and light in full-size leaves. A finished seed leaves the scene. A seed without a return is paid
-    from spare energy while a flower is open. The next flower's worth is that of one in full light that
-    shades no leaf and needs no stem.</p>
-  <div id="projectBox">
-    <table>
-      <thead><tr><th>action</th><th>return</th><th>paid</th><th>cost</th><th>light</th></tr></thead>
-      <tbody id="projects"></tbody>
-    </table>
-  </div>
   <div id="gone" hidden><pre id="goneText"></pre><button id="goneRestart" type="button">restart</button></div>
   <pre id="rejected" hidden></pre>
-  <pre id="string"></pre>
+  <pre id="readout"></pre>
+  <p class="note">Options that the last decision weighed, best net first: worth of the whole plan less what was left
+    to pay. Cost, left and paid in full-size leaves; paid is what lies towards it now. Only those above 0 pay.</p>
+  <div class="box">
+    <table>
+      <thead><tr><th>action</th><th>piece</th><th>net</th><th>cost</th><th>left</th><th>paid</th></tr></thead>
+      <tbody id="options"></tbody>
+    </table>
+  </div>
+  <p class="note">Pieces (number, order of the axis, place on it) with their water pressure and their leaf or
+    flower.</p>
+  <div class="box">
+    <table>
+      <thead><tr><th>piece</th><th>press.</th><th>organ</th><th>served</th><th>health</th><th>light</th></tr></thead>
+      <tbody id="pieces"></tbody>
+    </table>
+  </div>
 </div>
-<canvas id="view"></canvas>
+<div id="stage"><canvas id="view"></canvas><div id="mark" hidden></div></div>
 <div id="controls"></div>
 <div id="error" hidden></div>
 <script type="module">
-// Single-plant page of the growth engine: a row of plants of one species (plant-row.mjs PAGE_SPECIES) that grow,
-// starve and recover, with sliders that act on the living plants. window.__plantPage = {advance(seconds),
-// setSupply(x), setShade(index), set(key, value), restart(seed), state(), parts(), capture()} drives it from a script;
-// advance runs the animation loop's steps without real time.
+// Single-plant page of the growth engine: a row of plants of one species (growth-row.mjs) that grow, dry out and
+// recover, with sliders that act on the living plants. A click on a plant shows its readout. window.__plantPage =
+// {advance(seconds), setRain(x), setDrought(isDry), setShade(index), set(key, value), reset(), restart(seed),
+// pick(x, y), pointOf(place), state(), parts(), capture()} drives it from a script; advance runs the animation loop's
+// steps without real time.
 import GUI from '../vendor/lil-gui.esm.min.js';
 import { PLANT_WIND, mulberry32, stepPlants, windUniforms } from '../render/wind.mjs';
 import { LEAF_FLOATS, PLANT_FLOATS, createPlantTable, writePlacement } from '../render/organ/leaf-layout.mjs';
-import { drawsFlowers } from '../engine/species.mjs';
-import { createGroup } from '../render/organ/part-groups.mjs';
-import { FLOWER_RECORD_FLOATS, LIFT_FLOATS, STEM_RECORD_FLOATS, partShape } from '../render/organ/part-layout.mjs';
+import { FLOWER_RECORD_FLOATS, LIFT_FLOATS, STEM_RECORD_FLOATS } from '../render/organ/part-layout.mjs';
 import { createPlantData } from '../render/organ/plant-data.mjs';
 import { createPlantRenderer, drawPlants } from '../render/organ/plant-renderer.mjs';
-import { loadSpeciesAssets } from '../render/organ/species-look.mjs';
+import { loadGrowthAssets } from '../render/organ/growth-look.mjs';
 import {
-  PAGE_SPECIES, PLACE, advanceRow, createRow, poseRow, projectCells, readout, seedText, setShade, speciesNamed,
-} from './plant-row.mjs';
-import { OBLIQUE_ELEVATION_DEG, rowPositions, viewMatrix } from './plant-view.mjs';
+  PAGE_SPECIES, START_RAIN, advanceRow, createRow, heightOf, poseRow, readout, setDrought, setRain, setShade,
+  setSpecies, speciesNamed, valueControls, withValues,
+} from './growth-row.mjs';
+import {
+  OBLIQUE_ELEVATION_DEG, pannedMatrix, pickPlant, projectPoint, rowPositions, viewMatrix,
+} from './plant-view.mjs';
 
-/** Longest frame that is caught up, so that a hidden tab does not return to a burst of steps. */
+/** Longest frame that is caught up, so that a hidden tab does not return to a burst of turns. */
 const MAX_FRAME_S = 0.1;
+const MAX_PLANTS = 12;
+const MAX_SPEED = 5;
+const MAX_SEED = 100000;
+/** Most rain of the slider, over that of a new row. */
+const MAX_RAIN = 4 * START_RAIN;
 /** Densest shade from above, as leaf area over the ground. */
 const MAX_SHADE = 5;
 /** Step of the wind spring and of a scripted advance. */
@@ -76,8 +88,12 @@ const ZOOM_PER_WHEEL_PX = 0.001;
 const DRAG_DEG_PER_PX = 0.4;
 /** How far the picture can be moved, in half widths and heights of the canvas at zoom 1. */
 const PAN_LIMIT = 1.5;
+/** How far the pointer may move between press and release and still click. */
+const CLICK_SLOP_PX = 4;
 const RIGHT_BUTTON = 2;
 const CLEAR_COLOR = [0.03, 0.035, 0.025, 1];
+/** Model metres of the plants to arena mm. */
+const MM_PER_M = 1000;
 
 /** @param {unknown} err */
 function showError(err) {
@@ -100,24 +116,11 @@ function windField(places) {
   };
 }
 
-/** `m` with its picture moved by x and y, in half widths and heights of the canvas, to the right and up. */
-function moved(m, x, y) {
-  const out = Float32Array.from(m);
-  for (let column = 0; column < 4; column++) {
-    out[4 * column] += x * m[4 * column + 3];
-    out[4 * column + 1] += y * m[4 * column + 3];
-  }
-  return out;
-}
+const startValues = (controls) => Object.fromEntries(controls.map(({ key, start }) => [key, start]));
 
 async function start() {
-  const assets = Object.fromEntries(await Promise.all(PAGE_SPECIES.map(async ({ name, create, defaults }) =>
-    [name, await loadSpeciesAssets(new URL('../assets/organs/', import.meta.url), create(defaults()))])));
-  /** The species shown: its entry, the values of its sliders, those of the living species and that species. */
-  let entry = PAGE_SPECIES[0];
-  let values = entry.defaults();
-  let active = { ...values };
-  let species = entry.create(active);
+  const assets = Object.fromEntries(await Promise.all(Object.values(PAGE_SPECIES).map(async (species) =>
+    [species.name, await loadGrowthAssets(new URL('../assets/organs/', import.meta.url), species)])));
 
   const canvas = /** @type {HTMLCanvasElement} */ (byId('view'));
   const gl = /** @type {WebGL2RenderingContext | null} */ (canvas.getContext('webgl2', { antialias: true }));
@@ -127,28 +130,31 @@ async function start() {
     [name, createPlantRenderer(gl, own, data)]));
   const maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
   const params = {
-    species: entry.name, supply: 1, cut: false, shade: 0, speed: 1, seed: 1, plants: 1, shown: 1, autoRestart: false,
-    wind: false, speed_mps: 2, direction_deg: 30, gust_mps: 4,
+    species: Object.keys(PAGE_SPECIES)[0], rain: START_RAIN, drought: false, shade: 0, speed: 1, seed: 1, plants: 1,
+    picked: 1, autoRestart: false, wind: false, speed_mps: 2, direction_deg: 30, gust_mps: 4,
     view: 'oblique', zoom: 1, turn_deg: 0, elevation_deg: OBLIQUE_ELEVATION_DEG, pan_x: 0, pan_y: 0,
   };
   const windParams = { ...PLANT_WIND, speed_mps: 0, direction_deg: 0, gust_mps: 0 };
 
-  /** @type {import('./plant-row.mjs').Row} */
+  /** The sliders of the species shown, their values, and those of the living species, which were last accepted. */
+  let controls = valueControls(speciesNamed(params.species));
+  const values = {};
+  let active = {};
+  /** @type {import('./growth-row.mjs').Row | undefined} */
   let row;
   let field = windField(1);
   let table = createPlantTable(1, maxSize);
-  /** Every organ of the row, written and uploaded each frame, as the row is small. */
-  const group = createGroup();
   let windTime = 0;
 
-  const layOut = () => {
-    field = windField(params.plants);
-    table = createPlantTable(params.plants, maxSize);
-  };
   const restart = (seed = params.seed) => {
     params.seed = seed;
-    row = createRow(species, { seed, count: params.plants, shade: params.shade });
-    layOut();
+    const species = row?.species.name === params.species ? row.species
+      : withValues(speciesNamed(params.species), active);
+    row = createRow(species, {
+      seed, count: params.plants, rain: params.rain, isDry: params.drought, shade: params.shade, group: row?.group,
+    });
+    field = windField(params.plants);
+    table = createPlantTable(params.plants, maxSize);
   };
 
   const stepWind = (dt) => {
@@ -158,101 +164,111 @@ async function start() {
     stepPlants(field, windParams, dt);
     windTime += dt;
   };
-  const growBy = (dt) => advanceRow(row, species, dt,
-    { supply: params.cut ? 0 : params.supply, autoRestart: params.autoRestart });
+  const growBy = (dt) => advanceRow(row, dt, { autoRestart: params.autoRestart });
 
-  const viewProj = () => moved(viewMatrix(params.view, params.plants, canvas.width / canvas.height, params.zoom,
+  const viewProj = () => pannedMatrix(viewMatrix(params.view, params.plants, canvas.width / canvas.height, params.zoom,
     params.turn_deg, params.elevation_deg), params.pan_x * params.zoom, params.pan_y * params.zoom);
   const drawUniforms = () => ({ viewProj: viewProj(), time: windTime, ...windUniforms(windParams) });
+  const sizeInCss = () => /** @type {[number, number]} */ ([canvas.clientWidth, canvas.clientHeight]);
+
+  const markPicked = () => {
+    const mark = byId('mark');
+    const at = projectPoint(viewProj(), [rowPositions(params.plants)[params.picked - 1], 0, 0], sizeInCss());
+    mark.hidden = at === null;
+    if (at === null) return;
+    mark.style.left = `${at[0]}px`;
+    mark.style.top = `${at[1]}px`;
+    mark.textContent = `\u25b2 ${params.picked}`;
+  };
 
   const render = () => {
-    for (let i = 0; i < field.count; i++) writePlacement(table.data, i * PLANT_FLOATS, field, i, PLACE.mmPerModelMetre);
-    poseRow(row, species, group, table.data);
+    for (let i = 0; i < field.count; i++) writePlacement(table.data, i * PLANT_FLOATS, field, i, MM_PER_M);
+    poseRow(row, table.data);
     data.setPlants(table);
-    const renderer = renderers[entry.name];
-    renderer.setGroups([group]);
+    const renderer = renderers[params.species];
+    renderer.setGroups([row.group]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(CLEAR_COLOR[0], CLEAR_COLOR[1], CLEAR_COLOR[2], CLEAR_COLOR[3]);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    drawPlants([{ renderer, shape: partShape(species) }], drawUniforms());
+    drawPlants([{ renderer, shape: row.shape }], drawUniforms());
+    markPicked();
   };
 
-  const price = (name, p) => `${name.padEnd(15)}${p ? `${p.value.toFixed(2)}, interest ${p.interest.toFixed(3)}/s` :
-    'none before step 1'}`;
+  const fixed = (x, places = 2) => (x === null ? '-' : x.toFixed(places));
+  const price = (name, p) => `${name.padEnd(15)}${p ? `${p.value.toFixed(3)}, interest ${p.rate.toFixed(3)}/s` :
+    'none before the first turn'}`;
   const format = (r) => [
-    `seed ${r.seed}: ${r.status}`,
-    `living leaves  ${r.livingLeaves}`,
-    `fading leaves  ${r.fadingLeaves}`,
-    `shoots         ${r.shoots}`,
-    `${(drawsFlowers(species) ? 'flowers' : 'ears').padEnd(15)}${r.flowers.living} living, ` +
-      `${r.flowers.fading} fading${drawsFlowers(species) ? '' : ', not drawn'}`,
-    ...(r.stems ? [
-      `stems          ${r.stems.living}, ${r.stems.blooming} in bloom`,
-      `flowers each   ${r.stems.flowersEach.toFixed(1)} per stem in bloom`,
-      `stem pieces    ${r.pieces.living} living, ${r.pieces.fading} fading`,
-    ] : []),
-    `living area    ${r.size.toFixed(2)} full-size leaves`,
-    `water          ${r.water.toFixed(3)} of ${r.waterMax.toFixed(3)}`,
-    `water taken    ${r.takenPerS.toFixed(3)} of ${r.uptakePerS.toFixed(3)} water/s`,
-    `water used     ${r.usedPerS.toFixed(3)} water/s`,
-    `root units     ${r.rootUnits}, reach ${r.reachMm.toFixed(0)} mm`,
-    `energy         ${r.energy.toFixed(2)} of ${r.energyMax.toFixed(2)} leaves`,
-    `energy made    ${r.madePerS.toFixed(2)} leaves/s`,
-    `energy upkeep  ${r.upkeepPerS.toFixed(2)} leaves/s`,
-    `seed           ${seedText(r.seedPaidShare, r.seedWaits)}`,
-    `seeds released ${r.seedsReleased}`,
-    price('water price', r.prices?.water),
-    price('energy price', r.prices?.energy),
-    ...(r.usual ? [price('usual water', r.usual.water), price('usual energy', r.usual.energy)] : []),
-    ...(r.bloom ? [
-      `need to bloom  ${r.bloom.need.toFixed(2)}`,
-      `next flower    worth ${r.bloom.worth.toFixed(2)}, cost ${r.bloom.cost.toFixed(2)}`,
-    ] : []),
-    `light in shade ${(100 * r.shadeLight).toFixed(1)}% (LAI ${r.shade.toFixed(1)})`,
+    `seed ${r.seed}: ${r.status}, last turn ${r.lastTurn}`,
     `plant age      ${r.age.toFixed(1)} s`,
-    `organs died    ${r.organDeaths}`,
-    `organs dropped ${r.organDrops}`,
-    `plants died    ${r.plantDeaths}`,
+    `leaves         ${r.leaves}`,
+    `flowers        ${r.flowers}`,
+    `pieces         ${r.pieces.length - 1}, highest ${(r.height / 10).toFixed(1)} cm`,
+    `rings          ${r.rings}, root health ${fixed(r.rootHealth)}, next paid ${fixed(r.ringPaid)}`,
+    `energy         ${fixed(r.energy)} of ${fixed(r.store)} leaves`,
+    `seeds released ${r.seedsReleased}, next ${(100 * r.seedBegun).toFixed(0)}% made`,
+    price('energy price', r.prices?.energy),
+    price('water price', r.prices?.water),
+    price('usual energy', r.usual?.energy),
+    price('usual water', r.usual?.water),
+    `rain           ${row.isDry ? 'none, drought' : `${row.rain.toFixed(3)} water per cell and s`}`,
+    `light in shade ${(100 * Math.exp(-row.plants[r.index].lab.map.extinction * row.shade)).toFixed(1)}% ` +
+      `(LAI ${row.shade.toFixed(1)})`,
+    `plants died    ${row.plantDeaths}`,
   ].join('\n');
-  /** @param {import('./plant-row.mjs').ShownProject} project */
-  const projectRow = (project) => {
+  const tableRow = (cells) => {
     const tr = document.createElement('tr');
-    for (const text of projectCells(project)) tr.insertCell().textContent = text;
+    for (const text of cells) tr.insertCell().textContent = text;
     return tr;
   };
+  const optionCells = ({ action, piece, net, cost, left, paid }) =>
+    [action, piece ?? 'roots', fixed(net), fixed(cost), fixed(left), fixed(paid)];
+  const pieceCells = ({ label, pressure, leaf, flower }) => {
+    const organ = leaf ?? flower;
+    const served = organ?.isServed ?? null;
+    return [
+      label, fixed(pressure), organ === null ? '-' : leaf ? 'leaf' : 'flower',
+      served === null ? '-' : served ? 'yes' : 'no', fixed(organ?.health ?? null), fixed(organ?.light ?? null),
+    ];
+  };
   const showReadout = () => {
-    const r = readout(row, species, params.shown - 1);
+    const r = readout(row, params.picked - 1);
     byId('readout').textContent = format(r);
-    byId('projects').replaceChildren(...r.projects.map(projectRow));
-    byId('string').textContent = r.string;
+    byId('options').replaceChildren(...r.options.map((option) => tableRow(optionCells(option))));
+    byId('pieces').replaceChildren(...r.pieces.map((piece) => tableRow(pieceCells(piece))));
     byId('goneText').textContent = `the plant of seed ${r.seed} is gone`;
-    byId('gone').hidden = !r.gone;
+    byId('gone').hidden = r.status !== 'gone';
   };
 
   let rejection = '';
-  /** Makes the species of the current values the living one, or keeps the last valid one and shows why. */
+  const showRejection = (message) => {
+    rejection = message;
+    byId('rejected').textContent = message;
+    byId('rejected').hidden = !message;
+  };
+  /** Makes the species of the current values the living one, or keeps the last accepted one and shows why. */
   const apply = () => {
     try {
-      species = entry.create(values);
+      setSpecies(row, withValues(speciesNamed(params.species), values));
       active = { ...values };
-      rejection = '';
+      showRejection('');
     } catch (err) {
       if (err.name !== 'SpeciesError') throw err;
-      rejection = err.message;
+      showRejection(err.message);
     }
-    byId('rejected').textContent = rejection;
-    byId('rejected').hidden = !rejection;
+  };
+  const reset = () => {
+    Object.assign(values, startValues(controls));
+    apply();
   };
 
-  /** Shows another species: its values at their defaults, its sliders and a new row. */
+  /** Shows another species: its values at their start, its sliders and a new row. */
   const showSpecies = () => {
-    entry = speciesNamed(params.species);
-    values = entry.defaults();
+    controls = valueControls(speciesNamed(params.species));
+    for (const key of Object.keys(values)) delete values[key];
+    Object.assign(values, startValues(controls));
     active = { ...values };
-    species = entry.create(active);
-    rejection = '';
-    byId('rejected').hidden = true;
+    showRejection('');
     showSliders();
     restart();
   };
@@ -260,31 +276,37 @@ async function start() {
   /** What a changed page control sets off, for the panel and for set(). */
   const effects = {
     species: showSpecies,
-    seed: () => restart(),
+    rain: () => setRain(row, params.rain),
+    drought: () => setDrought(row, params.drought),
     shade: () => setShade(row, params.shade),
+    seed: () => restart(),
     plants: () => {
-      params.shown = Math.min(params.shown, params.plants);
-      shownControl.max(params.plants).updateDisplay();
+      params.picked = Math.min(params.picked, params.plants);
+      pickedControl.max(params.plants).updateDisplay();
       restart();
     },
+  };
+  /** The values that set() refuses, by page control, with what to give. */
+  const pageChecks = {
+    species: (name) => speciesNamed(name),
+    picked: (n) => Number.isInteger(n) && n >= 1 && n <= params.plants || `a whole number from 1 to ${params.plants}`,
+    plants: (n) => Number.isInteger(n) && n >= 1 && n <= MAX_PLANTS || `a whole number from 1 to ${MAX_PLANTS}`,
+    shade: (x) => x >= 0 && x <= MAX_SHADE || `a leaf area index from 0 to ${MAX_SHADE}`,
+    rain: (x) => x >= 0 && x <= MAX_RAIN || `water per cell and s from 0 to ${MAX_RAIN}`,
   };
 
   const gui = new GUI({ container: byId('controls'), width: 280 });
   const page = gui.addFolder('Plant');
-  page.add(params, 'species', PAGE_SPECIES.map(({ name }) => name)).listen().onChange(effects.species);
-  page.add(params, 'supply', 0, 1, 0.01).name('water supply (of demand)').listen();
-  page.add(params, 'cut').name('cut water').listen();
+  page.add(params, 'species', Object.keys(PAGE_SPECIES)).listen().onChange(effects.species);
+  page.add(params, 'rain', 0, MAX_RAIN, 0.001).name('rain (water per cell/s)').listen().onChange(effects.rain);
+  page.add(params, 'drought').listen().onChange(effects.drought);
   page.add(params, 'shade', 0, MAX_SHADE, 0.1).name('shade from above (LAI)').listen().onChange(effects.shade);
-  page.add(params, 'speed', 0, 5, 0.1).name('speed (x)').listen();
-  page.add(params, 'seed', 0, 100000, 1).listen().onFinishChange(effects.seed);
-  page.add(params, 'plants', 1, 12, 1).name('plants in row').listen().onChange(effects.plants);
-  const shownControl = page.add(params, 'shown', 1, params.plants, 1).name('shown plant').listen();
+  page.add(params, 'speed', 0, MAX_SPEED, 0.1).name('speed (x)').listen();
+  page.add(params, 'seed', 0, MAX_SEED, 1).listen().onFinishChange(effects.seed);
+  page.add(params, 'plants', 1, MAX_PLANTS, 1).name('plants in row').listen().onChange(effects.plants);
+  const pickedControl = page.add(params, 'picked', 1, params.plants, 1).name('picked plant (click)').listen();
   page.add(params, 'autoRestart').name('auto restart').listen();
-  const rates = (name) => () => {
-    Object.assign(values, entry.rates[name]);
-    apply();
-  };
-  const buttons = { standing: rates('standing'), walking: rates('walking'), restart: () => restart() };
+  const buttons = { restart: () => restart(), 'start values': reset };
   for (const name of Object.keys(buttons)) page.add(buttons, name);
   const speciesFolder = gui.addFolder('Species');
   const wind = gui.addFolder('Wind');
@@ -303,33 +325,44 @@ async function start() {
 
   /** Makes the sliders and the titles those of the species shown. */
   function showSliders() {
-    const title = `${entry.name[0].toUpperCase()}${entry.name.slice(1)} plant`;
+    const title = `Glade ${params.species} plant`;
     gui.title(title);
-    document.title = `Glade ${entry.name} plant`;
+    document.title = title;
     for (const folder of [...speciesFolder.folders]) folder.destroy();
-    for (const [group, specs] of Object.entries(Object.groupBy(entry.values, (spec) => spec.group))) {
+    for (const [group, own] of Object.entries(Object.groupBy(controls, (control) => control.group))) {
       const folder = speciesFolder.addFolder(group).close();
-      for (const spec of specs) {
-        folder.add(values, spec.key, spec.min, spec.max, spec.step)
-          .name(spec.unit ? `${spec.key} (${spec.unit})` : spec.key).listen().onChange(apply)
-          .domElement.title = spec.description;
+      for (const { key, name, min, max, step } of own) {
+        folder.add(values, key, min, max, step).name(name).listen().onChange(apply);
       }
     }
   }
-  showSliders();
+
+  /** Picks the plant that a click at these canvas coordinates means. */
+  const pick = (x, y) => {
+    params.picked = 1 + pickPlant(viewProj(), row.plants.map(heightOf), [x, y], sizeInCss());
+    showReadout();
+  };
 
   // Drag to turn and, in the oblique view, to raise or lower the camera; drag with the right button to move the
-  // picture; wheel to zoom about the middle of the canvas.
+  // picture; wheel to zoom about the middle of the canvas; click to pick a plant.
   let dragButton = 0;
+  /** @type {{x: number, y: number, hasMoved: boolean} | null} */
+  let press = null;
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.button !== RIGHT_BUTTON) return;
     dragButton = e.button;
+    press = { x: e.offsetX, y: e.offsetY, hasMoved: false };
     canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (press !== null && !press.hasMoved && e.button === 0) pick(e.offsetX, e.offsetY);
+    press = null;
   });
   const clampPan = (/** @type {number} */ x) => Math.min(PAN_LIMIT, Math.max(-PAN_LIMIT, x));
   canvas.addEventListener('pointermove', (e) => {
     if (!canvas.hasPointerCapture(e.pointerId)) return;
+    if (press !== null) press.hasMoved ||= Math.hypot(e.offsetX - press.x, e.offsetY - press.y) > CLICK_SLOP_PX;
     if (dragButton === RIGHT_BUTTON) {
       params.pan_x = clampPan(params.pan_x + (2 * e.movementX) / (canvas.clientWidth * params.zoom));
       params.pan_y = clampPan(params.pan_y - (2 * e.movementY) / (canvas.clientHeight * params.zoom));
@@ -354,19 +387,26 @@ async function start() {
   };
   window.addEventListener('resize', resize);
   resize();
-  restart();
+  showSpecies();
 
   const draw = () => {
     render();
     showReadout();
   };
-  /** @param {number} index leaf area over the ground, 0 to MAX_SHADE */
-  const shadeFromAbove = (index) => {
-    if (!(index >= 0 && index <= MAX_SHADE)) {
-      throw new Error(`shade is ${index}; give a leaf area index from 0 to ${MAX_SHADE}`);
+  /** A species value by its dotted key, or a page control. */
+  const set = (key, value) => {
+    if (Object.hasOwn(values, key)) {
+      values[key] = value;
+      apply();
+    } else if (Object.hasOwn(params, key)) {
+      const verdict = pageChecks[key]?.(value);
+      if (typeof verdict === 'string') throw new Error(`set: ${key} is ${value}; give ${verdict}`);
+      params[key] = value;
+      effects[key]?.();
+    } else {
+      throw new Error(`set: ${key} is neither a species value nor a control; use one of ${Object.keys(values)
+        .concat(Object.keys(params)).join(', ')}`);
     }
-    params.shade = index;
-    effects.shade();
     draw();
   };
   window.__plantPage = {
@@ -379,42 +419,33 @@ async function start() {
       }
       draw();
     },
-    /** @param {number} x share of the water demand, 0 to 1 */
-    setSupply(x) {
-      if (!(x >= 0 && x <= 1)) throw new Error(`setSupply: supply is ${x}; give a number from 0 to 1`);
-      params.supply = x;
-      params.cut = false;
-    },
-    setShade: shadeFromAbove,
-    /** A species value or a page control, by its key. */
-    set(key, value) {
-      if (key === 'shade') {
-        shadeFromAbove(value);
-        return;
-      }
-      if (Object.hasOwn(values, key)) {
-        values[key] = value;
-        apply();
-      } else if (Object.hasOwn(params, key)) {
-        if (key === 'species') speciesNamed(value);
-        if (key === 'shown' && !(Number.isInteger(value) && value >= 1 && value <= params.plants)) {
-          throw new Error(`set: shown is ${value}; give a whole number from 1 to ${params.plants}`);
-        }
-        params[key] = value;
-        effects[key]?.();
-      } else {
-        throw new Error(`set: ${key} is neither a species value nor a control; use a key of ${Object.keys(values)
-          .concat(Object.keys(params)).join(', ')}`);
-      }
+    setRain: (x) => set('rain', x),
+    setDrought: (isDry) => set('drought', isDry),
+    setShade: (index) => set('shade', index),
+    set,
+    /** Puts the species' start values back. */
+    reset() {
+      reset();
       draw();
     },
     restart(seed) {
       restart(seed);
       draw();
     },
+    /** As a click at these canvas coordinates. */
+    pick(x, y) {
+      pick(x, y);
+      draw();
+    },
+    /** Where the middle of the plant at `place`, from 0, shows, in canvas coordinates; null behind the camera. */
+    pointOf(place) {
+      return projectPoint(viewProj(), [rowPositions(params.plants)[place], 0, heightOf(row.plants[place]) / 2],
+        sizeInCss());
+    },
     /** Draws, then returns copies of the records of all organs, the plant table and the camera. */
     parts() {
       draw();
+      const { group } = row;
       return {
         stems: group.stems.slice(0, group.stemCount * STEM_RECORD_FLOATS),
         flowers: group.flowers.slice(0, group.flowerCount * FLOWER_RECORD_FLOATS),
@@ -427,11 +458,17 @@ async function start() {
     /** Draws, then returns what the vertex shaders made of the records (plant-renderer.mjs PlantCapture). */
     capture() {
       draw();
-      return renderers[entry.name].capture(partShape(species), drawUniforms());
+      return renderers[params.species].capture(row.shape, drawUniforms());
     },
     state() {
-      return { rowTime: row.time, rejection, params: { ...params }, values: { ...active },
-        ...readout(row, species, params.shown - 1) };
+      return {
+        rowTime: row.time, rejection, params: { ...params }, values: { ...active }, plantDeaths: row.plantDeaths,
+        row: row.plants.map((_, i) => {
+          const { seed, status, leaves, flowers, rings, energy } = readout(row, i);
+          return { seed, status, leaves, flowers, rings, energy };
+        }),
+        ...readout(row, params.picked - 1),
+      };
     },
   };
 

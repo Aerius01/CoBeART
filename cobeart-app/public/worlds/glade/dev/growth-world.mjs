@@ -17,7 +17,7 @@ const MM_PER_M = 1000;
 const MARGIN_MM = 250;
 
 /** What falls on a cell per s and the most it holds, for a lone plant. */
-const MEAGRE = Object.freeze({ rain: 0.03, full: 0.06 });
+export const MEAGRE = Object.freeze({ rain: 0.03, full: 0.06 });
 
 /** @typedef {{plant: Plant, x: number, y: number, turn: Turn | null}} Grown `turn` the last one */
 /**
@@ -26,6 +26,7 @@ const MEAGRE = Object.freeze({ rain: 0.03, full: 0.06 });
  * @property {number} rain water per cell and s, may be changed at any time; 0 is a drought
  * @property {number} full the most a cell holds
  * @property {number} side cells along a side of the ground
+ * @property {number} margin_mm of ground on every side of the area of the plants
  * @property {Float64Array} water per cell
  * @property {import('../engine/light.mjs').LightMap} map
  * @property {import('../engine/light.mjs').OwnIndex} own
@@ -33,17 +34,22 @@ const MEAGRE = Object.freeze({ rain: 0.03, full: 0.06 });
  */
 
 /**
- * @param {{size_mm?: number, rain?: number, full?: number, extinction?: number}} [options] plants stand at x and y
- *   from 0 to `size_mm`
+ * @param {{size_mm?: number, rain?: number, full?: number, extinction?: number, margin_mm?: number}} [options] plants
+ *   stand at x and y from 0 to `size_mm`; `margin_mm` is a multiple of the cell size, so that the cells lie alike
  * @returns {Lab} with wet ground
  */
-export function createLab({ size_mm: size = 100, rain = MEAGRE.rain, full = MEAGRE.full, extinction = 0.8 } = {}) {
-  const side = Math.ceil((size + 2 * MARGIN_MM) / CELL_MM);
-  const range = [-MARGIN_MM, side * CELL_MM - MARGIN_MM];
+export function createLab({
+  size_mm: size = 100, rain = MEAGRE.rain, full = MEAGRE.full, extinction = 0.8, margin_mm: margin = MARGIN_MM,
+} = {}) {
+  if (!(margin >= 0 && margin % CELL_MM === 0)) {
+    throw new Error(`createLab: margin_mm is ${margin}; give a multiple of the cell size, ${CELL_MM} mm`);
+  }
+  const side = Math.ceil((size + 2 * margin) / CELL_MM);
+  const range = [-margin, side * CELL_MM - margin];
   const map = createLightMap({ x: range, y: range }, extinction);
   return {
-    time: 0, rain, full, side, water: new Float64Array(side * side).fill(full), map, own: createOwnIndex(map),
-    grown: [],
+    time: 0, rain, full, side, margin_mm: margin, water: new Float64Array(side * side).fill(full), map,
+    own: createOwnIndex(map), grown: [],
   };
 }
 
@@ -65,20 +71,21 @@ export function addPlant(lab, species, seed, x, y) {
 }
 
 /** The cells whose middle the roots reach with `rings`, at least the plant's own; none without rings. */
-function cellsOf({ side }, { plant: { species }, x, y }, rings) {
+function cellsOf(lab, { plant: { species }, x, y }, rings) {
   if (rings === 0) return [];
+  const { side, margin_mm: margin } = lab;
   const reach = species.root.reach_m * MM_PER_M * Math.sqrt(rings);
   const most = Math.ceil(reach / CELL_MM);
-  const [column, row] = [x, y].map((at) => Math.floor((at + MARGIN_MM) / CELL_MM));
+  const [column, row] = [x, y].map((at) => Math.floor((at + margin) / CELL_MM));
   const cells = [];
   for (let j = row - most; j <= row + most; j++) {
     for (let i = column - most; i <= column + most; i++) {
-      const isReached = Math.hypot((i + 0.5) * CELL_MM - MARGIN_MM - x, (j + 0.5) * CELL_MM - MARGIN_MM - y) <= reach;
+      const isReached = Math.hypot((i + 0.5) * CELL_MM - margin - x, (j + 0.5) * CELL_MM - margin - y) <= reach;
       if ((i === column && j === row) || isReached) cells.push(j * side + i);
     }
   }
   if (cells.some((cell) => !(cell >= 0 && cell < side * side)) || column - most < 0 || column + most >= side) {
-    throw new Error(`cellsOf: ${rings} rings at ${x}, ${y} mm reach beyond the ground; raise MARGIN_MM`);
+    throw new Error(`cellsOf: ${rings} rings at ${x}, ${y} mm reach beyond the ground; give createLab a larger margin_mm`);
   }
   return cells;
 }
@@ -154,7 +161,8 @@ export const printOf = ({ pieces, rings }) => JSON.stringify([rings, pieces.map(
 
 // Lives of single plants
 
-const MIDDLE_MM = 50;
+/** x and y at which a lone plant stands. */
+export const MIDDLE_MM = 50;
 
 /** A plant alone in a world. */
 function alone(species, seed, options) {

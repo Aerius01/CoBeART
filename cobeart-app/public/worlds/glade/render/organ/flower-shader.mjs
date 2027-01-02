@@ -1,8 +1,14 @@
 // Flower organ shaders. One instance is one flower. The vertex shader reads its record at the moment of its plant's
 // pose clock (part-layout.mjs readFlower), blends the two stages of the bake around how far it has opened, blends in
 // the wilted stage by its lost health, and puts it on the end of its stalk, which stem-shader.mjs draws. The fragment
-// shader mixes the petals' colours from the masks of petal.png. With CAPTURE defined the vertex shader also writes what
-// it read and the placed vertices for transform feedback.
+// shader mixes the petals' colours from the masks of petal.png.
+// With SEED_HEAD defined the vertex shader is for a seed head. From above its branches and spikelets are much thinner
+// than a pixel and would flicker as the plant sways. As for the stems (stem-shader.mjs) nothing is drawn thinner than
+// MIN_WIDTH_PX, and what a part gains in width it loses in alpha. That alpha picks samples of the pixel (alpha to
+// coverage, which needs a multisampled canvas) instead of blending: heads and leaves of all plants cross in any order
+// and need their depths.
+// With CAPTURE defined the vertex shader also writes what it read and the placed vertices, before they are widened, for
+// transform feedback.
 
 import {
   GLSL_ANGLE_CONSTANTS, GLSL_IGN, GLSL_LIFT, GLSL_PLANT_CELL, GLSL_ROTATE_ABOUT, GLSL_SMOOTHSTEP, GLSL_TIPPED,
@@ -13,13 +19,16 @@ import { BUD_SWELLS } from './part-layout.mjs';
 
 /** Attribute locations shared by the shader and the renderer. */
 export const FLOWER_LOCATIONS = Object.freeze({
-  part: 0, // uint, 0 calyx, 1 petal
+  part: 0, // uint, 0 calyx, 1 petal; of a seed head 0 branch, 1 spikelet
   uv: 1, // vec2
   record0: 2, // instance: the five vec4s of a flower record, at 2 to 6
 });
 
 /** Texture units of the shaders' samplers beside the plant table, which is at PLANT_UNIT. */
-export const FLOWER_TEXTURE_UNITS = Object.freeze({ position: 0, normal: 1, petal: 4 });
+export const FLOWER_TEXTURE_UNITS = Object.freeze({ position: 0, normal: 1 });
+
+/** That of the petal's image. */
+export const PETAL_UNIT = 4;
 
 /** Floats of what the capture program writes per vertex, by its name without `tf_`. */
 export const FLOWER_VARYINGS = Object.freeze({
@@ -48,8 +57,12 @@ uniform float u_colourAge;           // P
 ${GLSL_WIND_UNIFORMS}
 out vec3 v_normal;
 out vec2 v_uv;
-flat out float v_petal;     // 1 petal, 0 calyx
-flat out vec3 v_colour;     // of the petals
+flat out float v_petal;     // 1 for part 1: a petal or spikelet
+flat out vec3 v_colour;     // of part 1
+#ifdef SEED_HEAD
+uniform vec2 u_viewport;    // px
+flat out float v_cover;     // the share of its drawn width that a part fills
+#endif
 flat out float v_lost;      // health
 flat out float v_opened;
 flat out float v_opacity;
@@ -81,6 +94,28 @@ const float BUD_SWELLS = ${glslFloat(BUD_SWELLS)};
 // By how much a bud that dies closed gets thinner and shorter.
 const vec2 BUD_SHRIVELS = vec2(0.45, 0.25);
 
+#ifdef SEED_HEAD
+// The spikelets open in their plant's green, pale to fresh, and ripen to a straw of the head's own, light gold to warm
+// buff.
+const vec3 PALE_GREEN = vec3(0.86, 0.98, 0.64);
+const vec3 FRESH_GREEN = vec3(0.70, 0.94, 0.48);
+const vec3 GOLD = vec3(1.00, 0.88, 0.56);
+const vec3 BUFF = vec3(1.00, 0.80, 0.54);
+
+vec3 partColour(float tint, float phase, float age) {
+  return mix(mix(PALE_GREEN, FRESH_GREEN, tint), mix(GOLD, BUFF, phase), smoothstep01(age / u_colourAge));
+}
+
+const float MIN_WIDTH_PX = 1.0;
+// A branch covers so little of a pixel that without a least alpha no sample would be left of it.
+const float LEAST_COVER = 0.3;
+
+// Pixels per mm across the view at clip.
+float pixelsPerMm(vec4 clip) {
+  mat4 rows = transpose(u_viewProj);
+  return length(rows[0].xyz - clip.x / clip.w * rows[3].xyz) * 0.5 * u_viewport.x / clip.w;
+}
+#else
 // Base colours from the photo, a little brighter: a plant's between the first two, pink to orchid, and the colours its
 // flowers drift to with age, each to one of its own between lilac and, less often, deep violet.
 const vec3 PINK = vec3(0.96, 0.52, 0.84);
@@ -90,11 +125,12 @@ const vec3 VIOLET = vec3(0.54, 0.30, 0.78);
 // How far a flower's first colour lies from its plant's, as a share of the way between pink and orchid.
 const float COLOUR_SPREAD = 0.35;
 
-vec3 petalColour(float tint, float phase, float age) {
+vec3 partColour(float tint, float phase, float age) {
   float own = fract(phase * 13.0);
   vec3 first = mix(PINK, ORCHID, clamp(tint + COLOUR_SPREAD * (own - 0.5), 0.0, 1.0));
   return mix(first, mix(LILAC, VIOLET, phase * phase), smoothstep01(age / u_colourAge));
 }
+#endif
 
 void main() {
   Part part = readPart(i_base, i_lift, i_shape.xy, i_state);
@@ -109,6 +145,9 @@ void main() {
     v_lost = 0.0;
     v_opened = 0.0;
     v_opacity = 0.0;
+#ifdef SEED_HEAD
+    v_cover = 0.0;
+#endif
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
@@ -145,7 +184,8 @@ void main() {
   if (p.z < CALYX_DEPTH * s.radius) p.z *= s.calyx / (CALYX_DEPTH * s.radius);
   else p.z -= CALYX_DEPTH * s.radius - s.calyx;
   p.xy *= s.radius;
-  p *= smoothstep01(s.opened / BUD_SWELLS);
+  float swell = smoothstep01(s.opened / BUD_SWELLS);
+  p *= swell;
   vec3 up = vec3(0.0, 0.0, 1.0);
   p = part.base + s.stalkAxis * s.stalk + tipped(s.headAxis, rotateAbout(p, up, turn));
   n = tipped(s.headAxis, rotateAbout(n, up, turn));
@@ -156,11 +196,10 @@ void main() {
   v_normal = placeNormal(rideNormal(n, height));
   v_uv = a_uv;
   v_petal = float(a_part);
-  v_colour = petalColour(part.tint, phase, part.age);
+  v_colour = partColour(part.tint, phase, part.age);
   v_lost = lost;
   v_opened = s.opened;
   v_opacity = part.opacity;
-  gl_Position = u_viewProj * vec4(world, 1.0);
 #ifdef CAPTURE
   tf_base = part.base;
   tf_direction = part.direction;
@@ -172,18 +211,25 @@ void main() {
   tf_position = p;
   tf_placed = world;
 #endif
+#ifdef SEED_HEAD
+  float halfWidth = a_uv.x * s.radius * swell * windPlant.place.w; // mm
+  float least = 0.5 * MIN_WIDTH_PX / pixelsPerMm(u_viewProj * vec4(world, 1.0));
+  world += normalize(v_normal) * max(0.0, least - halfWidth);
+  v_cover = max(min(1.0, halfWidth / least), LEAST_COVER * swell);
+#endif
+  gl_Position = u_viewProj * vec4(world, 1.0);
 }
 `;
 
 /**
- * The vertex shader source; `capture` adds the transform feedback outputs.
- * @param {{capture: boolean}} options
+ * The vertex shader source; `capture` adds the transform feedback outputs, `isSeedHead` is for a bake coloured as one.
+ * @param {{capture: boolean, isSeedHead: boolean}} options
  * @returns {string}
  */
-export const flowerVertexShader = ({ capture }) =>
-  `#version 300 es\n${capture ? '#define CAPTURE\n' : ''}${VERTEX_BODY}`;
+export const flowerVertexShader = ({ capture, isSeedHead }) => `#version 300 es
+${isSeedHead ? '#define SEED_HEAD\n' : ''}${capture ? '#define CAPTURE\n' : ''}${VERTEX_BODY}`;
 
-export const FLOWER_FRAGMENT_SHADER = /* glsl */ `#version 300 es
+export const PETAL_FRAGMENT_SHADER = /* glsl */ `#version 300 es
 precision highp float;
 
 in vec3 v_normal;
@@ -241,5 +287,35 @@ void main() {
   vec3 n = normalize(v_normal);
   if (!gl_FrontFacing) n = -n;
   outColor = vec4(albedo * (1.0 - shade + shade * max(dot(n, u_lightDir), 0.0)), 1.0);
+}
+`;
+
+export const SEED_HEAD_FRAGMENT_SHADER = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec3 v_normal;
+in vec2 v_uv;                        // half the thickness, share of the length
+flat in float v_petal;               // 1 spikelet, 0 branch
+flat in vec3 v_colour;               // of the spikelets
+flat in float v_lost;
+flat in float v_opacity;
+flat in float v_cover;
+
+uniform vec3 u_lightDir;             // toward the light, arena axes
+
+out vec4 outColor;
+
+const vec3 BRANCH = vec3(0.80, 0.86, 0.72); // over the spikelets' colour
+const vec3 PAPERY = vec3(1.0, 0.98, 0.88);  // the tips of the spikelets' scales
+const vec3 DRY = vec3(0.72, 0.58, 0.42);
+const float SHADE = 0.3;
+
+${GLSL_IGN}
+void main() {
+  if (v_opacity < 1.0 && v_opacity <= ign(gl_FragCoord.xy)) discard;
+  vec3 albedo = v_petal > 0.5 ? mix(v_colour, PAPERY, 0.55 * smoothstep(0.45, 1.0, v_uv.y)) : v_colour * BRANCH;
+  albedo = mix(albedo, DRY, v_lost);
+  float facing = max(dot(normalize(v_normal), u_lightDir), 0.0);
+  outColor = vec4(albedo * (1.0 - SHADE + SHADE * facing), v_cover);
 }
 `;

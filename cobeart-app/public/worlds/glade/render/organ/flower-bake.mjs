@@ -1,5 +1,5 @@
-// Consumer side of the single-flower bake (../../dev/organ/bake_stock_flower.py): its checks and the parameters the
-// flower shader needs. Pure module: no DOM, no WebGL.
+// Consumer side of the single-flower bakes (../../dev/organ/bake_stock_flower.py and bake_grass_ear.py): their checks
+// and the parameters the flower shader needs. Pure module: no DOM, no WebGL.
 
 import { checkBlocks } from '../vat.mjs';
 import { CALYX_DEPTH, UNFOLDS } from './part-layout.mjs';
@@ -19,12 +19,18 @@ export const FLOWER_BLOCKS = Object.freeze({
 /** The stage time of a wilted flower. */
 const WILTED_TIME = 2;
 const TIME_TOLERANCE = 1e-9;
-const REBAKE = 'regenerate assets/organs with dev/organ/bake_stock_flower.py';
+/** How a flower can be coloured, and what a bake that does not say gets. */
+const COLOURINGS = Object.freeze(['petals', 'seed_head']);
+const DEFAULT_COLOURING = 'petals';
+const REBAKE = 'regenerate assets/organs with dev/organ/bake_stock_flower.py or bake_grass_ear.py';
 
 /**
  * @typedef {object} FlowerParams
  * @property {number} openingStages index of the stage of the open flower: stage k shows it k / openingStages of its
  *   opening age after birth. The wilted stage follows
+ * @property {'petals' | 'seed_head'} colouring 'petals': part 1 takes its colours from the masks of petal.png, at `uv`.
+ *   'seed_head': thin solid parts without an image, green that ripens to straw; `uv` holds half their thickness in
+ *   flower radii and the share of their length
  */
 
 /**
@@ -58,7 +64,7 @@ export function checkFlowerVat(vat, species) {
  * @returns {FlowerParams}
  */
 export function flowerParams(vat) {
-  const { opening_stages: openingStages, unfolds, stalk_z: stalkZ } =
+  const { opening_stages: openingStages, unfolds, stalk_z: stalkZ, colouring = DEFAULT_COLOURING } =
     /** @type {Record<string, any>} */ (vat.speciesParams);
   if (!Number.isInteger(openingStages) || openingStages < 1) {
     throw new Error(`flower bake: species_params.opening_stages is ${openingStages}, expected a whole number above ` +
@@ -68,5 +74,9 @@ export function flowerParams(vat) {
     throw new Error(`flower bake: species_params.stalk_z is ${stalkZ} and unfolds ${unfolds}, but render/organ/` +
       `part-layout.mjs has CALYX_DEPTH ${CALYX_DEPTH} and UNFOLDS ${UNFOLDS}; make them agree`);
   }
-  return { openingStages };
+  if (!COLOURINGS.includes(colouring)) {
+    throw new Error(`flower bake: species_params.colouring is ${JSON.stringify(colouring)}, expected one of ` +
+      `${COLOURINGS.join(', ')}, or none for ${DEFAULT_COLOURING}; ${REBAKE}`);
+  }
+  return { openingStages, colouring };
 }

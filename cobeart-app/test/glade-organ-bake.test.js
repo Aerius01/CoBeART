@@ -131,7 +131,7 @@ test('the committed flower bake passes, and a faulty one is named', async () => 
   const { checkFlowerVat, flowerParams } = await import('../public/worlds/glade/render/organ/flower-bake.mjs');
   const vat = await bake('stock_flower.vat.glb');
   checkFlowerVat(vat, 'stock_flower');
-  assert.deepEqual(flowerParams(vat), { openingStages: 20 });
+  assert.deepEqual(flowerParams(vat), { openingStages: 20, colouring: 'petals' });
   const faulty = [
     [{ species: 'stock_leaf' }, /species is "stock_leaf" version 1, expected 'stock_flower' version 1/],
     [{ speciesVersion: 2 }, /version 2, expected/],
@@ -144,6 +144,8 @@ test('the committed flower bake passes, and a faulty one is named', async () => 
     [{ speciesParams: { ...vat.speciesParams, opening_stages: 0 } }, /opening_stages is 0/],
     [{ speciesParams: { ...vat.speciesParams, stalk_z: -1 } }, /stalk_z is -1 .* CALYX_DEPTH 0.8/],
     [{ speciesParams: { ...vat.speciesParams, unfolds: 0.5 } }, /unfolds 0.5, .* UNFOLDS 0.45/],
+    [{ speciesParams: { ...vat.speciesParams, colouring: 'ear' } },
+      /colouring is "ear", expected one of petals, seed_head/],
   ];
   for (const [change, message] of faulty) {
     assert.throws(() => checkFlowerVat({ ...vat, ...change }, 'stock_flower'), message);

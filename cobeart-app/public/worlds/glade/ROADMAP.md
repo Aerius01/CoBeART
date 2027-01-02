@@ -253,16 +253,21 @@ At the end the plant page shows both species of the new engine with real leaves,
 
 ### 2.3 The plant page (Sonnet, wave 2)
 
-- **Owns:** `dev/plant.html`, `dev/growth-row.mjs` (new), `dev/plant-view.mjs`, `dev/growth-world.mjs`, and a new test. `dev/plant-row.mjs` stays until Phase 3, as `dev/organ-check.html` and three test files use it.
+- **Owns:** `dev/plant.html`, `dev/growth-row.mjs` (new), `dev/plant-view.mjs`, `dev/growth-world.mjs`, one new export in `growth/plant.mjs`, and a new test. `dev/plant-row.mjs` stays until Phase 3, as `dev/organ-check.html` and three test files use it.
 - **Uses:** `growth/drawing.mjs`, `render/organ/growth-look.mjs` and `GRASS_TUFT` of 2.1, the seed head of 2.2.
-- **Scope:** a row of plants of `grass`, `grass tuft` or `stock` in the small world of `dev/growth-world.mjs`, drawn with wind, view and mouse control as today. Sliders for every value of the species in its groups, applied to living plants, with the reason shown when a value is refused; rain, a drought button, shade from above, speed, seed, number of plants. A click picks a plant: per piece pressure, served or not, health and light, and its options with their net worth and what is paid, best first. `window.__plantPage` as today.
-- **Must pass:** driven by a script in headless Chromium: each species grows, every control acts, the drought button wilts and rain restores, a click picks the right plant, no console error; the plants equal those of the lab at equal seeds and times, to the last digit; `npm test`, fitness.
+- **Scope:** a row of plants of `grass`, `grass tuft` or `stock` in the small world of `dev/growth-world.mjs`, drawn with wind, view and mouse control as today. Sliders for every value of the species in its groups, applied to living plants, with the reason shown when a value is refused; rain, a drought button, shade from above, speed, seed, number of plants. A click picks a plant: per piece pressure, served or not, health and light, and its options with their net worth and what is paid, best first. `window.__plantPage` as today. The options shown are those the engine weighs: `growth/plant.mjs` gets a reader for them that works on a copy, as `findOptions` moves the plant's random numbers on.
+- **Must pass:** driven by a script in headless Chromium: each species grows, every control acts, the drought button wilts and rain restores, a click picks the right plant, no console error; the plants equal those of the lab at equal seeds and times, to the last digit, also while their options are read after every turn; `npm test`, fitness.
 
 ### 2.4 Shapes by values (Opus, wave 3)
 
 - **Owns:** `growth/species/*.mjs`, `render/organ/growth-look.mjs`, tests that hold their values.
 - **Scope:** both grasses against photos of *Poa annua*, the stock against those of GF38: stalks, angles, righting, bends, piece lengths, drawn thickness. Only values and rules; size in leaves stays as near as it can (GR39). Measure the pieces that go again within a second of being built and whether they can be seen.
 - **Must pass:** the checks of 1.7 for the stock and both grasses; pictures before and after from side, 40 degrees and above; `npm test`, fitness.
+
+- **From wave 1:**
+  - The stalk of the seed head is brownish and the head green; in the photos both are green. The colour is in `render/organ/stem-shader.mjs`, which this package may change for it, with the stock drawn as before.
+  - The grass is drawn at 0.7 of the full leaf, so its blades are 3.9 mm across from above; 5.7 mm (GR41) is the nominal width at full size. Narrowing keeps the depth of the channel, which so looks steeper.
+  - `colourAge` of the grass, 100 P, has not been judged with the real seed head.
 
 **Carry-over:** the world keeps the old engine, so old and new looks stand side by side until Phase 3, which removes `SPECIES_LOOK`, `dev/plant-row.mjs` and the old call paths.
 
@@ -278,7 +283,12 @@ At the end Glade runs on the new engine alone and the old one is gone. Expect it
 
 **From Phase 1**
 - Poor ground: many plants keep a few bare tips for good; see gate D in the outcomes of Phase 1 for a possible cure.
-- The share of the ground: plans look at the pressure, not at `Around.soil.share`; where the share binds while the pressure is fine (hardly ever in the lab), a flower can take the water of the only leaf, again and again. Look at it with the real ground, together with the crowds that still do not settle in very poor ground.
+- The share of the ground: plans look at the pressure, not at `Around.soil.share`; where the share binds while the pressure is fine (hardly ever in the lab), a flower can take the water of the only leaf, again and again. Look at it with the real ground, together with the crowds that still do not settle in very poor ground. With the ear's stalk one of 60 crowds still changed after 240 s (a single grass losing and regrowing a leaf, rain 0.01, at most 0.02 per cell, seeds from 1), none after 420 s.
+
+**From Phase 2**
+- Seed heads need a canvas with `antialias: true`, as the world has; `dev/organ-bench.html` has none, so its picture of them flickers and is no measure.
+- Measure the seed heads (237 triangles each) and the records of `growth/drawing.mjs` with a full meadow.
+- A plant's records are written only right after its turn; the picture runs one turn behind.
 
 **For the grill**
 - Is the slow version merged to `main` at once, or kept on a branch until Phase 5?
